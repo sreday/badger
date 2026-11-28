@@ -25,10 +25,6 @@ type taskView struct {
 	Short    string // the event without its brand
 	Full     string // the event's whole name: SREday Campinas 2026 Q4
 	Tip      string
-	CanCopy  bool // the same stretch is free on the next day: the arrow copies it down
-	// CanCopyRight: the stretch right after it, as long again, is free on
-	// the same day: the right arrow copies it there.
-	CanCopyRight bool
 }
 
 type dayView struct {
@@ -206,8 +202,6 @@ func (s *Server) days(p Person, w *Week, mon, now time.Time) []dayView {
 				if t.Note != "" {
 					tv.Tip += ". Note: " + t.Note
 				}
-				tv.CanCopy = d < 4 && !s.frozen(p, w, d+1, now) && w.free(d+1, t.Start, t.Minutes, s.st.dayCap(p.ID, w.ID))
-				tv.CanCopyRight = !dv.Frozen && w.free(d, rightOf(t), t.Minutes, s.st.dayCap(p.ID, w.ID))
 				dv.Tasks = append(dv.Tasks, tv)
 				min += t.Minutes
 			}

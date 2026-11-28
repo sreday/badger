@@ -647,16 +647,6 @@ func TestCopyDown(t *testing.T) {
 	if r := do("copydown", "task", c.ID); c.Day != 4 || r.code == 204 || len(w.Tasks) != 3 {
 		t.Fatalf("copy below Friday: %d", r.code)
 	}
-	// The board shows the arrow only where the copy can go.
-	r := call(t, h, "GET", "/?p=anya&w=2026-W47", nil, admin)
-	if n := strings.Count(r.body, `data-act="copydown"`); n != 0 {
-		t.Fatalf("%d arrows, want none (every spot below is taken or there is no day below)", n)
-	}
-	do("move", "task", b.ID, "day", "3", "start", "300")
-	r = call(t, h, "GET", "/?p=anya&w=2026-W47", nil, admin)
-	if n := strings.Count(r.body, `data-act="copydown"`); n != 2 {
-		t.Fatalf("%d arrows, want 2 (Wednesday's, and Thursday's moved one)", n)
-	}
 }
 
 func TestOpensOnTheCurrentWeek(t *testing.T) {
@@ -872,8 +862,8 @@ func TestCopyRightAndDaySensitive(t *testing.T) {
 		t.Fatalf("copy past the day's end: %d, %d missions", r.code, len(w.Tasks))
 	}
 	r := call(t, h, "GET", "/?p=anya&w=2026-W47", nil, admin)
-	if n := strings.Count(r.body, `data-act="copyright"`); n != 1 {
-		t.Fatalf("%d right arrows, want 1 (the first one has room after it, the last one doesn't)", n)
+	if n := strings.Count(r.body, `data-act="copy`); n != 0 {
+		t.Fatalf("%d copy arrows, want none (copy and paste replaced them, 2026-11-28)", n)
 	}
 	if n := strings.Count(r.body, `class="nbox`); n != 2 {
 		t.Fatalf("%d note tabs, want 2", n)
