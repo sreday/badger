@@ -80,7 +80,7 @@
 <body>
 <div class="sweep"></div>
 <header class="top glass">
-    {{template "brand" (tool "snitch" "by badger")}}
+    {{template "brandmenu" (tool "snitch" "by badger")}}
     <div class="mid">
         <nav class="viewseg kinds">
             <a href="{{.Base}}/">Schedule</a>
@@ -89,7 +89,6 @@
         </nav>
         <span class="sub">{{if .At}}read {{.At}}{{end}}{{if .Err}} · {{.Err}}{{end}}</span>
     </div>
-    {{template "apps" "snitch"}}
 </header>
 <main>
 {{if not .Weeks}}<section class="panel glass blank">{{if .Ready}}Not read yet.{{else}}No humans app login set.{{end}}</section>{{end}}

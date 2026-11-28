@@ -135,9 +135,8 @@
 {{/* The navbar of every Snort page: the brand row only. */}}
 {{define "nav"}}{{template "navopen" .}}{{template "navclose"}}{{end}}
 {{define "navopen"}}<header class="top glass">
-    {{template "brand" (tool "snort" "by badger")}}
+    {{template "brandmenu" (tool "snort" "by badger")}}
     <span class="grow"></span>
-    {{template "apps" "snort"}}
 {{end}}
 {{define "navclose"}}</header>
 <script>

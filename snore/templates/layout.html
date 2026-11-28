@@ -137,9 +137,8 @@
 
 {{/* A page may put one more row into the navbar: navopen, the row, navclose. */}}
 {{define "navopen"}}<header class="top glass ext">
-    {{template "brand" (tool "snore" "by badger")}}
+    {{template "brandmenu" (tool "snore" "by badger")}}
     <span class="grow"></span>
-    {{template "apps" "snore"}}
     <nav class="seg big">
         <a{{if eq . "speakers"}} class="on"{{end}} href="./">Speakers</a>
         <a{{if eq . "sponsors"}} class="on"{{end}} href="sponsors">Sponsors</a>

@@ -704,7 +704,7 @@
 <body>
 <div class="sweep"></div>
 <header class="top glass">
-    {{template "brand" (tool "snap" "by badger")}}
+    {{template "brandmenu" (tool "snap" "by badger")}}
     <div class="mid">
         <details class="drop">
             <summary class="pillbtn"><span class="dot{{if and (not .Last.Start.IsZero) (not .Last.Error)}} ok{{end}}"></span>Gmail</summary>
@@ -772,7 +772,6 @@
         </details>
         <div class="activity{{if .Activity}} busy{{end}}" data-url="{{.Base}}/admin/activity" role="status" aria-live="polite" title="What Snap and Claude are doing right now"><span class="fill"></span><span class="txt">{{if .Activity}}{{(index .Activity 0).Label}}{{else}}Nothing happening{{end}}</span></div>
     </div>
-    {{template "apps" "snap"}}
 </header>
 <main>
     {{template "content" .}}

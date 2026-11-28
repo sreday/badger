@@ -101,10 +101,19 @@
         .top a.out:hover, .top button.out:hover { background: #fff; color: var(--ink); }
         .top button.out { font-weight: 700; font-size: .85rem; color: var(--muted); padding: 7px 14px; border-radius: 999px; background: rgba(255,255,255,.6); }
         .top button.out[hidden] { display: none; }
-        /* Buttons to the other Badger tools (hosted only), as on Snout's admin. */
-    /* The hub's tool cards (hub.html .tool), small: Fredoka wordmark, what
-       it does underneath, the logo's orange scan-frame corners. Every
-       button to another Badger tool looks like this (Marek 2026-11-08). */
+        /* The other Badger tools (hosted only), dropping down from the badger
+           head as on every Badger tool: keep in step with ui/brand.html appscss. */
+    .brandmenu { position: relative; justify-self: start; display: inline-flex; }
+    .brandmenu .apps { position: absolute; z-index: 40; top: 100%; left: -10px; padding: 20px 12px 12px;
+                       display: flex; flex-direction: column; flex-wrap: nowrap; gap: 8px; min-width: 150px;
+                       opacity: 0; visibility: hidden; transform: translateY(-4px);
+                       transition: opacity .12s, transform .12s, visibility 0s linear .12s; }
+    .brandmenu .apps::before { content: ""; position: absolute; z-index: -1; inset: 10px 0 0; border-radius: 18px;
+                       background: rgba(255,255,255,.94); border: 1px solid rgba(20,28,37,.1);
+                       box-shadow: 0 18px 40px -18px rgba(20,28,37,.45); }
+    .brandmenu:hover .apps, .brandmenu:focus-within .apps {
+                       opacity: 1; visibility: visible; transform: none;
+                       transition: opacity .18s, transform .18s cubic-bezier(.2,.9,.25,1.045), visibility 0s; }
     .apps { display: flex; gap: 10px; flex-wrap: wrap; }
     .apps .app { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0;
                  padding: 9px 16px 10px; border-radius: 12px; background: rgba(255,255,255,.55); color: #111; text-decoration: none;
@@ -117,6 +126,8 @@
     .apps .app:hover, .apps .app:focus-visible { background: #fff; outline: none; text-decoration: none; }
     .apps .app:hover::before, .apps .app:focus-visible::before { top: -4px; left: -4px; }
     .apps .app:hover::after, .apps .app:focus-visible::after { bottom: -4px; right: -4px; }
+    .brandmenu .apps .app { background: rgba(20,28,37,.04); }
+    @media (prefers-reduced-motion: reduce) { .brandmenu .apps, .brandmenu:hover .apps, .brandmenu:focus-within .apps { transform: none; transition: none; } }
     @media (max-width: 760px) { .apps .app { padding: 6px 10px; } .apps .app .n { font-size: 1.05rem; } }
 
         main { max-width: 980px; margin: 0 auto; padding: 26px 24px 70px; }
@@ -459,12 +470,10 @@
 <body{{if .Event}} class="b-{{brand .Event.Event.Name}}"{{end}}>
 <div class="sweep" aria-hidden="true"></div>
 <header class="top glass">
-    <a class="brand" href="{{if hosted}}/{{else}}{{base}}/{{end}}" title="{{if hosted}}All Badger tools{{else}}Snug by Badger{{end}}"><img src="{{base}}/assets/badger-head.png" alt=""><span class="t"><span class="bn">snug</span><span class="by">by badger</span></span></a>
+    <div class="brandmenu"><a class="brand" href="{{if hosted}}/{{else}}{{base}}/{{end}}" title="{{if hosted}}All Badger tools{{else}}Snug by Badger{{end}}"><img src="{{base}}/assets/badger-head.png" alt=""><span class="t"><span class="bn">snug</span><span class="by">by badger</span></span></a>{{if hosted}}<nav class="apps"><a class="app" href="/snap/" title="Snap: help make sense of your emails, propose follow-ups"><span class="n">snap</span></a><a class="app" href="/sniff" title="Sniff: audience questions and feedback per session"><span class="n">sniff</span></a><a class="app" href="/snitch/" title="Snitch: the team's weekly missions and work logs"><span class="n">snitch</span></a><a class="app" href="/snoop/" title="Snoop: notes and transcripts of every Google Meet"><span class="n">snoop</span></a><a class="app" href="/snore/" title="Snore: speaker prospects near our cities"><span class="n">snore</span></a><a class="app" href="/snort/" title="Snort: push the websites' lineups and headshots"><span class="n">snort</span></a><a class="app" href="/snout" title="Snout: sponsors and lead scanners"><span class="n">snout</span></a></nav>{{end}}</div>
     <span class="grow"></span>
     <button type="button" class="out" id="liteBtn" title="A plainer look that runs smoothly on older laptops (kept on this computer)">Lite look</button>
-    {{if hosted}}<button type="button" class="out" id="installApp" hidden title="Snout and Badger in their own window, with a dock icon">Install app</button>
-    <span class="grow"></span>
-    <nav class="apps"><a class="app" href="/snap/" title="Snap: help make sense of your emails, propose follow-ups"><span class="n">snap</span></a><a class="app" href="/sniff" title="Sniff: audience questions and feedback per session"><span class="n">sniff</span></a><a class="app" href="/snitch/" title="Snitch: the team's weekly missions and work logs"><span class="n">snitch</span></a><a class="app" href="/snoop/" title="Snoop: notes and transcripts of every Google Meet"><span class="n">snoop</span></a><a class="app" href="/snore/" title="Snore: speaker prospects near our cities"><span class="n">snore</span></a><a class="app" href="/snort/" title="Snort: push the websites' lineups and headshots"><span class="n">snort</span></a><a class="app" href="/snout" title="Snout: sponsors and lead scanners"><span class="n">snout</span></a></nav>{{else if .ShowPrinter}}<a class="out" href="{{base}}/logout">Log out</a>{{end}}
+    {{if hosted}}<button type="button" class="out" id="installApp" hidden title="Snout and Badger in their own window, with a dock icon">Install app</button>{{else if .ShowPrinter}}<a class="out" href="{{base}}/logout">Log out</a>{{end}}
 </header>
 <main{{if .EventID}} class="wide"{{end}}>
     {{template "content" .}}

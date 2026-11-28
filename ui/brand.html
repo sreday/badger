@@ -14,10 +14,13 @@
     .brand .bn small { font-size: .5em; vertical-align: .45em; margin-left: .12em; }
     .brand .by { font-weight: 600; font-size: .95rem; line-height: 1.15; margin-left: 2px; }
 {{end}}
-{{/* Buttons to the other Badger tools, A to Z, for the admin pages only: never on
-     sponsor-, speaker- or audience-facing pages. Used as
-     {{template "apps" "snout"}} (the current tool is left out) plus
+{{/* The other Badger tools, A to Z, for the admin pages only: never on
+     sponsor-, speaker- or audience-facing pages. They drop down from the
+     badger head on hover (Marek 2026-11-28), instead of a row of buttons.
+     Used as {{template "brandmenu" (tool "snout" "by badger")}} in place of
+     "brand" (the current tool is left out of the list) plus
      {{template "appscss"}} inside the page's <style>. */}}
+{{define "brandmenu"}}<div class="brandmenu">{{template "brand" .}}{{template "apps" .Name}}</div>{{end}}
 {{define "apps"}}<nav class="apps">
 {{- if ne . "snap"}}<a class="app" href="/snap/" title="Snap: help sort and action your emails"><span class="n">snap</span></a>{{end}}
 {{- if ne . "sniff"}}<a class="app" href="/sniff" title="Sniff: audience questions and feedback per session"><span class="n">sniff</span></a>{{end}}
@@ -31,11 +34,25 @@
 {{define "appscss"}}
     /* The hub's tool cards (hub.html .tool), small: the Fredoka wordmark only
        (no subtext, Marek 2026-11-11), the logo's orange scan-frame corners. Every
-       button to another Badger tool looks like this (Marek 2026-11-08). */
+       button to another Badger tool looks like this (Marek 2026-11-08). They sit
+       in a panel under the badger head that opens on hover or keyboard focus;
+       the head itself still leads to the hub (phones: tap it). */
+    .brandmenu { position: relative; justify-self: start; display: inline-flex; }
+    .brandmenu .apps { position: absolute; z-index: 40; top: 100%; left: -10px; padding: 20px 12px 12px;
+                       display: flex; flex-direction: column; flex-wrap: nowrap; gap: 8px; min-width: 150px;
+                       opacity: 0; visibility: hidden; transform: translateY(-4px);
+                       transition: opacity .12s, transform .12s, visibility 0s linear .12s; }
+    .brandmenu .apps::before { content: ""; position: absolute; z-index: -1; inset: 10px 0 0; border-radius: 18px;
+                       background: rgba(255,255,255,.94); border: 1px solid rgba(20,28,37,.1);
+                       box-shadow: 0 18px 40px -18px rgba(20,28,37,.45); }
+    .brandmenu:hover .apps, .brandmenu:focus-within .apps {
+                       opacity: 1; visibility: visible; transform: none;
+                       transition: opacity .18s, transform .18s cubic-bezier(.2,.9,.25,1.045), visibility 0s; }
     .apps { display: flex; gap: 10px; flex-wrap: wrap; }
     .apps .app { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0;
                  padding: 9px 16px 10px; border-radius: 12px; background: rgba(255,255,255,.55); color: #111; text-decoration: none;
                  font-family: 'Fredoka', sans-serif; white-space: nowrap; transition: background .15s; }
+    .brandmenu .apps .app { background: rgba(20,28,37,.04); }
     .apps .app .n { font-weight: 700; font-size: 1.3rem; line-height: 1; letter-spacing: -.01em; }
     .apps .app .n small { font-size: .55em; vertical-align: .35em; margin-left: .15em; }
     .apps .app::before, .apps .app::after { content: ""; position: absolute; width: 12px; height: 12px; border: 3px solid #ec7a2c; transition: top .15s, left .15s, bottom .15s, right .15s; }
@@ -44,5 +61,6 @@
     .apps .app:hover, .apps .app:focus-visible { background: #fff; outline: none; text-decoration: none; }
     .apps .app:hover::before, .apps .app:focus-visible::before { top: -4px; left: -4px; }
     .apps .app:hover::after, .apps .app:focus-visible::after { bottom: -4px; right: -4px; }
+    @media (prefers-reduced-motion: reduce) { .brandmenu .apps, .brandmenu:hover .apps, .brandmenu:focus-within .apps { transform: none; transition: none; } }
     @media (max-width: 760px) { .apps .app { padding: 6px 10px; } .apps .app .n { font-size: 1.05rem; } }
 {{end}}

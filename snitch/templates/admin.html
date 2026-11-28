@@ -343,7 +343,7 @@
 <body>
 <div class="sweep"></div>
 <header class="top glass">
-    {{template "brand" (tool "snitch" "by badger")}}
+    {{template "brandmenu" (tool "snitch" "by badger")}}
     <div class="mid">
         <nav class="viewseg kinds">
             <a class="{{if eq .View "schedule"}}on{{end}}" href="{{.Base}}/?p={{.P.ID}}&w={{.W}}">Schedule</a>
@@ -372,7 +372,6 @@
             </div>
         </details>
     </div>
-    {{template "apps" "snitch"}}
     <div id="navrow" class="navrow"></div>
 </header>
 <main id="board" data-base="{{.Base}}" data-p="{{.P.ID}}" data-w="{{.W}}">{{template "board" .}}</main>
