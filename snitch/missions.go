@@ -382,6 +382,7 @@ type ShelfItem struct {
 	Custom  bool   // added by hand on the shelf
 	Full    string // the whole sentence, for the chip's tooltip
 	theme   int    // its group on the shelf (sortShelf)
+	Group   string // the group name, on the first chip of each group
 }
 
 type ShelfEvent struct {
@@ -403,13 +404,13 @@ type ShelfTab struct {
 }
 
 // Themes, in the shelf's order: where the work happens.
-var themes = []struct{ key, words string }{
-	{"linkedin", "linkedin"},
-	{"email", "email|e-mail|newsletter|mail"},
-	{"community", "whatsapp|discord|reddit|slack|meetup|community"},
-	{"luma", "luma"},
-	{"cfp", "cfp"},
-	{"call", "call|session"},
+var themes = []struct{ key, words, label string }{
+	{"linkedin", "linkedin", "LinkedIn"},
+	{"email", "email|e-mail|newsletter|mail", "Email"},
+	{"community", "whatsapp|discord|reddit|slack|meetup|community", "Community"},
+	{"luma", "luma", "Luma"},
+	{"cfp", "cfp", "CFP"},
+	{"call", "call|session", "Calls"},
 }
 
 // theme is the task's place in that order, from where it is done and,
@@ -445,6 +446,20 @@ func sortShelf(items []ShelfItem) {
 		}
 		return strings.ToLower(a.Name) < strings.ToLower(b.Name)
 	})
+	// A small label in front of each group says what the group is.
+	last := ""
+	for i := range items {
+		g := "Other"
+		if items[i].Custom {
+			g = "Added"
+		} else if items[i].theme < len(themes) {
+			g = themes[items[i].theme].label
+		}
+		items[i].Group = ""
+		if g != last {
+			items[i].Group, last = g, g
+		}
+	}
 }
 
 // doneBy finds who finished a once-per-event mission, in any week.

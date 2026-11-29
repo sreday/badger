@@ -1531,6 +1531,9 @@ func TestShelfBrandTasksAndFixedOrder(t *testing.T) {
 					}
 				}
 			}
+			if tab.Items[0].Group != "LinkedIn" || tab.Items[1].Group != "" {
+				t.Fatalf("each group is named once, on its first chip: %q %q", tab.Items[0].Group, tab.Items[1].Group)
+			}
 			if seen["g-follow-sreday"] || seen["g-c42-podcast"] {
 				t.Fatal("tasks of a brand with events must leave Generic")
 			}
