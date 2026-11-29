@@ -299,7 +299,10 @@
     body:has(.week.test) .sweep { background: linear-gradient(120deg, #ff4d6d, #ff9f1c, #ffe14d, #3ddc84, #2bb8ff, #7b5cff, #ff4dc4, #ff4d6d, #ff9f1c, #ffe14d, #3ddc84, #2bb8ff, #7b5cff) 0 0 / 300% 300%; animation: testrainbow 14s linear infinite; }
     @keyframes testrainbow { to { background-position: 100% 100%; } }
     @media (prefers-reduced-motion: reduce) { body:has(.week.test) .sweep { animation: none; } }
-    .week.test .testnote { margin: 0 0 10px; padding: 7px 14px; border-radius: 10px; background: rgba(255,255,255,.8); border: 1px solid rgba(20,28,37,.1); color: var(--ink); font-size: .8rem; font-weight: 700; }
+    /* The header says so, in a place that is always kept free: nothing moves when test mode goes on. */
+    .testpill { visibility: hidden; display: inline-flex; align-items: center; gap: 10px; padding: 9px 16px; border-radius: 999px; font-size: .82rem; font-weight: 700; color: var(--ink); background: rgba(255,255,255,.85); border: 1px solid rgba(20,28,37,.12); white-space: nowrap; }
+    .testpill a { color: var(--accent); font-weight: 800; }
+    body:has(.week.test) .testpill { visibility: visible; }
     .testtick { display: inline-flex; align-items: center; gap: 7px; padding: 9px 14px 9px 11px; border-radius: 999px; font-size: .84rem; font-weight: 700; color: var(--muted); background: rgba(255,255,255,.7); border: 1px solid rgba(20,28,37,.12); cursor: pointer; user-select: none; }
     /* A switch: the knob slides right when test mode is on. */
     .testtick input { appearance: none; position: relative; width: 32px; height: 18px; margin: 0; border-radius: 999px; background: #3b424d; cursor: pointer; transition: background .2s; }
@@ -409,6 +412,7 @@
                 <div class="sub">{{.EventsN}} events from the websites{{if .EventsErr}} · problem: {{.EventsErr}}{{end}} · snitch {{.Version}}</div>
             </div>
         </details>
+        <span class="testpill" title="Test mode: change anything, on any day. None of it is saved or seen by anyone. Switch Test off and everything goes back to how it was.">Test mode: nothing is saved <a href="{{.Base}}/sandbox.txt" target="_blank" rel="noopener">Log</a></span>
     </div>
     <div id="navrow" class="navrow"></div>
 </header>
@@ -1190,7 +1194,6 @@
 {{if eq .View "schedule"}}
 <section class="week glass{{if .Test}} test{{end}}">
     {{template "wbar" .}}
-    {{if .Test}}<div class="testnote">Test mode: change anything, on any day. None of it is saved or seen by anyone. Untick Test and everything goes back to how it was. <a href="{{.Base}}/sandbox.txt" target="_blank" rel="noopener">What was tried is logged</a>, to trace bugs.</div>{{end}}
     <div class="tl" style="--slots:{{.Slots}}" data-cap="{{.Cap}}">
         <div class="ruler"><label class="hd" title="{{.P.Name}}'s hours a week, spread evenly over the five days. A new value counts from this week on.">Weekly hours <input type="text" inputmode="decimal" value="{{.Weekly}}" aria-label="Weekly hours"></label><div class="ticks">{{range .Scale}}<span style="flex-grow:{{.Part}}">{{.Label}}</span>{{end}}</div></div>
         {{range $d := .Days}}
@@ -1229,7 +1232,6 @@
 {{else}}
 <section class="week glass{{if .Test}} test{{end}}">
     {{template "wbar" .}}
-    {{if .Test}}<div class="testnote">Test mode: change anything, on any day. None of it is saved or seen by anyone. Untick Test and everything goes back to how it was. <a href="{{.Base}}/sandbox.txt" target="_blank" rel="noopener">What was tried is logged</a>, to trace bugs.</div>{{end}}
     <h2>Given {{.Given}}, logged {{.Spent}}</h2>
     <table class="tbl">
         <tr><th>Task</th><th>Planned</th><th>Given</th><th>Logged</th><th>State</th><th>What was done</th></tr>
