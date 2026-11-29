@@ -297,7 +297,7 @@
     @keyframes spin { to { transform: rotate(360deg); } }
 
     /* Test mode: a pastel rainbow behind everything says nothing here is real or kept. */
-    body:has(.week.test) .sweep { background: linear-gradient(120deg, #ff4d6d, #ff9f1c, #ffe14d, #3ddc84, #2bb8ff, #7b5cff, #ff4dc4, #ff4d6d, #ff9f1c, #ffe14d, #3ddc84, #2bb8ff, #7b5cff) 0 0 / 300% 300%; animation: testrainbow 14s linear infinite; }
+    body:has(.week.test) .sweep { background: linear-gradient(120deg, #ff4d6d, #ff9f1c, #ffe14d, #3ddc84, #2bb8ff, #7b5cff, #ff4dc4, #ff4d6d, #ff9f1c, #ffe14d, #3ddc84, #2bb8ff, #7b5cff) 0 0 / 300% 300%; animation: testrainbow 16s ease-in-out infinite alternate; } /* there and back: it never jumps to its start */
     @keyframes testrainbow { to { background-position: 100% 100%; } }
     @media (prefers-reduced-motion: reduce) { body:has(.week.test) .sweep { animation: none; } }
     /* The header says so, in a place that is always kept free: nothing moves when test mode goes on. */
