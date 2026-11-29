@@ -77,11 +77,11 @@ var catalogue = []Mission{
 	// Conf42 (online): its own set, never mixed with the in-person one.
 	{ID: "c42-outreach", Short: "Speaker outreach", Where: "LinkedIn / email", Per30: 10, Unit: "speakers", Reach: reachMorning, Name: "Outreach to additional speakers for gaps", Set: "conf42", From: -45, To: -35, Repeat: "daily", Links: []string{"cfp"}},
 	{ID: "c42-review", Short: "Review CFP", Where: "cfp.ninja", Name: "Export and review submissions from cfp.ninja", Set: "conf42", From: -33, To: -27, Links: []string{"cfp"}},
-	{ID: "c42-publish", Short: "Publish conference", Where: "Website", Name: "Publish conference", Set: "conf42", From: -27, To: -23, Links: []string{"event"}},
+	{ID: "c42-publish", Short: "Publish conference", Name: "Publish conference", Set: "conf42", From: -27, To: -23, Links: []string{"event"}},
 	{ID: "c42-onboard", Short: "Onboard speakers", Where: "Email", Name: "Onboard selected speakers", Set: "conf42", From: -27, To: -21, Links: []string{"event", "record"}},
 	{ID: "c42-teasers", Short: "Send teasers", Where: "Email", Name: "Share teasers with speakers", Set: "conf42", From: -23, To: -19, Links: []string{"teasers"}},
 	{ID: "c42-posts", Short: "Speaker posts", Where: "Company LinkedIn", Per30: 3, Unit: "posts", Name: "Publish speaker announcements and conference posts", Set: "conf42", From: -21, To: -10, Repeat: "daily", Links: []string{"thumbs", "carousel", "event"}, How: howSpeaker},
-	{ID: "c42-factory", Short: "Video factory", Where: "Factory page", Name: "Activate the factory, review uploaded videos", Set: "conf42", From: -7, To: -3, Repeat: "daily", Links: []string{"factory", "record"}},
+	{ID: "c42-factory", Short: "Video factory", Name: "Activate the factory, review uploaded videos", Set: "conf42", From: -7, To: -3, Repeat: "daily", Links: []string{"factory", "record"}},
 	{ID: "c42-certs", Short: "Speaker certificates", Where: "Email", Name: "Issue speaker certificates, handle corrections", Set: "conf42", From: 5, To: 7, Links: []string{"event"}},
 
 	// Luma: the same for every event, in-person and Conf42.

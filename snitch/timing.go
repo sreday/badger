@@ -163,6 +163,17 @@ func (s *Server) dress(v *taskView) {
 			v.Full = brandNames[m.Brand] // "LinkedIn follow invites" says whose page underneath
 		}
 	}
+	// No shadow of a doubt where it happens (the name or the link already
+	// says it): the place stays blank (Marek 2026-11-29).
+	if w := strings.ToLower(v.Where); w != "" {
+		link := ""
+		if len(t.Links) > 0 {
+			link = strings.ToLower(t.Links[0].URL)
+		}
+		if strings.Contains(strings.ToLower(v.Pill), w) || strings.Contains(link, w) {
+			v.Where = ""
+		}
+	}
 	if t.Where != "" {
 		v.Where = t.Where
 	}
