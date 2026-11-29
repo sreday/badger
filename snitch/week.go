@@ -754,6 +754,13 @@ func (s *Server) handleAction(rw http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			at, length, ok := w.fit(d, start+o.Start-first.Start, o.Minutes, nil, dayCap)
+			if len(src) == 1 && r.FormValue("between") == "1" {
+				// One copied task pointed in between two others: they
+				// spread to fit it. No room left on the day: as usual.
+				if a, l, fits := w.insertAt(d, start, o.Minutes, nil, dayCap); fits {
+					at, length, ok = a, l, true
+				}
+			}
 			if !ok {
 				continue
 			}

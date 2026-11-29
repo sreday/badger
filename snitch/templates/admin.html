@@ -848,6 +848,25 @@
     // schedule and pull a box over them. Then drag any one of them and all
     // go along. A click elsewhere, or Escape, lets them go.
     const picked = new Set();
+    // Shift + left/right: the selection grows or shrinks along the day, one
+    // task at a time, from the task that was clicked (the anchor).
+    let anchor = null, head = null;
+    addEventListener('keydown', e => {
+        if (!e.shiftKey || (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') || mode === 'notes') return;
+        if (e.target.closest && e.target.closest('input, textarea, select')) return;
+        const a = anchor && board.querySelector('.clip[data-task="' + anchor + '"]');
+        if (!a) return;
+        const row = [...a.closest('.lane').querySelectorAll('.clip')].sort((x, y) => +x.dataset.s - +y.dataset.s);
+        const ai = row.indexOf(a);
+        let hi = row.findIndex(c => c.dataset.task === head);
+        if (hi < 0) hi = ai;
+        hi = Math.max(0, Math.min(row.length - 1, hi + (e.key === 'ArrowRight' ? 1 : -1)));
+        e.preventDefault();
+        head = row[hi].dataset.task;
+        picked.clear();
+        row.slice(Math.min(ai, hi), Math.max(ai, hi) + 1).forEach(c => picked.add(c.dataset.task));
+        showPicked();
+    });
     function showPicked() { board.querySelectorAll('.clip').forEach(c => c.classList.toggle('sel', picked.has(c.dataset.task))); }
     function clearPicked() { if (picked.size) { picked.clear(); showPicked(); } }
     addEventListener('keydown', e => { if (e.key === 'Escape') clearPicked(); });
@@ -859,9 +878,12 @@
             // a click picks a task (shift-click adds or drops one); a drag still takes the group along
             if (e.shiftKey) { picked.has(onClip.dataset.task) ? picked.delete(onClip.dataset.task) : picked.add(onClip.dataset.task); showPicked(); }
             else if (!picked.has(onClip.dataset.task) && onClip.closest('.track.edit')) { picked.clear(); picked.add(onClip.dataset.task); showPicked(); }
+            if (!e.shiftKey) anchor = head = onClip.dataset.task; // Shift + arrows grow or shrink the selection from here
             return;
         }
-        clearPicked();
+        // Shift held: the box adds to what is picked already.
+        const keep = e.shiftKey ? new Set(picked) : null;
+        if (!keep) clearPicked();
         // The box can start on any empty part of the schedule and in a margin
         // around it (the ruler, the day names, the rim), so a full week can
         // still be picked in one pull. Not on buttons, the shelf or the top bar.
@@ -880,6 +902,7 @@
             const l = Math.min(x0, ev.clientX), t = Math.min(y0, ev.clientY), r = Math.max(x0, ev.clientX), b = Math.max(y0, ev.clientY);
             Object.assign(box.style, { left: l + 'px', top: t + 'px', width: (r - l) + 'px', height: (b - t) + 'px' });
             picked.clear();
+            if (keep) keep.forEach(id => picked.add(id));
             board.querySelectorAll('.track.edit .clip').forEach(c => {
                 const q = c.getBoundingClientRect();
                 if (q.left < r && q.right > l && q.top < b && q.bottom > t) picked.add(c.dataset.task);
@@ -1039,7 +1062,27 @@
         cs.sort((a, b) => a.day - b.day || a.s - b.s);
         clipShape = cs.map(c => ({ dd: c.day - cs[0].day, ds: c.s - cs[0].s, r: c.r }));
     }
-    function hidePaste() { pasteGhosts.forEach(g => g.remove()); pasteGhosts = []; }
+    // pasteIn: one copied task pointed at the seam between two tasks (or at
+    // the front of one): Paste puts it in between and the ones behind make room.
+    let pasteIn = null, nudged = null;
+    function unNudge() { if (nudged) nudged.classList.remove('pushed'); nudged = null; }
+    function hidePaste() { pasteGhosts.forEach(g => g.remove()); pasteGhosts = []; pasteIn = null; unNudge(); }
+    // The seam under the pointer, if the copied task can go in there: where
+    // it starts, how long it gets, and the task that has to step aside.
+    function seam(lane, x, minutes, cap) {
+        const row = [...lane.querySelectorAll('.clip')].map(c => ({ el: c, s: +c.dataset.s * 30, e: (+c.dataset.s + +c.dataset.r) * 30, left: c.getBoundingClientRect().left })).sort((a, b) => a.s - b.s);
+        const i = row.findIndex(c => Math.abs(x - c.left) <= 9);
+        if (i < 0) return null;
+        const prevEnd = i ? Math.ceil(row[i - 1].e / 30) * 30 : 0;
+        const at = Math.floor(Math.max(prevEnd, row[i].s - minutes) / 30) * 30;
+        // as the server slides them (store.go insertAt): shorter until the day holds it
+        for (let len = Math.max(30, Math.floor(minutes / 30) * 30); len >= 30; len -= 30) {
+            let cur = at + len;
+            for (let k = i; k < row.length; k++) cur = Math.max(row[k].s, Math.ceil(cur / 30) * 30) + (row[k].e - row[k].s);
+            if (cur <= cap) return { at, len, push: at + len > row[i].s ? row[i].el : null };
+        }
+        return null;
+    }
     // The server's fit (store.go), in minutes: from start if that spot is
     // free, else right after the task lying there; trimmed to the next
     // task and the end of the day. null: no room from there on.
@@ -1058,6 +1101,23 @@
     function showPaste() {
         if (!clipShape || !hover || drag || mode === 'notes') { hidePaste(); return; }
         const tl = board.querySelector('.tl'), cap = +(tl && tl.dataset.cap) || Math.round(slots() * 30), busy = {};
+        const how = text => { const h = pasteGhosts[0] && pasteGhosts[0].querySelector('.how'); if (h && h.textContent !== text) h.textContent = text; };
+        const lane0 = clipShape.length === 1 ? board.querySelector('.track.edit[data-day="' + hover.day + '"] .lane') : null;
+        const sm = lane0 && seam(lane0, hover.x, Math.round(clipShape[0].r * 30), cap);
+        if (sm) {
+            let g = pasteGhosts[0];
+            if (!g) { g = pasteGhosts[0] = Object.assign(document.createElement('div'), { className: 'landing paste' }); g.innerHTML = '<span class="how"></span>'; }
+            g.hidden = false;
+            g.style.setProperty('--s', sm.at / 30); g.style.setProperty('--r', sm.len / 30);
+            if (g.parentNode !== lane0) lane0.appendChild(g);
+            how('Double click to put it in between');
+            if (nudged !== sm.push) { unNudge(); nudged = sm.push; if (nudged) nudged.classList.add('pushed'); }
+            pasteIn = { day: hover.day, start: sm.at };
+            return;
+        }
+        pasteIn = null; unNudge();
+        // Over a task itself a double click copies that task: no outline there.
+        if (hover.onClip) { pasteGhosts.forEach(g => g.hidden = true); return; }
         clipShape.forEach((c, i) => {
             const d = +hover.day + c.dd, lane = board.querySelector('.track.edit[data-day="' + d + '"] .lane');
             const b = lane && (busy[d] = busy[d] || [...lane.querySelectorAll('.clip')].map(x => ({ s: +x.dataset.s * 30, e: (+x.dataset.s + +x.dataset.r) * 30 })));
@@ -1065,8 +1125,9 @@
             let g = pasteGhosts[i];
             if (!f || f.len <= 0) { if (g) g.hidden = true; return; }
             b.push({ s: f.at, e: f.at + f.len }); // the next copied one lands around it, as on the server
-            if (!g) { g = pasteGhosts[i] = Object.assign(document.createElement('div'), { className: 'landing paste' }); if (!i) g.innerHTML = '<span class="how">Double click to paste, right click to cancel</span>'; }
+            if (!g) { g = pasteGhosts[i] = Object.assign(document.createElement('div'), { className: 'landing paste' }); if (!i) g.innerHTML = '<span class="how"></span>'; }
             g.hidden = false;
+            if (!i) how('Double click to paste, right click to cancel');
             g.style.setProperty('--s', f.at / 30); g.style.setProperty('--r', f.len / 30);
             if (g.parentNode !== lane) lane.appendChild(g);
         });
@@ -1077,7 +1138,7 @@
         const lane = e.target.closest && e.target.closest('.track.edit .lane');
         if (lane) {
             const b = lane.getBoundingClientRect();
-            hover = { day: lane.closest('.track').dataset.day, start: Math.max(0, Math.min(Math.ceil(slots()) - 1, Math.floor((e.clientX - b.left) / (b.width / slots())))) * 30 };
+            hover = { x: e.clientX, onClip: !!e.target.closest('.clip'), day: lane.closest('.track').dataset.day, start: Math.max(0, Math.min(Math.ceil(slots()) - 1, Math.floor((e.clientX - b.left) / (b.width / slots())))) * 30 };
         } else hover = null;
         showPaste();
         // A closed day says why; in Notes, what can't be used says how to get it back.
@@ -1103,7 +1164,18 @@
     let copyOff = false;
     function dropCopy() { if (!clipShape) return; clipShape = null; copyOff = true; hidePaste(); toast('Copy cancelled'); }
     document.addEventListener('dblclick', e => {
-        if (!clipShape || mode === 'notes') return;
+        if (mode === 'notes') return;
+        // A double click on a task copies it (with the others picked, if it
+        // is one of them); on the seam between two tasks it pastes in between.
+        const on = e.target.closest('.track .clip');
+        if (on && !pasteIn) {
+            e.preventDefault();
+            if (getSelection) getSelection().removeAllRanges();
+            if (!picked.has(on.dataset.task)) { picked.clear(); picked.add(on.dataset.task); showPicked(); }
+            copyPicked();
+            return;
+        }
+        if (!clipShape) return;
         const lane = e.target.closest('.track.edit .lane');
         if (!lane) return;
         e.preventDefault();
@@ -1120,7 +1192,8 @@
             if (last) where = { day: last.day, start: Math.ceil(last.end) * 30 };
         }
         if (!where) { toast('Point at a day, then paste'); return; }
-        clearPicked(); hidePaste(); act('paste', { day: where.day, start: where.start });
+        const tween = pasteIn && where === hover ? { day: pasteIn.day, start: pasteIn.start, between: 1 } : null;
+        clearPicked(); hidePaste(); act('paste', tween || { day: where.day, start: where.start });
     }
     addEventListener('keydown', e => {
         if (e.target.closest && e.target.closest('input, textarea, select')) return;
@@ -1273,7 +1346,7 @@
             {{end}}
         </div>
         {{end}}
-        <div class="binbar{{if .Bin}} has{{end}}"><b>Bin</b><span class="binhow">Drop a task here when it is not needed any more. It stays offered this week (drag it back to keep it), then it is gone.</span>{{range .Bin}}<div class="chip b-{{.Brand}} binned"{{if .Back}} draggable="true"{{end}} data-unbin="{{.Mission}}" data-name="{{.Name}}" title="{{if .Back}}Let go this week. Drag it back up to keep it{{else}}Let go in this week{{end}}">{{.Name}}</div>{{end}}</div>
+        <div class="binbar{{if .Bin}} has{{end}}"><b>Bin</b><span class="binhow">Drop a task here to suggest it should not be proposed next week. You can drag it back in if you change your mind.</span>{{range .Bin}}<div class="chip b-{{.Brand}} binned"{{if .Back}} draggable="true"{{end}} data-unbin="{{.Mission}}" data-name="{{.Name}}" title="{{if .Back}}Let go this week. Drag it back up to keep it{{else}}Let go in this week{{end}}">{{.Name}}</div>{{end}}</div>
         <div class="hintbox{{if not .Hints}} clear{{end}}" aria-live="off">{{range $i, $h := .Hints}}<span{{if not $i}} class="on"{{end}} title="{{$h}}"><em>{{$h}}</em></span>{{else}}<span class="on"><em>No problems spotted</em></span>{{end}}{{if gt (len .Hints) 1}}<i class="hn"><button data-hint="-1" aria-label="Previous hint">‹</button><b>1 / {{len .Hints}}</b><button data-hint="1" aria-label="Next hint">›</button></i>{{end}}</div>
     </div>
 </section>

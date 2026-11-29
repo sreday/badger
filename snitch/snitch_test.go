@@ -1559,3 +1559,21 @@ func TestShelfBrandTasksAndFixedOrder(t *testing.T) {
 		t.Fatalf("placed: %+v %q", task, msg)
 	}
 }
+
+// A paste in between two tasks: the ones behind slide right to fit it.
+func TestInsertAtSpreadsTheDay(t *testing.T) {
+	w := &Week{Tasks: []*Task{{ID: "a", Day: 1, Start: 0, Minutes: 60}, {ID: "b", Day: 1, Start: 60, Minutes: 30}, {ID: "c", Day: 1, Start: 120, Minutes: 30}, {ID: "d", Day: 2, Start: 60, Minutes: 30}}}
+	at, length, ok := w.insertAt(1, 60, 60, nil, 8*60)
+	if !ok || at != 60 || length != 60 {
+		t.Fatalf("spot: %d %d %v", at, length, ok)
+	}
+	if w.Tasks[0].Start != 0 || w.Tasks[1].Start != 120 || w.Tasks[2].Start != 150 || w.Tasks[3].Start != 60 {
+		t.Fatalf("b moves right, c only as far as needed, other days stay: %d %d %d %d", w.Tasks[0].Start, w.Tasks[1].Start, w.Tasks[2].Start, w.Tasks[3].Start)
+	}
+	if _, _, ok := w.insertAt(1, 30, 30, nil, 8*60); ok {
+		t.Fatal("a spot inside a task is no spot")
+	}
+	if _, length, ok := w.insertAt(1, 120, 600, nil, 4*60); !ok || length != 60 {
+		t.Fatalf("a full day trims the newcomer: %d %v", length, ok)
+	}
+}

@@ -171,10 +171,20 @@ func (w *Week) fit(day, start, minutes int, skip *Task, cap int) (at, length int
 // mission being moved. The slide is applied here; the caller places the
 // newcomer at the returned spot.
 func (w *Week) insert(before *Task, minutes int, skip *Task, cap int) (at, length int, ok bool) {
-	at = before.Start
+	return w.insertAt(before.Day, before.Start, minutes, skip, cap)
+}
+
+// insertAt is insert for a spot on the day (a paste in between two tasks,
+// Marek 2026-11-29): what starts there or later slides right just as far
+// as the newcomer needs. A spot inside a task is no spot.
+func (w *Week) insertAt(day, at, minutes int, skip *Task, cap int) (_, length int, ok bool) {
+	at = max(0, at) / 30 * 30
 	var after []*Task
 	for _, o := range w.Tasks {
-		if o != skip && o.Day == before.Day && o.Start >= at {
+		if o != skip && o.Day == day && o.Start < at && at < o.Start+o.Minutes {
+			return 0, 0, false
+		}
+		if o != skip && o.Day == day && o.Start >= at {
 			after = append(after, o)
 		}
 	}
