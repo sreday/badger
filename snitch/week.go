@@ -60,7 +60,8 @@ type logLine struct{ At, Text, Kind string }
 type adminView struct {
 	Base, Version string
 	People        []personTab
-	Test          bool // the Test tab: nothing is saved
+	Test          bool   // the Test board: nothing is saved
+	Back          string // the Test board: the worker its button leads back to
 	P             Person
 	W             string
 	Label         string
@@ -297,7 +298,7 @@ func (s *Server) handleAdmin(rw http.ResponseWriter, r *http.Request) {
 		v.Links = append(v.Links, personLink{q.Name, web_base(s.cfg.PublicURL, r) + s.cfg.Base + "/" + q.Token, q.PIN})
 	}
 	v.Test = p.ID == sandboxID
-	v.People = append(v.People, personTab{sandboxID, "Test", v.Test})
+	v.Back = s.st.people[0].ID // where the Test button leads back to
 	if v.View == "schedule" {
 		v.Shelf = s.shelf(mon, now)
 		v.Hints = s.hintLines(w, mon, now)
