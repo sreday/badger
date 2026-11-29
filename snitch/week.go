@@ -60,8 +60,7 @@ type logLine struct{ At, Text, Kind string }
 type adminView struct {
 	Base, Version string
 	People        []personTab
-	Test          bool   // the Test board: nothing is saved
-	Back          string // the Test board: the worker its button leads back to
+	Test          bool // test mode: everything can be changed, nothing is kept
 	P             Person
 	W             string
 	Label         string
@@ -267,6 +266,7 @@ func (s *Server) currentWeek(now time.Time) string {
 func (s *Server) handleAdmin(rw http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.testMode(r)()
 	now := s.now()
 	p, ok := s.st.person(r.FormValue("p"))
 	if !ok {
@@ -297,8 +297,7 @@ func (s *Server) handleAdmin(rw http.ResponseWriter, r *http.Request) {
 	for _, q := range s.st.people {
 		v.People = append(v.People, personTab{q.ID, q.Name, q.ID == p.ID, web_base(s.cfg.PublicURL, r) + s.cfg.Base + "/" + q.Token, q.PIN})
 	}
-	v.Test = p.ID == sandboxID
-	v.Back = s.st.people[0].ID // where the Test button leads back to
+	v.Test = s.testing
 	if v.View == "schedule" {
 		v.Shelf = s.shelf(mon, now)
 		v.Hints = s.hintLines(w, mon, now)
@@ -330,7 +329,9 @@ func (s *Server) handleAdmin(rw http.ResponseWriter, r *http.Request) {
 		}
 		v.Given, v.Spent = fmtMin(given), fmtMin(spent)
 		var sum Summary
-		if readJSON(filepath.Join(s.dir, "summaries", p.ID, wid+".json"), &sum) {
+		if ts := s.testSummary(p.ID, wid); ts != nil {
+			v.Summary = ts
+		} else if readJSON(filepath.Join(s.dir, "summaries", p.ID, wid+".json"), &sum) {
 			v.Summary = &sum
 		}
 		for i := len(s.jobs) - 1; i >= 0 && len(v.Asks) < 6; i-- {
@@ -419,7 +420,7 @@ func (s *Server) handleAction(rw http.ResponseWriter, r *http.Request) {
 	fail := func(code int, msg string) { http.Error(rw, msg, code) }
 	done := func() { rw.WriteHeader(http.StatusNoContent) }
 
-	test := r.FormValue("p") == sandboxID
+	defer s.testMode(r)()
 	switch action { // the ones that aren't about a week
 	case "review-tick", "review-apply":
 		// The weekly review: a line ticked or unticked, or applied now
@@ -444,13 +445,6 @@ func (s *Server) handleAction(rw http.ResponseWriter, r *http.Request) {
 		}
 		fail(http.StatusNotFound, "That line is gone")
 		return
-	case "mission", "forget", "summarise", "ask", "autofill":
-		if test {
-			fail(http.StatusConflict, "Not on the Test tab: this one would change the real thing")
-			return
-		}
-	}
-	switch action {
 	case "claude":
 		s.claude.Routine = strings.TrimSpace(r.FormValue("routine"))
 		if t := strings.TrimSpace(r.FormValue("token")); t != "" {
@@ -751,7 +745,7 @@ func (s *Server) handleAction(rw http.ResponseWriter, r *http.Request) {
 			n = m.Max
 		}
 		t.QtyRate = float64(n) * 30 / float64(max(t.Minutes, 1))
-		if n > 0 && !test {
+		if n > 0 {
 			s.st.rates[t.Mission] = t.QtyRate
 			if err := s.st.saveRates(); err != nil {
 				fail(http.StatusInternalServerError, "Couldn't save: "+err.Error())

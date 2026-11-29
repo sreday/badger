@@ -295,10 +295,14 @@
     .busy i { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 3px solid rgba(217,119,87,.3); border-top-color: var(--claude); animation: spin .8s linear infinite; }
     @keyframes spin { to { transform: rotate(360deg); } }
 
-    /* The Test tab: a chessboard behind everything says nothing here is real or kept. */
-    body:has(.week.test) .sweep { background: repeating-conic-gradient(rgba(20,28,37,.13) 0% 25%, rgba(255,255,255,.5) 0% 50%) 0 0 / 96px 96px, #e9edf3; }
-    .week.test .testnote { margin: 0 0 10px; padding: 7px 14px; border-radius: 10px; background: #141c25; color: #fff; font-size: .8rem; font-weight: 700; }
-    .viewseg.modes a.testbtn.on, .viewseg.modes a.testbtn.on:hover { color: #fff; background: repeating-conic-gradient(#2a3441 0% 25%, #141c25 0% 50%) 0 0 / 14px 14px; box-shadow: 0 8px 18px -10px rgba(20,28,37,.8); }
+    /* Test mode: a pastel rainbow behind everything says nothing here is real or kept. */
+    body:has(.week.test) .sweep { background: linear-gradient(120deg, #ffd9e3 0%, #ffe6cc 18%, #fff6c9 36%, #d9f5dc 54%, #d2ebff 72%, #e6dcff 90%, #ffd9ef 100%); }
+    .week.test .testnote { margin: 0 0 10px; padding: 7px 14px; border-radius: 10px; background: rgba(255,255,255,.8); border: 1px solid rgba(20,28,37,.1); color: var(--ink); font-size: .8rem; font-weight: 700; }
+    .testtick { display: inline-flex; align-items: center; gap: 7px; padding: 9px 14px 9px 11px; border-radius: 999px; font-size: .84rem; font-weight: 700; color: var(--muted); background: rgba(255,255,255,.7); border: 1px solid rgba(20,28,37,.12); cursor: pointer; user-select: none; }
+    .testtick input { appearance: none; width: 15px; height: 15px; margin: 0; border-radius: 5px; border: 1.5px solid #9aa7b6; background: #fff; display: grid; place-content: center; cursor: pointer; }
+    .testtick input:checked { background: #141c25; border-color: #141c25; }
+    .testtick input:checked::after { content: ""; width: 7px; height: 4px; border: solid #fff; border-width: 0 0 2px 2px; transform: rotate(-45deg) translate(1px, -1px); }
+    .testtick.on { color: var(--ink); border-color: rgba(20,28,37,.18); background: linear-gradient(100deg, #ffc2d1, #ffd9a8, #fff3a6, #bdeec4, #b5dcff, #d5c4ff); }
     /* The shelf, in the same panel: brand tabs, the brand's events, tasks. */
     .shelf { margin-top: 14px; padding: 4px; border-radius: 12px; }
     /* A task held outside the schedule: letting go takes it off the week. */
@@ -509,16 +513,9 @@
     }
     addEventListener('popstate', () => go(location.href, 0, false));
     document.addEventListener('click', e => {
-        const a = e.target.closest('.viewseg.people a, .weeknav a, .viewseg.modes a.testbtn');
+        const a = e.target.closest('.viewseg.people a, .weeknav a');
         if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;
         e.preventDefault();
-        if (a.classList.contains('testbtn')) {
-            // Test: onto the test board, or back to the worker it was opened from
-            const u = new URL(a.href), leaving = a.classList.contains('on'), last = sessionStorage.getItem('snitch-back');
-            if (leaving && last) u.searchParams.set('p', last); else if (!leaving) sessionStorage.setItem('snitch-back', P);
-            go(u.href, leaving ? -1 : 1, true);
-            return;
-        }
         if (a.classList.contains('on')) return;
         let dir = 1;
         if (a.closest('.weeknav')) dir = a === a.parentNode.firstElementChild ? -1 : 1; // the week arrows
@@ -1118,6 +1115,14 @@
     addEventListener('scroll', closeCtx, true);
 
     // The board's row goes up into the top bar after every draw.
+    // The Test tick: a cookie says the board is in test mode; the server
+    // works on a copy while it is there and throws the copy away without it.
+    document.addEventListener('change', e => {
+        const box = e.target.closest && e.target.closest('.testtick input');
+        if (!box) return;
+        document.cookie = 'snitch_test=' + (box.checked ? '1' : '') + '; path=/; SameSite=Lax' + (box.checked ? '' : '; max-age=0');
+        clearPicked(); refresh();
+    });
     // The names: a worker's PIN, Copy link and Copy PIN drop down on hover.
     let whoT = null;
     document.addEventListener('pointerover', e => {
@@ -1153,7 +1158,7 @@
     <div class="wbar">
         <div class="wleft">
         <nav class="viewseg people" aria-label="Team"><span class="slide" aria-hidden="true"></span>{{range .People}}<a class="{{if .On}}on{{end}}" href="{{$.Base}}/?p={{.ID}}&w={{$.W}}&view={{$.View}}" data-link="{{.URL}}" data-pin="{{.PIN}}">{{.Name}}</a>{{end}}</nav><div class="whopop glass" hidden><b class="pin"></b><button class="ghost" data-copy="">Copy link</button><button class="ghost" data-copy="">Copy PIN</button></div>
-            {{if eq .View "schedule"}}<nav class="viewseg modes" aria-label="Mode"><span class="slide" aria-hidden="true"></span><a data-mode="planning" class="on" role="button">Planning</a><a data-mode="notes" role="button">Notes</a><a class="testbtn{{if .Test}} on{{end}}" href="{{.Base}}/?p={{if .Test}}{{.Back}}{{else}}sandbox{{end}}&w={{.W}}" title="{{if .Test}}Leave the test board{{else}}A board to try things on: nothing is saved{{end}}">Test</a></nav>
+            {{if eq .View "schedule"}}<nav class="viewseg modes" aria-label="Mode"><span class="slide" aria-hidden="true"></span><a data-mode="planning" class="on" role="button">Planning</a><a data-mode="notes" role="button">Notes</a></nav><label class="testtick{{if .Test}} on{{end}}" title="Test mode: change anything, on any day. Untick it and everything goes back to how it was."><input type="checkbox"{{if .Test}} checked{{end}}>Test</label>
             <div class="calpill actpill"><span class="tick">{{.Ticker}}</span>
                 <button class="claudebtn planonly" data-act="autofill" title="Claude drafts the open days.">Auto-fill</button>
                 <button class="ghost over planonly" data-sure="clear" title="Takes every task off this week. Days already past or started stay.">Start over</button></div>{{end}}
@@ -1176,7 +1181,7 @@
 {{if eq .View "schedule"}}
 <section class="week glass{{if .Test}} test{{end}}">
     {{template "wbar" .}}
-    {{if .Test}}<div class="testnote">Test mode: try anything. Nothing on this board is saved, logged or shown to anyone, and it is wiped at the next update.</div>{{end}}
+    {{if .Test}}<div class="testnote">Test mode: change anything, on any day. None of it is saved or seen by anyone. Untick Test and everything goes back to how it was.</div>{{end}}
     <div class="tl" style="--slots:{{.Slots}}" data-cap="{{.Cap}}">
         <div class="ruler"><label class="hd" title="{{.P.Name}}'s hours a week, spread evenly over the five days. A new value counts from this week on.">Weekly hours <input type="text" inputmode="decimal" value="{{.Weekly}}" aria-label="Weekly hours"></label><div class="ticks">{{range .Scale}}<span style="flex-grow:{{.Part}}">{{.Label}}</span>{{end}}</div></div>
         {{range $d := .Days}}
@@ -1215,7 +1220,7 @@
 {{else}}
 <section class="week glass{{if .Test}} test{{end}}">
     {{template "wbar" .}}
-    {{if .Test}}<div class="testnote">Test mode: try anything. Nothing on this board is saved, logged or shown to anyone, and it is wiped at the next update.</div>{{end}}
+    {{if .Test}}<div class="testnote">Test mode: change anything, on any day. None of it is saved or seen by anyone. Untick Test and everything goes back to how it was.</div>{{end}}
     <h2>Given {{.Given}}, logged {{.Spent}}</h2>
     <table class="tbl">
         <tr><th>Task</th><th>Planned</th><th>Given</th><th>Logged</th><th>State</th><th>What was done</th></tr>

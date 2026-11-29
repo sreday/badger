@@ -30,6 +30,7 @@ type Job struct {
 	Week     string
 	Question string
 	Auto     bool // queued by the clock, not a button
+	Test     bool // asked in test mode: it reads and fills the shadow
 	Asked    time.Time
 	Done     time.Time
 	Answer   string
@@ -96,11 +97,11 @@ func (s *Server) saveJobs() {
 // addJob queues a job (once) and starts the routine when it can be started.
 func (s *Server) addJob(j *Job, now time.Time) {
 	for _, o := range s.jobs {
-		if o.pending(now) && o.Kind == j.Kind && o.Person == j.Person && o.Week == j.Week && o.Question == j.Question {
+		if o.pending(now) && o.Kind == j.Kind && o.Person == j.Person && o.Week == j.Week && o.Question == j.Question && o.Test == s.testing {
 			return
 		}
 	}
-	j.ID, j.Asked = newID(), now
+	j.ID, j.Asked, j.Test = newID(), now, s.testing
 	s.jobs = append(s.jobs, j)
 	s.saveJobs()
 	if s.canFire() {
@@ -373,7 +374,13 @@ func (s *Server) handleQueue(rw http.ResponseWriter, r *http.Request) {
 			remaining++
 			continue
 		}
+		restore, ok := s.forJob(j)
+		if !ok {
+			j.Done, j.Answer = now, "Test mode was left"
+			continue
+		}
 		jobs = append(jobs, s.jobData(j, now))
+		restore()
 	}
 	rw.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(rw).Encode(map[string]any{"today": now.In(s.tz).Format("Monday 2 January 2006, 15:04") + " UK time", "instructions": Instructions, "jobs": jobs, "remaining": remaining})
@@ -420,9 +427,19 @@ func (s *Server) handleAnswers(rw http.ResponseWriter, r *http.Request) {
 		}
 		taken++
 		j.Done = now
+		restore, ok := s.forJob(j)
+		if !ok {
+			j.Answer = "Test mode was left"
+			continue
+		}
 		p, _ := s.st.person(j.Person)
 		switch j.Kind {
 		case "summary":
+			if j.Test {
+				s.shadow.sums[p.ID+"/"+j.Week] = &Summary{Text: strings.TrimSpace(a.Summary), At: now, Model: in.Model}
+				j.Answer = "written"
+				break
+			}
 			dir := filepath.Join(s.dir, "summaries", p.ID)
 			os.MkdirAll(dir, 0o700)
 			writeJSON(filepath.Join(dir, j.Week+".json"), Summary{Text: strings.TrimSpace(a.Summary), At: now, Model: in.Model})
@@ -478,6 +495,7 @@ func (s *Server) handleAnswers(rw http.ResponseWriter, r *http.Request) {
 			}
 			j.Answer = fmt.Sprintf("%d tasks drafted", n)
 		}
+		restore()
 	}
 	s.saveJobs()
 	rw.Header().Set("Content-Type", "application/json")

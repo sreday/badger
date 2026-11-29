@@ -1172,7 +1172,7 @@ func TestPillGistWhereAndQuantity(t *testing.T) {
 	}
 }
 
-func TestPurgeOnceAndTestTab(t *testing.T) {
+func TestPurgeOnce(t *testing.T) {
 	dir := t.TempDir()
 	os.MkdirAll(filepath.Join(dir, "weeks", "anya"), 0o700)
 	old := filepath.Join(dir, "weeks", "anya", "2026-W40.json")
@@ -1194,20 +1194,6 @@ func TestPurgeOnceAndTestTab(t *testing.T) {
 	st.saveWeek(w)
 	if st, _ = OpenStore(dir); len(st.weeks) != 1 {
 		t.Fatalf("%d weeks after a second start, want 1", len(st.weeks))
-	}
-	// The Test tab writes nothing.
-	tw := st.week(sandboxID, "2026-W50")
-	tw.Tasks = []*Task{{ID: "b", Name: "y", Minutes: 30}}
-	st.saveWeek(tw)
-	st.remember(sandboxID, "2026-W50", nil)
-	st.appendLog(sandboxID, Entry{Kind: "open"})
-	for _, f := range []string{"weeks/sandbox", "history/sandbox", "log/sandbox.jsonl"} {
-		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(f))); err == nil {
-			t.Fatalf("the Test tab wrote %s", f)
-		}
-	}
-	if len(st.history(sandboxID, "2026-W50").Undo) != 1 {
-		t.Fatal("no undo on the Test tab")
 	}
 }
 
@@ -1300,5 +1286,53 @@ func TestWeeklyReview(t *testing.T) {
 	s.dueReviews(*now)
 	if len(s.st.week("anya", "2026-W48").Tasks) != 1 {
 		t.Fatal("applied twice")
+	}
+}
+
+func TestTestMode(t *testing.T) {
+	s, h, _ := testServer(t) // Wednesday 18 Nov 2026
+	ticked := func(r *http.Request) {
+		admin(r)
+		r.AddCookie(&http.Cookie{Name: testCookie, Value: "1"})
+	}
+	do := func(as func(*http.Request), action string, kv ...string) reply {
+		f := url.Values{"p": {"anya"}, "w": {"2026-W47"}}
+		for i := 0; i+1 < len(kv); i += 2 {
+			f.Set(kv[i], kv[i+1])
+		}
+		return call(t, h, "POST", "/admin/"+action, f, as)
+	}
+	// Something real first.
+	do(admin, "place", "mission", "g-newsletter", "day", "3", "start", "0")
+	// With the tick: a past day, a task of one's own, a new quantity. All of it works.
+	if r := do(ticked, "place", "mission", "g-follow-llmday", "day", "0", "start", "0"); r.code != 204 {
+		t.Fatalf("Monday is past, but this is test mode: %d %s", r.code, r.body)
+	}
+	if r := do(ticked, "mission", "name", "Tried out", "tab", "generic"); r.code != 204 {
+		t.Fatalf("adding a task in test mode: %d %s", r.code, r.body)
+	}
+	sh := s.shadow.st.week("anya", "2026-W47")
+	if len(sh.Tasks) != 2 || len(s.shadow.st.custom) != 1 {
+		t.Fatalf("the shadow: %d tasks, %d own", len(sh.Tasks), len(s.shadow.st.custom))
+	}
+	do(ticked, "qty", "task", sh.Tasks[0].ID, "qty", "80")
+	r := call(t, h, "GET", "/?p=anya&w=2026-W47", nil, ticked)
+	if !strings.Contains(r.body, `class="week glass test"`) || !strings.Contains(r.body, "Tried out") {
+		t.Fatal("the board doesn't show test mode")
+	}
+	// The real thing never moved, and nothing was written.
+	if w := s.st.week("anya", "2026-W47"); len(w.Tasks) != 1 || len(s.st.custom) != 0 || len(s.st.rates) != 0 {
+		t.Fatalf("test mode leaked: %d tasks, %d own, %v", len(w.Tasks), len(s.st.custom), s.st.rates)
+	}
+	if _, err := os.Stat(filepath.Join(s.dir, "missions.json")); err == nil {
+		t.Fatal("test mode wrote the task list")
+	}
+	// Unticked: everything is back.
+	r = call(t, h, "GET", "/?p=anya&w=2026-W47", nil, admin)
+	if s.shadow != nil || strings.Contains(r.body, "Tried out") || strings.Count(r.body, `class="clip `) != 1 {
+		t.Fatal("leaving test mode didn't put everything back")
+	}
+	if r := do(admin, "place", "mission", "g-follow-llmday", "day", "0", "start", "0"); r.code != 409 {
+		t.Fatalf("a past day outside test mode: %d", r.code)
 	}
 }

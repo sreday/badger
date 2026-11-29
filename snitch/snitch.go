@@ -78,8 +78,10 @@ type Server struct {
 	lessons   Lessons
 	claude    claudeSetup
 	fireBase  string
-	clip      []*Task // the board's copied missions (Copy, Cut), for Paste
-	learned   Learned // what the weekly reviews changed for good
+	clip      []*Task      // the board's copied missions (Copy, Cut), for Paste
+	learned   Learned      // what the weekly reviews changed for good
+	shadow    *shadowState // test mode's copy of everything, while the tick is on
+	testing   bool         // this request works on the shadow
 }
 
 func New(cfg Config) (*Server, error) {
@@ -269,8 +271,8 @@ func (s *Server) frozen(p Person, w *Week, day int, now time.Time) bool {
 	if !ok {
 		return true
 	}
-	if p.ID == sandboxID {
-		return false // the Test tab: every day stays open
+	if s.testing {
+		return false // test mode: every day can be changed
 	}
 	return mon.AddDate(0, 0, day).Before(dateOf(now, s.personTZ(p))) || w.dayStarted(day)
 }

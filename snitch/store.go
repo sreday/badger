@@ -349,14 +349,11 @@ type Store struct {
 	// rates: a mission's quantity per half hour as the operator last set
 	// it on the board; it replaces the catalogue's from then on.
 	rates map[string]float64
-	// mem: the Test tab's undo history. Nothing of that tab is written.
-	mem map[string]History
+	// shadow: test mode's copy (testmode.go). It never writes to disk; its
+	// undo history lives in mem.
+	shadow bool
+	mem    map[string]History
 }
-
-// sandboxID is the Test tab (Marek 2026-11-29): a board to try things on.
-// It is no one's week: nothing on it is saved, logged or read by Claude,
-// its days never close, and it is gone at the next restart.
-const sandboxID = "sandbox"
 
 // purgeMark: everything planned and logged before 2026-11-29 was Marek
 // trying the tool out. It is cleared once, at the first start after that;
@@ -453,9 +450,6 @@ func newPIN() (string, error) {
 }
 
 func (st *Store) person(id string) (Person, bool) {
-	if id == sandboxID {
-		return Person{ID: sandboxID, Name: "Test"}, true
-	}
 	for _, p := range st.people {
 		if p.ID == id {
 			return p, true
@@ -496,8 +490,8 @@ func (st *Store) historyPath(person, week string) string {
 }
 
 func (st *Store) history(person, week string) History {
-	if person == sandboxID {
-		return st.mem[week]
+	if st.shadow {
+		return st.mem[person+"/"+week]
 	}
 	var h History
 	readJSON(st.historyPath(person, week), &h)
@@ -511,8 +505,8 @@ func (st *Store) saveHistory(person, week string, h History) error {
 	if len(h.Redo) > historyMax {
 		h.Redo = h.Redo[len(h.Redo)-historyMax:]
 	}
-	if person == sandboxID {
-		st.mem[week] = h
+	if st.shadow {
+		st.mem[person+"/"+week] = h
 		return nil
 	}
 	if err := os.MkdirAll(filepath.Dir(st.historyPath(person, week)), 0o700); err != nil {
@@ -560,7 +554,7 @@ func (st *Store) saveWeek(w *Week) error {
 		return w.Tasks[i].Start < w.Tasks[j].Start
 	})
 	st.weeks[w.Person+"/"+w.ID] = w
-	if w.Person == sandboxID {
+	if st.shadow {
 		return nil
 	}
 	dir := filepath.Join(st.dir, "weeks", w.Person)
@@ -608,16 +602,22 @@ func (st *Store) setWeekly(w *Week, hours float64) error {
 }
 
 func (st *Store) saveRates() error {
+	if st.shadow {
+		return nil
+	}
 	return writeJSON(filepath.Join(st.dir, "rates.json"), st.rates)
 }
 
 func (st *Store) saveCustom() error {
+	if st.shadow {
+		return nil
+	}
 	return writeJSON(filepath.Join(st.dir, "missions.json"), st.custom)
 }
 
 // appendLog adds one line to the person's log; lines are never rewritten.
 func (st *Store) appendLog(person string, e Entry) {
-	if person == sandboxID {
+	if st.shadow {
 		return
 	}
 	data, _ := json.Marshal(e)

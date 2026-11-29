@@ -72,7 +72,11 @@ func (l *Learned) init() {
 	}
 }
 
-func (s *Server) saveLearned() { writeJSON(filepath.Join(s.dir, "learned.json"), s.learned) }
+func (s *Server) saveLearned() {
+	if !s.testing {
+		writeJSON(filepath.Join(s.dir, "learned.json"), s.learned)
+	}
+}
 
 func (s *Server) reviewPath(week string) string {
 	return filepath.Join(s.dir, "reviews", week+".json")
@@ -87,6 +91,11 @@ func weekOver(week string, now time.Time) bool {
 // review returns the week's review: the kept one, or a new one when the
 // week is over and something was planned on it.
 func (s *Server) review(week string, now time.Time) *Review {
+	if s.testing {
+		if rv := s.shadow.reviews[week]; rv != nil {
+			return rv
+		}
+	}
 	var rv Review
 	if readJSON(s.reviewPath(week), &rv) && rv.Week == week {
 		return &rv
@@ -103,6 +112,10 @@ func (s *Server) review(week string, now time.Time) *Review {
 }
 
 func (s *Server) saveReview(rv *Review) {
+	if s.testing {
+		s.shadow.reviews[rv.Week] = rv
+		return
+	}
 	writeJSON(s.reviewPath(rv.Week), rv)
 }
 
@@ -387,6 +400,7 @@ func (s *Server) reviewWeek(r *http.Request, now time.Time) string {
 func (s *Server) handleReview(rw http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.testMode(r)()
 	now := s.now()
 	wid := s.reviewWeek(r, now)
 	mon, _ := mondayOf(wid)
