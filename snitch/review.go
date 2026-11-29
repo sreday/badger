@@ -170,10 +170,10 @@ func (s *Server) buildReview(week string, now time.Time) *Review {
 		}
 		rp := reviewPerson{Name: p.Name}
 		rp.Lines = append(rp.Lines, fmt.Sprintf("Given %s, logged %s.", fmtMin(given), fmtMin(spent)))
-		rp.Lines = append(rp.Lines, fmt.Sprintf("%d of %d missions finished%s.", done, len(w.Tasks), map[bool]string{true: fmt.Sprintf(", %d never started", never), false: ""}[never > 0]))
+		rp.Lines = append(rp.Lines, fmt.Sprintf("%d of %d tasks finished%s.", done, len(w.Tasks), map[bool]string{true: fmt.Sprintf(", %d never started", never), false: ""}[never > 0]))
 		if late > 0 {
-			rp.Lines = append(rp.Lines, fmt.Sprintf("%d time-sensitive mission(s) started more than an hour off their time.", late))
-			rv.Notes = append(rv.Notes, fmt.Sprintf("%s started %d time-sensitive mission(s) more than an hour off their time. The times stay as they are.", p.Name, late))
+			rp.Lines = append(rp.Lines, fmt.Sprintf("%d time-sensitive task(s) started more than an hour off their time.", late))
+			rv.Notes = append(rv.Notes, fmt.Sprintf("%s started %d time-sensitive task(s) more than an hour off their time. The times stay as they are.", p.Name, late))
 		}
 		if len(over) > 0 {
 			rp.Lines = append(rp.Lines, "Took longer than given: "+strings.Join(over, ", ")+".")
@@ -240,7 +240,7 @@ func (s *Server) buildReview(week string, now time.Time) *Review {
 				parts = append(parts, "link "+linkText(c.Link))
 			}
 			add(&reviewItem{Kind: "carry", Key: "carry|" + t.Mission, Mission: t.Mission, Event: t.Event, Note: c.Note, Where: c.Where, Link: c.Link,
-				Text: fmt.Sprintf("New \"%s\" missions start with: %s", s.gist(t), strings.Join(parts, "; ")), Why: "Taken from " + p.Name + "'s " + dayNames[t.Day] + "."})
+				Text: fmt.Sprintf("New \"%s\" tasks start with: %s", s.gist(t), strings.Join(parts, "; ")), Why: "Taken from " + p.Name + "'s " + dayNames[t.Day] + "."})
 		}
 	}
 	if !any {

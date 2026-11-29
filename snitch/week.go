@@ -464,7 +464,7 @@ func (s *Server) handleAction(rw http.ResponseWriter, r *http.Request) {
 		tab := r.FormValue("tab")
 		min, _ := strconv.Atoi(r.FormValue("minutes"))
 		if name == "" || len(name) > 80 || !validTab(tab) {
-			fail(http.StatusBadRequest, "Give the mission a name")
+			fail(http.StatusBadRequest, "Give the task a name")
 			return
 		}
 		_ = min
@@ -541,7 +541,7 @@ func (s *Server) handleAction(rw http.ResponseWriter, r *http.Request) {
 	t := w.task(r.FormValue("task"))
 	needTask := func() bool {
 		if t == nil {
-			fail(http.StatusNotFound, "That mission is gone")
+			fail(http.StatusNotFound, "That task is gone")
 			return false
 		}
 		return open(t.Day)
@@ -616,7 +616,7 @@ func (s *Server) handleAction(rw http.ResponseWriter, r *http.Request) {
 		// worker. Cut also takes them off this week.
 		group := pick()
 		if len(group) == 0 {
-			fail(http.StatusNotFound, "Those missions are gone")
+			fail(http.StatusNotFound, "Those tasks are gone")
 			return
 		}
 		if action == "cut" {
@@ -681,7 +681,7 @@ func (s *Server) handleAction(rw http.ResponseWriter, r *http.Request) {
 		// same day, as long again. Only where that stretch is free.
 		src := pick()
 		if len(src) == 0 {
-			fail(http.StatusNotFound, "That mission is gone")
+			fail(http.StatusNotFound, "That task is gone")
 			return
 		}
 		n := 0
@@ -829,7 +829,7 @@ func (s *Server) handleAction(rw http.ResponseWriter, r *http.Request) {
 			src = append(src, t)
 		}
 		if len(src) == 0 {
-			fail(http.StatusNotFound, "That mission is gone")
+			fail(http.StatusNotFound, "That task is gone")
 			return
 		}
 		var copies []*Task
@@ -875,7 +875,7 @@ func (s *Server) handleAction(rw http.ResponseWriter, r *http.Request) {
 		// day, is left out.
 		src := pick()
 		if len(src) == 0 {
-			fail(http.StatusNotFound, "Those missions are gone")
+			fail(http.StatusNotFound, "Those tasks are gone")
 			return
 		}
 		dday, _ := strconv.Atoi(r.FormValue("dday"))
@@ -913,7 +913,7 @@ func (s *Server) handleAction(rw http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if len(group) == 0 {
-			fail(http.StatusNotFound, "Those missions are gone")
+			fail(http.StatusNotFound, "Those tasks are gone")
 			return
 		}
 		in := map[*Task]bool{}
@@ -936,7 +936,7 @@ func (s *Server) handleAction(rw http.ResponseWriter, r *http.Request) {
 		old := map[*Task]was{}
 		for _, g := range group {
 			if nd := g.Day + dday; nd < 0 || nd > 4 {
-				fail(http.StatusConflict, "That would push a mission off the week")
+				fail(http.StatusConflict, "That would push a task off the week")
 				return
 			}
 			if !open(g.Day + dday) {
@@ -1064,7 +1064,7 @@ func sameTasks(a, b []*Task) bool {
 func (s *Server) newTask(missionID, eventID string, now time.Time) (*Task, string) {
 	m, ok := s.mission(missionID)
 	if !ok {
-		return nil, "Unknown mission"
+		return nil, "Unknown task"
 	}
 	t := &Task{ID: newID(), Mission: m.ID, Name: m.Name, Minutes: m.Minutes, How: m.How, Brand: "generic"}
 	if m.Brand != "" {
@@ -1090,5 +1090,5 @@ func (s *Server) newTask(missionID, eventID string, now time.Time) (*Task, strin
 			return t, ""
 		}
 	}
-	return nil, "Pick the event this mission is for"
+	return nil, "Pick the event this task is for"
 }

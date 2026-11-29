@@ -146,7 +146,7 @@ func (s *Server) handleMe(rw http.ResponseWriter, r *http.Request) {
 				mt.CanFinish = t.Started() && d == today
 				switch {
 				case d != today:
-					mt.Why = "Only today's missions can be started"
+					mt.Why = "Only today's tasks can be started"
 				case running != nil:
 					mt.Why = "Pause \"" + running.Name + "\" first"
 				default:
@@ -224,11 +224,11 @@ func (s *Server) handleMeAct(rw http.ResponseWriter, r *http.Request) {
 	}
 	t := w.task(r.FormValue("task"))
 	if t == nil {
-		fail(http.StatusNotFound, "That mission is not on your week")
+		fail(http.StatusNotFound, "That task is not on your week")
 		return
 	}
 	if t.Done {
-		fail(http.StatusConflict, "That mission is finished")
+		fail(http.StatusConflict, "That task is finished")
 		return
 	}
 	switch act {
@@ -238,7 +238,7 @@ func (s *Server) handleMeAct(rw http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if t.Day != todayIndex(now, loc) {
-			fail(http.StatusConflict, "Only today's missions can be started")
+			fail(http.StatusConflict, "Only today's tasks can be started")
 			return
 		}
 		for _, o := range w.Tasks {
@@ -255,18 +255,18 @@ func (s *Server) handleMeAct(rw http.ResponseWriter, r *http.Request) {
 		s.st.appendLog(p.ID, Entry{T: now, Kind: kind, Task: t.ID, Name: taskName(t)})
 	case "pause":
 		if !t.Running() {
-			fail(http.StatusConflict, "That mission is not running")
+			fail(http.StatusConflict, "That task is not running")
 			return
 		}
 		t.Segs[len(t.Segs)-1].To = now
 		s.st.appendLog(p.ID, Entry{T: now, Kind: "pause", Task: t.ID, Name: taskName(t)})
 	case "finish":
 		if !t.Started() {
-			fail(http.StatusConflict, "Start the mission first")
+			fail(http.StatusConflict, "Start the task first")
 			return
 		}
 		if !t.Running() && t.Day != todayIndex(now, loc) {
-			fail(http.StatusConflict, "Only today's missions can be finished")
+			fail(http.StatusConflict, "Only today's tasks can be finished")
 			return
 		}
 		note, link := strings.TrimSpace(r.FormValue("note")), strings.TrimSpace(r.FormValue("link"))

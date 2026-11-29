@@ -336,7 +336,7 @@ func (s *Server) jobData(j *Job, now time.Time) map[string]any {
 }
 
 // Instructions is what the routine is told with every queue.
-const Instructions = `You are reading the work logs of a small remote team for Mark, who runs the conferences SREday, LLMday, PLATFORMday, the Prompt Engineering Conference (PEC) and Conf42. Mark plans each person's week as missions with a time budget; the person clicks start, pause and finish on their own page and every click is logged. All times are UK time. Mark never opens their pages: he reads your answers. Write plainly and briefly, facts from the data only. Never guess what someone did outside the log, never judge character: describe what the log shows and let Mark decide.
+const Instructions = `You are reading the work logs of a small remote team for Mark, who runs the conferences SREday, LLMday, PLATFORMday, the Prompt Engineering Conference (PEC) and Conf42. Mark plans each person's week as missions with a time budget; the person clicks start, pause and finish on their own page and every click is logged. All times are UK time. Mark never opens their pages: he reads your answers. The team calls a mission a "task": write "task" in everything you write, never "mission". Write plainly and briefly, facts from the data only. Never guess what someone did outside the log, never judge character: describe what the log shows and let Mark decide.
 
 Answer every job in "jobs" by its id, in one POST to /api/answers:
 {"model": "<your model>", "answers": [ ... one object per job ... ]}
@@ -348,10 +348,10 @@ The text, in this order, plain text with line breaks, no markdown:
 3. "Worth a look": only what the log really shows, e.g. a clock left running while the page was closed, one unbroken run of many hours, work logged at odd hours, missions never started, a finish seconds after a start, several wrong PINs. Always compare "logged_per_day" with "hours_per_day": when a short or empty day is made up on another day, say it in one plain line, e.g. "Anya skipped working on Monday, to double hours on Tuesday" or "Anya did 1 h less on Wednesday and 1 h more on Thursday"; when the hours are simply missing, say that instead. If nothing stands out, say so in one line.
 Keep it under 350 words.
 
-KIND "lessons" -> {"id": "...", "lessons": ["..."], "minutes": {"<mission id>": 90}}
+KIND "lessons" -> {"id": "...", "lessons": ["..."], "minutes": {"<task id>": 90}}
 You get last week for everyone plus the lessons so far. Return the full new list of standing lessons (max 25 short lines, drop the ones that no longer hold): which missions take longer or shorter than given and by how much, what slipped, who is quick or reliable at what, what should be planned earlier. "minutes" holds a better default time for a mission only when at least two finished runs agree; multiples of 30, between 30 and 480.
 
-KIND "autofill" -> {"id": "...", "tasks": [{"mission": "<mission id>", "event": "<event id or empty>", "day": 0, "minutes": 60, "note": "<optional short note>"}]}
+KIND "autofill" -> {"id": "...", "tasks": [{"mission": "<task id>", "event": "<event id or empty>", "day": 0, "minutes": 60, "note": "<optional short note>"}]}
 Fill this person's open days (day 0 = Monday ... 4 = Friday) from "candidates" only. Never touch a day marked closed. Keep each day at or under its hours, counting what is already planned. Order of importance: late missions, then missions whose window closes soonest, then the nearest events, then repeating missions, then generic ones. Don't give this person a once-only mission that is already on someone else's week. Spread daily missions over the days. Every mission starts at 30 minutes; give more only where the lessons or the mission itself clearly call for it (multiples of 30). Use the lessons for who suits what. Leave a day partly empty rather than pad it.
 
 KIND "ask" -> {"id": "...", "answer": "<text>"}
@@ -476,7 +476,7 @@ func (s *Server) handleAnswers(rw http.ResponseWriter, r *http.Request) {
 				s.st.saveWeek(w)
 				s.st.remember(p.ID, j.Week, before) // the whole draft is one step back
 			}
-			j.Answer = fmt.Sprintf("%d missions drafted", n)
+			j.Answer = fmt.Sprintf("%d tasks drafted", n)
 		}
 	}
 	s.saveJobs()

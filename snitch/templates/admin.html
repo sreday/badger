@@ -25,7 +25,7 @@
     .lessons { font-size: .82rem; padding-left: 18px; display: grid; gap: 3px; max-height: 220px; overflow: auto; }
 
     /* One panel. Workers as tabs on top, then the week as a timeline: a
-       track per day, the hours along the ruler, each mission a clip as wide
+       track per day, the hours along the ruler, each task a clip as wide
        as its time (a music or film editor's timeline). */
     .week { padding: 16px 18px 18px; }
     .wbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
@@ -133,10 +133,10 @@
     .clip.pushed, .clip.pushed ~ .clip.after { transform: translateX(14px); }
     .landing.in { width: 6px !important; margin-left: -3px; border-radius: 3px; background: var(--accent); box-shadow: none; }
     .clip { position: absolute; z-index: 1; top: 0; bottom: 0; left: calc(100% * var(--s) / var(--slots)); width: calc(100% * var(--r) / var(--slots)); padding: 2px 1px; }
-    /* Where a dragged mission will land. */
+    /* Where a dragged task will land. */
     .landing { position: absolute; z-index: 0; top: 2px; bottom: 2px; left: calc(100% * var(--s) / var(--slots)); width: calc(100% * var(--r) / var(--slots)); border-radius: 7px; pointer-events: none;
              background: rgba(var(--accent-rgb), .14); box-shadow: inset 0 0 0 2px rgba(var(--accent-rgb), .55); }
-    /* Where Paste will put the copied missions: the drop outline, dashed. */
+    /* Where Paste will put the copied tasks: the drop outline, dashed. */
     .landing.paste { z-index: 2; background: rgba(var(--accent-rgb), .1); box-shadow: none; outline: 2px dashed rgba(var(--accent-rgb), .6); outline-offset: -2px; }
     .landing.paste[hidden] { display: none; }
     /* The right edge stretches a clip; the corner shows it. */
@@ -163,7 +163,7 @@
                 box-shadow: inset 0 -4px 0 rgba(0,0,0,.18), 0 3px 0 color-mix(in srgb, var(--bs) 60%, #000), 0 7px 9px -5px rgba(20,28,37,.5); }
     .clip .in > * { position: relative; }
     .clip { padding-bottom: 5px !important; }
-    /* Three lines: the mission on two (cut with "..." when it needs more), the conference on the third. */
+    /* Three lines: the task on two (cut with "..." when it needs more), the conference on the third. */
     .clip .pn { flex: none; font-weight: 800; font-size: .74rem; line-height: 1.22; max-height: 2.44em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
     .clip .pe { flex: none; font-weight: 600; font-size: .66rem; line-height: 1.3; opacity: .9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: auto; padding-bottom: 3px; }
     .clip[draggable=true] { cursor: grab; }
@@ -213,7 +213,7 @@
     body.notes .nbox .card { clip-path: inset(0 -20px -20px -20px); opacity: 1; transform: none; }
     /* rolling up: the tabs go first, the day closes behind them */
     body:not(.notes) .nbox .card { transition-duration: .3s, .3s, .2s, .15s, .15s; transition-delay: 0s; }
-    /* The link strip right under the pill: the mission's own place to work in, in 20% of the pill's colour (Marek 2026-11-29). */
+    /* The link strip right under the pill: the task's own place to work in, in 20% of the pill's colour (Marek 2026-11-29). */
     .nbox .lk { display: flex; align-items: center; gap: 4px; margin: 0 -8px 2px -11px; padding: 13px 6px 4px 11px; background: color-mix(in srgb, var(--bs) 20%, #fff); border-bottom: 1px solid color-mix(in srgb, var(--bs) 30%, #fff); }
     .nbox .lkin { flex: 1; min-width: 0; padding: 2px 3px; border: 0; border-radius: 5px; background: transparent; font: inherit; font-size: .7rem; font-weight: 700; color: var(--bt); text-overflow: ellipsis; }
     .nbox .lkin::placeholder { color: color-mix(in srgb, var(--bt) 55%, #fff); }
@@ -293,9 +293,9 @@
     body:has(.week.test) .sweep { background: repeating-conic-gradient(rgba(20,28,37,.13) 0% 25%, rgba(255,255,255,.5) 0% 50%) 0 0 / 96px 96px, #e9edf3; }
     .week.test .testnote { margin: 0 0 10px; padding: 7px 14px; border-radius: 10px; background: #141c25; color: #fff; font-size: .8rem; font-weight: 700; }
     .viewseg.modes a.testbtn.on, .viewseg.modes a.testbtn.on:hover { color: #fff; background: repeating-conic-gradient(#2a3441 0% 25%, #141c25 0% 50%) 0 0 / 14px 14px; box-shadow: 0 8px 18px -10px rgba(20,28,37,.8); }
-    /* The shelf, in the same panel: brand tabs, the brand's events, missions. */
+    /* The shelf, in the same panel: brand tabs, the brand's events, tasks. */
     .shelf { margin-top: 14px; padding: 4px; border-radius: 12px; }
-    /* A mission held outside the schedule: letting go takes it off the week. */
+    /* A task held outside the schedule: letting go takes it off the week. */
     body.binning .clip.dragging { opacity: .12; }
     body.copying .clip.dragging { opacity: 1; } /* Cmd/Alt held: a copy goes, the originals stay put */
     body.binning .tl { box-shadow: 0 0 0 2px rgba(190,18,60,.45); }
@@ -342,7 +342,7 @@
     .chip.dragging { opacity: .35; }
     .chip.st-later, .chip.st-done { opacity: .4; }
     .chip.st-done { text-decoration: line-through; }
-    .addm { display: inline-flex; gap: 6px; align-items: center; } /* in the events row, above the missions (Marek 2026-11-29) */
+    .addm { display: inline-flex; gap: 6px; align-items: center; } /* in the events row, above the tasks (Marek 2026-11-29) */
     .addm input { padding: 6px 10px; font-size: .76rem; width: 150px; border-radius: 8px; }
     .addm .ghost { padding: 6px 10px; font-size: .74rem; border-radius: 8px; }
 
@@ -443,7 +443,7 @@
         board.innerHTML = await r.text();
         mountBar(); applyMode(false); shelf(); scrollTo(0, y); watch(); slideTab(from); settle(was); showPicked();
     }
-    // Missions glide from where they were to where they are now, and change
+    // Tasks glide from where they were to where they are now, and change
     // length smoothly; a new one pops in.
     function settle(was) {
         if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -689,13 +689,13 @@
         if (e.target.closest && e.target.closest('.hd')) act('weekly', { hours: e.target.value });
     });
 
-    // Drag a mission from the shelf onto a day's track, along or between
+    // Drag a task from the shelf onto a day's track, along or between
     // tracks, or off the schedule to take it off the week. It lands where
     // it is dropped, on the half hour; gaps are fine.
     let drag = null;
     const ghost = document.createElement('div');
     ghost.className = "landing";
-    const ghosts = []; // one more outline for each of the other missions in a dragged group
+    const ghosts = []; // one more outline for each of the other tasks in a dragged group
     function slots() { return parseFloat(board.querySelector('.tl').style.getPropertyValue('--slots')) || 16; }
     function slotAt(lane, x) {
         const box = lane.getBoundingClientRect();
@@ -708,7 +708,7 @@
         if (mode === 'notes') { e.preventDefault(); return; } // Notes: the week stays as it is
         drag = el.dataset.task ? { task: el.dataset.task, r: +el.dataset.r, grab: e.clientX - el.getBoundingClientRect().left }
                                : { mission: el.dataset.mission, event: el.dataset.event || '', r: 1, grab: 0 };
-        // one of several picked missions: the whole group travels with it
+        // one of several picked tasks: the whole group travels with it
         if (drag.task && picked.has(drag.task) && picked.size > 1) {
             drag.group = [...picked]; drag.s0 = +el.dataset.s; drag.day0 = +el.closest('.track').dataset.day;
             // where each of the others sits, to draw where each will land
@@ -726,14 +726,14 @@
         document.querySelectorAll('.dragging, .lane.drop, .clip.pushed').forEach(n => n.classList.remove('dragging', 'drop', 'pushed'));
     }
     document.addEventListener('dragend', endDrag);
-    // Cmd (or Alt) held while dragging missions: copy them instead of moving.
+    // Cmd (or Alt) held while dragging tasks: copy them instead of moving.
     const copying = e => !!(drag && drag.task && (e.metaKey || e.altKey));
     function target(e) {
         if (!drag) return null;
         if (copying(e)) { const lane = e.target.closest('.track.edit .lane'); return lane || null; } // a copy can't be dropped off the week
         const lane = e.target.closest('.track.edit .lane');
         if (lane) return lane;
-        // A mission dragged off the schedule, anywhere, is taken off the week.
+        // A task dragged off the schedule, anywhere, is taken off the week.
         return drag.task && !e.target.closest('.tl') ? document.body : null;
     }
     document.addEventListener('dragover', e => {
@@ -750,7 +750,7 @@
         if (t.classList.contains('lane')) {
             t.classList.add('drop');
             if (b) b.classList.add('pushed');
-            // the line: where the held mission goes in, before or after the one under the pointer
+            // the line: where the held task goes in, before or after the one under the pointer
             ghost.classList.toggle('in', !!(b || a));
             ghost.style.setProperty('--s', b ? b.dataset.s : a ? Math.ceil(+a.dataset.s + +a.dataset.r) : slotAt(t, e.clientX));
             ghost.style.setProperty('--r', drag.r);
@@ -768,7 +768,7 @@
             }
         } else { ghost.remove(); ghosts.forEach(g => g.remove()); }
     });
-    // The mission under the pointer, when the pointer is on its left half:
+    // The task under the pointer, when the pointer is on its left half:
     // the held one will be pushed in before it.
     function pushTarget(e) {
         const c = e.target.closest('.clip');
@@ -809,7 +809,7 @@
         else act('place', Object.assign({ mission: d.mission, event: d.event }, where));
     });
 
-    // Picking several missions: hold the mouse on an empty part of the
+    // Picking several tasks: hold the mouse on an empty part of the
     // schedule and pull a box over them. Then drag any one of them and all
     // go along. A click elsewhere, or Escape, lets them go.
     const picked = new Set();
@@ -821,7 +821,7 @@
         if (mode === 'notes' || e.target.closest('#ctx')) return;
         const onClip = e.target.closest('.clip');
         if (onClip) {
-            // a click picks a mission (shift-click adds or drops one); a drag still takes the group along
+            // a click picks a task (shift-click adds or drops one); a drag still takes the group along
             if (e.shiftKey) { picked.has(onClip.dataset.task) ? picked.delete(onClip.dataset.task) : picked.add(onClip.dataset.task); showPicked(); }
             else if (!picked.has(onClip.dataset.task) && onClip.closest('.track.edit')) { picked.clear(); picked.add(onClip.dataset.task); showPicked(); }
             return;
@@ -862,7 +862,7 @@
     });
 
     // Stretch a clip by either edge, half an hour at a time. It pushes the
-    // missions on that side and stops when the day has no room left there.
+    // tasks on that side and stops when the day has no room left there.
     function fmt(r) { const m = Math.round(r * 30), h = Math.floor(m / 60); return h ? h + ' h' + (m % 60 ? ' ' + String(m % 60).padStart(2, '0') : '') : m + ' min'; }
     document.addEventListener('pointerdown', e => {
         const grip = e.target.closest && e.target.closest('.grip');
@@ -873,7 +873,7 @@
         const s0 = +clip.dataset.s, r0 = +clip.dataset.r, x0 = e.clientX;
         const left = grip.classList.contains('l');
         const others = [...lane.querySelectorAll('.clip')].filter(c => c !== clip);
-        // Right edge: the missions behind it, nearest first, are pushed along
+        // Right edge: the tasks behind it, nearest first, are pushed along
         // into the gaps behind them, as far as the end of the day. Left edge:
         // the same the other way, as far as the start of the day.
         const after = others.filter(c => +c.dataset.s > s0).sort((a, b) => a.dataset.s - b.dataset.s);
@@ -911,8 +911,8 @@
         document.addEventListener('pointerup', up);
     });
 
-    // Planning | Notes. Planning moves missions about; Notes holds the week
-    // still and opens a note tab under every mission. Kept per browser.
+    // Planning | Notes. Planning moves tasks about; Notes holds the week
+    // still and opens a note tab under every task. Kept per browser.
     let mode = localStorage.getItem('snitch-mode') === 'notes' ? 'notes' : 'planning';
     const typing = () => !!(document.activeElement && document.activeElement.closest && document.activeElement.closest('.nbox'));
     function applyMode(animate) {
@@ -964,7 +964,7 @@
         if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ta.blur(); }
         else if (e.key === 'Escape') { ta.value = ta.dataset.was; ta.blur(); }
     });
-    // Where is saved as typed. A quantity becomes the mission's new
+    // Where is saved as typed. A quantity becomes the task's new
     // default, so the board is drawn again: other tasks may follow.
     document.addEventListener('change', e => {
         const i = e.target.closest && e.target.closest('.nbox .wq input');
@@ -982,7 +982,7 @@
         if (e.target === at) { if (!at.value) return; box.checked = true; }
         act('timesens', { task: t.closest('.nbox').dataset.task, on: box.checked ? '1' : '0', at: at.value });
     });
-    // Has to be completed today: saved at once; the pin on the mission follows.
+    // Has to be completed today: saved at once; the pin on the task follows.
     document.addEventListener('change', async e => {
         const box = e.target.closest && e.target.closest('.dsens input[data-flag]');
         if (!box) return;
@@ -992,7 +992,7 @@
         if (mark) mark.hidden = !box.checked;
     });
 
-    // Where the pointer is on an open day: Paste lands there. Once missions
+    // Where the pointer is on an open day: Paste lands there. Once tasks
     // are copied or cut, their outline follows the pointer over open days,
     // so it shows where Paste will put them (Escape hides it until the next copy).
     let hover = null, clipShape = null, pasteGhosts = [];
@@ -1004,8 +1004,8 @@
     }
     function hidePaste() { pasteGhosts.forEach(g => g.remove()); pasteGhosts = []; }
     // The server's fit (store.go), in minutes: from start if that spot is
-    // free, else right after the mission lying there; trimmed to the next
-    // mission and the end of the day. null: no room from there on.
+    // free, else right after the task lying there; trimmed to the next
+    // task and the end of the day. null: no room from there on.
     function fitIn(busy, start, minutes, cap) {
         start = Math.floor(Math.max(0, start) / 30) * 30;
         for (;;) {
@@ -1057,13 +1057,13 @@
     // Copy, cut, paste, duplicate, remove, undo, redo: keys and the right-click menu.
     const K = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+';
     const pickedIds = () => [...picked].join(',');
-    async function copyPicked() { const n = picked.size; if (!n) return; keepShape(); if (await post('copy', { tasks: pickedIds() })) toast(n === 1 ? 'Copied' : n + ' missions copied'); else clipShape = null; }
+    async function copyPicked() { const n = picked.size; if (!n) return; keepShape(); if (await post('copy', { tasks: pickedIds() })) toast(n === 1 ? 'Copied' : n + ' tasks copied'); else clipShape = null; }
     function cutPicked() { if (!picked.size) return; keepShape(); const tasks = pickedIds(); clearPicked(); act('cut', { tasks }); }
     function removePicked() { if (!picked.size) return; const tasks = pickedIds(); clearPicked(); act('removegroup', { tasks }); }
     function pasteAt(at) {
         let where = at || hover;
         if (!where) {
-            // nothing under the pointer: right after the last picked mission
+            // nothing under the pointer: right after the last picked task
             let last = null;
             board.querySelectorAll('.track.edit .clip.sel').forEach(c => { const end = +c.dataset.s + +c.dataset.r, day = +c.closest('.track').dataset.day; if (!last || day > last.day || (day === last.day && end > last.end)) last = { day, end }; });
             if (last) where = { day: last.day, start: Math.ceil(last.end) * 30 };
@@ -1135,7 +1135,7 @@
             {{if eq .View "schedule"}}<nav class="viewseg modes" aria-label="Mode"><span class="slide" aria-hidden="true"></span><a data-mode="planning" class="on" role="button">Planning</a><a data-mode="notes" role="button">Notes</a><a class="testbtn{{if .Test}} on{{end}}" href="{{.Base}}/?p={{if .Test}}{{.Back}}{{else}}sandbox{{end}}&w={{.W}}" title="{{if .Test}}Leave the test board{{else}}A board to try things on: nothing is saved{{end}}">Test</a></nav>
             <div class="calpill actpill"><span class="tick">{{.Ticker}}</span>
                 <button class="claudebtn planonly" data-act="autofill" title="Claude drafts the open days.">Auto-fill</button>
-                <button class="ghost over planonly" data-sure="clear" title="Takes every mission off this week. Days already past or started stay.">Start over</button></div>{{end}}
+                <button class="ghost over planonly" data-sure="clear" title="Takes every task off this week. Days already past or started stay.">Start over</button></div>{{end}}
             {{if .Busy}}<div class="busy"{{if not .ClaudeReady}} title="Claude is not connected: this waits for its next scheduled run"{{end}}><i></i>{{range $i, $b := .Busy}}<span>{{if $i}} · {{end}}{{$b}}</span>{{end}}</div>{{end}}
         </div>
         <div class="wright">
@@ -1180,10 +1180,10 @@
         {{range $t := .Shelf}}
         <div class="pane b-{{$t.Key}}" data-pane="{{$t.Key}}" hidden>
             {{if eq $t.Key "generic"}}
-            <div class="evs"><form class="addm" data-tab="generic"><input type="text" name="name" maxlength="80" placeholder="New mission"><button class="ghost">Add</button></form></div>
+            <div class="evs"><form class="addm" data-tab="generic"><input type="text" name="name" maxlength="80" placeholder="New task"><button class="ghost">Add</button></form></div>
             <div class="items">{{range $t.Items}}<div class="chip b-{{.Brand}}" draggable="true" data-mission="{{.Mission}}" data-name="{{.Name}}" title="{{.Full}}">{{.Name}}</div>{{end}}</div>
             {{else if $t.Events}}
-            <div class="evs">{{range $i, $e := $t.Events}}<button class="ev{{if $e.On}} on{{end}}{{if ge $i 4}} extra{{end}}" data-ev="{{$e.ID}}">{{$e.Short}}<span>{{$e.When}}</span></button>{{end}}{{if gt (len $t.Events) 4}}<button class="evmore" data-evmore aria-label="Show more events" title="Show the later ones">+</button>{{end}}<form class="addm" data-tab="{{$t.Key}}"><input type="text" name="name" maxlength="80" placeholder="New {{$t.Name}} mission"><button class="ghost">Add</button></form></div>
+            <div class="evs">{{range $i, $e := $t.Events}}<button class="ev{{if $e.On}} on{{end}}{{if ge $i 4}} extra{{end}}" data-ev="{{$e.ID}}">{{$e.Short}}<span>{{$e.When}}</span></button>{{end}}{{if gt (len $t.Events) 4}}<button class="evmore" data-evmore aria-label="Show more events" title="Show the later ones">+</button>{{end}}<form class="addm" data-tab="{{$t.Key}}"><input type="text" name="name" maxlength="80" placeholder="New {{$t.Name}} task"><button class="ghost">Add</button></form></div>
             {{range $t.Events}}<div class="items" data-evitems="{{.ID}}"{{if not .On}} hidden{{end}}>{{range .Items}}<div class="chip b-{{.Brand}} st-{{.Status}}" draggable="true" data-mission="{{.Mission}}" data-event="{{.Event}}" data-name="{{.Name}}" title="{{.Full}}{{if .Label}} ({{.Label}}){{end}}">{{.Name}}</div>{{end}}</div>{{end}}
             {{else}}
             <div class="sub">No {{$t.Name}} event in the next six months.</div>
@@ -1198,7 +1198,7 @@
     {{if .Test}}<div class="testnote">Test mode: try anything. Nothing on this board is saved, logged or shown to anyone, and it is wiped at the next update.</div>{{end}}
     <h2>Given {{.Given}}, logged {{.Spent}}</h2>
     <table class="tbl">
-        <tr><th>Mission</th><th>Planned</th><th>Given</th><th>Logged</th><th>State</th><th>What was done</th></tr>
+        <tr><th>Task</th><th>Planned</th><th>Given</th><th>Logged</th><th>State</th><th>What was done</th></tr>
         {{range $d := .Days}}{{range $d.Tasks}}
         <tr class="b-{{.Brand}}"><td class="m"><span class="sw"></span>{{.Name}}{{if .EventName}} <span class="sub">{{.EventName}}</span>{{end}}</td><td>{{$d.Name}}</td><td>{{.Time}}</td><td>{{.Spent}}</td><td><span class="phase {{.Class}}">{{.Verdict}}</span></td><td>{{.DoneNote}}{{if .DoneLink}} <a href="{{.DoneLink}}" target="_blank" rel="noopener noreferrer">link</a>{{end}}</td></tr>
         {{end}}{{end}}

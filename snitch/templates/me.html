@@ -78,16 +78,16 @@
             <div class="donebox"><span class="phase {{.Class}}">{{.Verdict}}</span><span>{{.DoneNote}}</span>{{if .DoneLink}}<a href="{{.DoneLink}}" target="_blank" rel="noopener noreferrer">Your link ↗</a>{{end}}</div>
             {{else}}
             <div class="btns">
-                {{if .CanStart}}<button class="open go" data-do="start">{{if eq .State "paused"}}Resume mission{{else}}Start mission{{end}}</button>{{end}}
-                {{if .CanPause}}<button class="ghost" data-do="pause">Pause mission</button>{{end}}
-                {{if .CanFinish}}<button class="ghost" data-fin>Finish mission</button>{{end}}
+                {{if .CanStart}}<button class="open go" data-do="start">{{if eq .State "paused"}}Resume task{{else}}Start task{{end}}</button>{{end}}
+                {{if .CanPause}}<button class="ghost" data-do="pause">Pause task</button>{{end}}
+                {{if .CanFinish}}<button class="ghost" data-fin>Finish task</button>{{end}}
                 {{if .Why}}<span class="sub">{{.Why}}</span>{{end}}
             </div>
             {{if .CanFinish}}<form class="finform" hidden>
                 <textarea name="note" required minlength="3" maxlength="1000" placeholder="What was done? e.g. 12 speakers contacted, 3 replied"></textarea>
                 {{if .Qty}}<input type="number" name="qty" min="0" inputmode="numeric" placeholder="How many{{with .Unit}} {{.}}{{end}}? (asked: {{.Qty}})">{{end}}
                 <input type="url" name="link" placeholder="Link, if there is one (optional)">
-                <button class="open go">Finish mission</button>
+                <button class="open go">Finish task</button>
             </form>{{end}}
             {{end}}
         </article>
@@ -104,7 +104,7 @@
     function toast(msg) { toastEl.textContent = msg; toastEl.classList.add('on'); setTimeout(() => toastEl.classList.remove('on'), 4200); }
 
     // The clocks: the server's count when the page was drawn, plus the
-    // time since, for the mission that runs.
+    // time since, for the task that runs.
     const t0 = Date.now();
     function fmt(s) { const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); }
     function draw() {
@@ -116,7 +116,7 @@
     }
     draw(); setInterval(draw, 1000);
 
-    // While a mission runs the page says it is still open, once a minute.
+    // While a task runs the page says it is still open, once a minute.
     if (main.dataset.running) setInterval(() => fetch(url + '/ping', { method: 'POST' }).catch(() => {}), 60000);
 
     // Five seconds between clicks: the buttons rest after each one.
