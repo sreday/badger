@@ -151,7 +151,12 @@
     .clip .len { position: absolute; z-index: 3; right: 14px; bottom: 5px; display: none; padding: 1px 7px; border-radius: 999px; background: var(--ink); color: #fff; font-size: .66rem; font-weight: 800; white-space: nowrap; }
     .clip.sizing { z-index: 5; }
     /* Picked with the mouse (drag a box over the schedule): they move and go together. */
-    .clip.sel .in { box-shadow: 0 0 0 2px #fff, 0 0 0 4.5px var(--accent), 0 7px 9px -5px rgba(20,28,37,.5); }
+    /* A picked task: a white rim and a neon halo in the pill's own colour, breathing slowly. Nothing moves. */
+    .clip.sel { z-index: 3; }
+    .clip.sel .in { box-shadow: 0 0 0 2px #fff, 0 0 0 4px color-mix(in srgb, var(--bs) 65%, #fff), 0 0 14px 5px color-mix(in srgb, var(--bs) 80%, transparent), 0 0 30px 9px color-mix(in srgb, var(--bs) 42%, transparent);
+                    animation: selglow 3.2s ease-in-out infinite; }
+    @keyframes selglow { 50% { box-shadow: 0 0 0 2px #fff, 0 0 0 4px color-mix(in srgb, var(--bs) 65%, #fff), 0 0 9px 3px color-mix(in srgb, var(--bs) 62%, transparent), 0 0 18px 5px color-mix(in srgb, var(--bs) 26%, transparent); } }
+    @media (prefers-reduced-motion: reduce) { .clip.sel .in { animation: none; } }
     #marquee { position: fixed; z-index: 40; pointer-events: none; border: 1.5px dashed var(--accent); background: rgba(var(--accent-rgb), .1); border-radius: 6px; }
     body.picking, body.picking * { user-select: none; cursor: crosshair !important; }
     body.sizing .clip:not(.sizing) { transition: left .12s ease-out; }
