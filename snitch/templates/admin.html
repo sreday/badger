@@ -342,7 +342,7 @@
     .chip.dragging { opacity: .35; }
     .chip.st-later, .chip.st-done { opacity: .4; }
     .chip.st-done { text-decoration: line-through; }
-    .addm { display: inline-flex; gap: 6px; }
+    .addm { display: inline-flex; gap: 6px; align-items: center; } /* in the events row, above the missions (Marek 2026-11-29) */
     .addm input { padding: 6px 10px; font-size: .76rem; width: 150px; border-radius: 8px; }
     .addm .ghost { padding: 6px 10px; font-size: .74rem; border-radius: 8px; }
 
@@ -1180,13 +1180,11 @@
         {{range $t := .Shelf}}
         <div class="pane b-{{$t.Key}}" data-pane="{{$t.Key}}" hidden>
             {{if eq $t.Key "generic"}}
-            <div class="evs evgap" aria-hidden="true"></div>
-            <div class="items">{{range $t.Items}}<div class="chip b-{{.Brand}}" draggable="true" data-mission="{{.Mission}}" data-name="{{.Name}}" title="{{.Full}}">{{.Name}}</div>{{end}}
-                <form class="addm" data-tab="generic"><input type="text" name="name" maxlength="80" placeholder="New mission"><button class="ghost">Add</button></form></div>
+            <div class="evs"><form class="addm" data-tab="generic"><input type="text" name="name" maxlength="80" placeholder="New mission"><button class="ghost">Add</button></form></div>
+            <div class="items">{{range $t.Items}}<div class="chip b-{{.Brand}}" draggable="true" data-mission="{{.Mission}}" data-name="{{.Name}}" title="{{.Full}}">{{.Name}}</div>{{end}}</div>
             {{else if $t.Events}}
-            <div class="evs">{{range $i, $e := $t.Events}}<button class="ev{{if $e.On}} on{{end}}{{if ge $i 4}} extra{{end}}" data-ev="{{$e.ID}}">{{$e.Short}}<span>{{$e.When}}</span></button>{{end}}{{if gt (len $t.Events) 4}}<button class="evmore" data-evmore aria-label="Show more events" title="Show the later ones">+</button>{{end}}</div>
-            {{range $t.Events}}<div class="items" data-evitems="{{.ID}}"{{if not .On}} hidden{{end}}>{{range .Items}}<div class="chip b-{{.Brand}} st-{{.Status}}" draggable="true" data-mission="{{.Mission}}" data-event="{{.Event}}" data-name="{{.Name}}" title="{{.Full}}{{if .Label}} ({{.Label}}){{end}}">{{.Name}}</div>{{end}}
-                <form class="addm" data-tab="{{$t.Key}}"><input type="text" name="name" maxlength="80" placeholder="New {{$t.Name}} mission"><button class="ghost">Add</button></form></div>{{end}}
+            <div class="evs">{{range $i, $e := $t.Events}}<button class="ev{{if $e.On}} on{{end}}{{if ge $i 4}} extra{{end}}" data-ev="{{$e.ID}}">{{$e.Short}}<span>{{$e.When}}</span></button>{{end}}{{if gt (len $t.Events) 4}}<button class="evmore" data-evmore aria-label="Show more events" title="Show the later ones">+</button>{{end}}<form class="addm" data-tab="{{$t.Key}}"><input type="text" name="name" maxlength="80" placeholder="New {{$t.Name}} mission"><button class="ghost">Add</button></form></div>
+            {{range $t.Events}}<div class="items" data-evitems="{{.ID}}"{{if not .On}} hidden{{end}}>{{range .Items}}<div class="chip b-{{.Brand}} st-{{.Status}}" draggable="true" data-mission="{{.Mission}}" data-event="{{.Event}}" data-name="{{.Name}}" title="{{.Full}}{{if .Label}} ({{.Label}}){{end}}">{{.Name}}</div>{{end}}</div>{{end}}
             {{else}}
             <div class="sub">No {{$t.Name}} event in the next six months.</div>
             {{end}}
