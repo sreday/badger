@@ -1,0 +1,748 @@
+package snap
+
+import (
+	"fmt"
+	"log"
+	"net/http"
+	"net/mail"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"encoding/json"
+
+	"github.com/sreday/badger/bridge"
+	"github.com/sreday/badger/sites"
+)
+
+// Simple fixes Snap does itself (Marek, 2026-11-29). A speaker writes "I
+// moved, please change my company": Claude, reading the thread as usual,
+// answers with a "fixes" list; Snap changes the cell in the lineup sheet,
+// has Snort push that tab to the website, and only when all of it is done
+// sends a thumbs-up to the asker and marks the thread read. Everything is
+// kept in a log Mark sees in the app (the Fixed menu).
+//
+// Two kinds for now: one cell of a speaker's own row, and a speaker taken
+// off a lineup. Anything else stays a card for Mark.
+//
+// What keeps it safe: Claude only proposes; this file decides. The asker
+// must be the speaker (or the team), the event one Snort lists, the field
+// one of a short list, the value plain text. The website changes only when
+// it matched the sheet before the fix, so a fix never ships somebody's
+// half-finished rows.
+
+// FixAsk is one fix Claude proposes for a thread.
+type FixAsk struct {
+	Kind    string `json:"kind"`    // edit, remove
+	Event   string `json:"event"`   // an id from the list in the instructions
+	Speaker string `json:"speaker"` // full name, as on the lineup
+	Field   string `json:"field"`   // edit: job_title company title abstract bio linkedin twitter
+	Value   string `json:"value"`   // edit: the new text
+}
+
+// FixEntry is one line of the log.
+type FixEntry struct {
+	At      time.Time `json:"at"`
+	Thread  string    `json:"thread"`
+	Subject string    `json:"subject,omitempty"`
+	Asker   string    `json:"asker,omitempty"`
+	AskMsg  string    `json:"ask_msg,omitempty"` // the message the thumbs-up answers
+	EventID string    `json:"event_id"`
+	Event   string    `json:"event,omitempty"`
+	Kind    string    `json:"kind"`
+	Speaker string    `json:"speaker"`
+	Field   string    `json:"field,omitempty"`
+	Before  string    `json:"before,omitempty"`
+	After   string    `json:"after,omitempty"`
+	Sheet   string    `json:"sheet"`          // done, same (it already said so), failed
+	Site    string    `json:"site,omitempty"` // pushed, same, waiting
+	SiteURL string    `json:"site_url,omitempty"`
+	Note    string    `json:"note,omitempty"` // why not, or what it waits for
+	All     bool      `json:"all,omitempty"`  // the fixes were all the thread asked for
+	Reacted bool      `json:"reacted,omitempty"`
+	Read    bool      `json:"read,omitempty"`
+}
+
+func (e FixEntry) key() string {
+	return strings.Join([]string{e.Thread, e.Kind, e.EventID, normName(e.Speaker), e.Field, e.After}, "\x00")
+}
+
+func (e FixEntry) sheetOK() bool { return e.Sheet == "done" || e.Sheet == "same" }
+func (e FixEntry) complete() bool {
+	return e.sheetOK() && (e.Site == "pushed" || e.Site == "same")
+}
+
+type fixState struct {
+	Off bool       `json:"off,omitempty"` // Mark paused it
+	Log []FixEntry `json:"log"`           // oldest first
+}
+
+const (
+	fixKeep    = 300
+	fixShow    = 40
+	fixPerMail = 6
+	fixWait    = 14 * 24 * time.Hour // how long a fix waits for the website
+)
+
+// SetLineups connects Snort's push (Snout does this once, at start).
+func (s *Server) SetLineups(l bridge.Lineups) { s.site = l }
+
+func (s *Server) loadFixes() {
+	if data, err := os.ReadFile(filepath.Join(s.dir, "fixes.json")); err == nil {
+		json.Unmarshal(data, &s.fixes)
+	}
+}
+
+func (s *Server) saveFixesLocked() {
+	if n := len(s.fixes.Log); n > fixKeep {
+		s.fixes.Log = append([]FixEntry(nil), s.fixes.Log[n-fixKeep:]...)
+	}
+	writeJSON(s.dir, "fixes.json", s.fixes)
+}
+
+// fixNeed says what is missing before Snap can fix things, "" when nothing.
+func (s *Server) fixNeed() string {
+	switch {
+	case s.site == nil:
+		return "Snort is not connected to Snap."
+	case !s.google.Allowed(scopeModify) || !s.google.Allowed(scopeSheets):
+		return "Reconnect Google in the Gmail menu and allow Snap to edit the lineup sheets, send the thumbs-up and mark mail read."
+	case len(sheetIDs(s.dir)) == 0:
+		return "The lineup sheets are not set up on the server yet."
+	}
+	return ""
+}
+
+// CanFix: everything is in place and Mark has not paused it.
+func (s *Server) CanFix() bool {
+	s.mu.Lock()
+	off := s.fixes.Off
+	s.mu.Unlock()
+	return !off && s.fixNeed() == ""
+}
+
+// fixBlock is the part of the instructions about fixes. It is left out
+// while Snap can't do them, so Claude proposes none.
+func (s *Server) fixBlock() string {
+	if !s.CanFix() {
+		return ""
+	}
+	ids := sheetIDs(s.dir)
+	var rows []string
+	for _, ev := range s.site.LineupEvents() {
+		if ids[ev.Brand] == "" {
+			continue
+		}
+		when := "past"
+		if ev.Upcoming {
+			when = "upcoming"
+		}
+		rows = append(rows, fmt.Sprintf("- %s = %s, %s (%s)", ev.ID, ev.Name, ev.Day, when))
+	}
+	if len(rows) == 0 {
+		return ""
+	}
+	return `
+
+SIMPLE FIXES SNAP DOES ITSELF. Snap can make two kinds of small changes to a lineup on its own, then send the asker a thumbs-up in Mark's name. When a thread asks for one, add "fixes" to that thread's answer:
+"fixes": [{"kind": "edit", "event": "<id from the list below>", "speaker": "<full name as on the lineup>", "field": "job_title|company|title|abstract|bio|linkedin|twitter", "value": "<the new text>"}, {"kind": "remove", "event": "<id>", "speaker": "<full name>"}], "fixes_cover_all": true|false
+- edit: a speaker (or someone on Mark's team) asks to change the speaker's OWN details or talk on one event below: new employer, new job title, a corrected talk title or abstract, a new bio or link. One fix per field: "Technical Director, Acme" is job_title "Technical Director" plus company "Acme". Copy the value exactly as they wrote it, never reword it, never guess. If the excerpt cuts the text short, propose no fix for that field. Conf42 lineups have no bio; the in-person ones have no job title (company only).
+- remove: the speaker themself (or Mark's team) says clearly that they withdraw from one upcoming event below. "I might not make it" or a question about dates is not a withdrawal. Still set speaker_cancelled as before.
+- Only the latest ask counts, and only when nobody on Mark's side has answered it since. A thumbs-up from Mark on an EARLIER message does not cover a later ask.
+- Not a fix (answer as before, no "fixes"): a name spelling, a photo, a new co-speaker, a slot or date change, a talk swapped for another, anything about money or tickets, an event that is not in the list, a request from someone who is neither the speaker nor Mark's team.
+- "fixes_cover_all": true only when these fixes are everything this thread still needs from Mark: no question to answer, no other request. An optional extra Snap has no field for ("here is a new bio if you want it" on Conf42) does not count against it. When unsure, false.
+- Fill in the rest of the answer as usual, as if Mark had to do it by hand (loose_end, label, actions). Snap closes the card itself when the fixes are done and cover everything; if a fix can't be done, the card is what Mark sees.
+Events Snap can fix:
+` + strings.Join(rows, "\n") + "\n"
+}
+
+// --- doing a thread's fixes ---------------------------------------------------
+
+type fixJob struct {
+	thread string
+	asks   []FixAsk
+	all    bool
+}
+
+// runFixes does what Claude proposed for one thread. One job at a time.
+func (s *Server) runFixes(j fixJob) {
+	s.fixMu.Lock()
+	defer s.fixMu.Unlock()
+	if !s.CanFix() || len(j.asks) == 0 {
+		return
+	}
+	t, ok := s.store.Get(j.thread)
+	if !ok {
+		return
+	}
+	base := FixEntry{At: s.now(), Thread: j.thread, Subject: t.Subject, All: j.all}
+	asker, err := s.gmail.Asker(j.thread)
+	if err != nil {
+		log.Printf("Snap fixes: no asker found: %v", errShort(err))
+		return
+	}
+	base.Asker, base.AskMsg = asker.From.Name, asker.MessageID
+	if base.Asker == "" {
+		base.Asker = asker.From.Address
+	}
+	events := map[string]bridge.LineupEvent{}
+	for _, ev := range s.site.LineupEvents() {
+		events[ev.ID] = ev
+	}
+	synced := map[string]bool{}
+	syncErr := map[string]error{}
+	changed := map[string]bool{}
+	var keys []string // this run's entries
+	for i, ask := range j.asks {
+		e := base
+		e.Kind, e.EventID, e.Speaker = strings.TrimSpace(ask.Kind), strings.TrimSpace(ask.Event), strings.TrimSpace(ask.Speaker)
+		if e.Kind == "edit" {
+			e.Field, e.After = strings.TrimSpace(ask.Field), strings.TrimSpace(ask.Value)
+		}
+		if s.fixKept(e) {
+			keys = append(keys, e.key()) // done on an earlier read: keep it, look at the website again below
+			continue
+		}
+		ev, known := events[e.EventID]
+		switch {
+		case i >= fixPerMail:
+			e.Sheet, e.Note = "failed", "Too many changes in one mail for Snap: this one is for you."
+		case !known:
+			e.Sheet, e.Note = "failed", "Snap does not know this event."
+		default:
+			e.Event = ev.Name
+			if _, seen := synced[ev.ID]; !seen {
+				synced[ev.ID], syncErr[ev.ID] = s.site.LineupSynced(ev.ID)
+			}
+			if err := s.sheetFix(&e, ev, asker); err != nil {
+				e.Sheet, e.Note = "failed", err.Error()
+			}
+			if e.Sheet == "done" {
+				changed[ev.ID] = true
+			}
+		}
+		s.fixRecord(e)
+		keys = append(keys, e.key())
+	}
+	// The website: only through Snort, and only when it matched the sheet
+	// before Snap touched it.
+	site := map[string]FixEntry{}
+	for id := range synced {
+		var r FixEntry
+		switch {
+		case syncErr[id] != nil:
+			r.Site, r.Note = "waiting", "The sheet is right; the website is not updated yet: "+syncErr[id].Error()
+		case !synced[id]:
+			r.Site, r.Note = "waiting", "The sheet is right, but it holds other changes that are not on the website yet. Push "+events[id].Name+" in Snort and Snap finishes this."
+		case changed[id]:
+			p := s.site.PushLineup(id, "Snap")
+			switch p.Result {
+			case "pushed", "same":
+				r.Site, r.SiteURL = p.Result, p.URL
+			default:
+				r.Site, r.Note = "waiting", "The sheet is right; the website is not updated yet: "+p.Note
+			}
+		default:
+			r.Site = "same"
+		}
+		site[id] = r
+	}
+	s.mu.Lock()
+	for i := range s.fixes.Log {
+		e := &s.fixes.Log[i]
+		r, ok := site[e.EventID]
+		if !ok || e.Thread != j.thread || !e.sheetOK() || !contains(keys, e.key()) {
+			continue
+		}
+		if e.Site == "pushed" && r.Site == "same" {
+			continue // keeps its commit link
+		}
+		e.Site, e.SiteURL, e.Note = r.Site, r.SiteURL, r.Note
+	}
+	s.saveFixesLocked()
+	s.mu.Unlock()
+	s.fixFinish(j.thread, asker)
+}
+
+func contains(l []string, v string) bool {
+	for _, x := range l {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+// errShort keeps Gmail's answer body (it can quote mail) out of the log.
+func errShort(err error) string {
+	if ge, ok := err.(*GmailError); ok {
+		return "Gmail API " + strconv.Itoa(ge.Status)
+	}
+	return err.Error()
+}
+
+// fixKept: this exact fix was done for this thread before (Claude reads a
+// thread again whenever it moves). The old line then stands for the new
+// ask too. A line that failed is dropped, to be tried again.
+func (s *Server) fixKept(e FixEntry) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := e.key()
+	for i := len(s.fixes.Log) - 1; i >= 0; i-- {
+		old := &s.fixes.Log[i]
+		if old.key() != k {
+			continue
+		}
+		if old.sheetOK() {
+			old.AskMsg, old.Asker, old.All = e.AskMsg, e.Asker, e.All
+			return true
+		}
+		s.fixes.Log = append(s.fixes.Log[:i], s.fixes.Log[i+1:]...)
+	}
+	return false
+}
+
+func (s *Server) fixRecord(e FixEntry) {
+	s.mu.Lock()
+	s.fixes.Log = append(s.fixes.Log, e)
+	s.saveFixesLocked()
+	s.mu.Unlock()
+	log.Printf("Snap fixes: %s %s on %s: sheet %s", e.Kind, e.Field, e.EventID, e.Sheet) // public facts only
+}
+
+// fixFinish: when every fix of the thread is on the sheet and on the
+// website, and they were all the thread asked for, the asker gets the
+// thumbs-up, the thread is marked read and its card closes.
+func (s *Server) fixFinish(thread string, asker Asker) {
+	s.mu.Lock()
+	n, done, all, reacted := 0, true, false, false
+	for _, e := range s.fixes.Log {
+		if e.Thread != thread || e.AskMsg != asker.MessageID {
+			continue
+		}
+		n++
+		done = done && e.complete()
+		all = e.All // the latest read's word
+		reacted = reacted || e.Reacted
+	}
+	s.mu.Unlock()
+	if n == 0 || !done || !all || reacted {
+		return
+	}
+	if err := s.gmail.React(s.cfg.Account, asker, "\U0001F44D"); err != nil {
+		log.Printf("Snap fixes: the thumbs-up was not sent: %s", errShort(err))
+		s.fixMark(thread, asker.MessageID, func(e *FixEntry) { e.Note = "Done, but the thumbs-up could not be sent: " + errShort(err) })
+		return
+	}
+	read := s.gmail.MarkRead(thread) == nil
+	s.fixMark(thread, asker.MessageID, func(e *FixEntry) { e.Reacted, e.Read, e.Note = true, read, "" })
+	now := s.now()
+	s.updateTopic(thread, func(t *Thread) { t.Done, t.DoneAt = true, now })
+}
+
+func (s *Server) fixMark(thread, msg string, fn func(*FixEntry)) {
+	s.mu.Lock()
+	for i := range s.fixes.Log {
+		if e := &s.fixes.Log[i]; e.Thread == thread && e.AskMsg == msg {
+			fn(e)
+		}
+	}
+	s.saveFixesLocked()
+	s.mu.Unlock()
+}
+
+// retryFixes looks again at fixes that wait for the website (someone
+// pushed the tab in Snort since, or GitHub was down).
+func (s *Server) retryFixes() {
+	s.fixMu.Lock()
+	defer s.fixMu.Unlock()
+	if !s.CanFix() {
+		return
+	}
+	now := s.now()
+	s.mu.Lock()
+	events := map[string]bool{}
+	for _, e := range s.fixes.Log {
+		if e.Site == "waiting" && now.Sub(e.At) < fixWait {
+			events[e.EventID] = true
+		}
+	}
+	s.mu.Unlock()
+	threads := map[string]bool{}
+	for id := range events {
+		ok, err := s.site.LineupSynced(id)
+		if err != nil || !ok {
+			continue
+		}
+		s.mu.Lock()
+		for i := range s.fixes.Log {
+			if e := &s.fixes.Log[i]; e.EventID == id && e.Site == "waiting" {
+				e.Site, e.Note = "same", ""
+				threads[e.Thread] = true
+			}
+		}
+		s.saveFixesLocked()
+		s.mu.Unlock()
+	}
+	for thread := range threads {
+		asker, err := s.gmail.Asker(thread)
+		if err != nil {
+			continue
+		}
+		s.fixFinish(thread, asker) // nothing happens if they wrote again since
+	}
+}
+
+// --- the sheet ------------------------------------------------------------------
+
+var (
+	fixEmailRe = regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}`)
+	fixPhoneRe = regexp.MustCompile(`\+\s?\(?\d[\d\s().\-]{7,}\d`)
+)
+
+// fixLimits: the fields Snap may change and how long a value may be.
+var fixLimits = map[string]int{"job_title": 120, "company": 120, "title": 220, "abstract": 4000, "bio": 2500, "linkedin": 200, "twitter": 200}
+
+func fixValueOK(field, v string) error {
+	max, ok := fixLimits[field]
+	switch {
+	case !ok:
+		return fmt.Errorf("Snap does not change this field.")
+	case v == "":
+		return fmt.Errorf("No new text came with the request.")
+	case len([]rune(v)) > max:
+		return fmt.Errorf("The new text is too long for Snap: this one is for you.")
+	case fixEmailRe.MatchString(v) || fixPhoneRe.MatchString(v):
+		return fmt.Errorf("The new text holds an email address or a phone number, which can't go on a website.")
+	case strings.ContainsAny(v, "\r\n") && field != "abstract" && field != "bio":
+		return fmt.Errorf("The new text has line breaks where one line is expected.")
+	case (field == "linkedin" || field == "twitter") && !strings.HasPrefix(v, "https://"):
+		return fmt.Errorf("The new link is not a full https:// address.")
+	}
+	return nil
+}
+
+func normTab(s string) string {
+	return " " + strings.Join(strings.Fields(nonLetters.ReplaceAllString(strings.ToLower(s), " ")), " ") + " "
+}
+
+var cityAliases = map[string][]string{"san francisco": {"sf"}, "new york": {"nyc", "ny"}}
+
+// findTab picks the event's tab. In-person tabs are named city, year and
+// quarter ("London 2026 Q4"); Conf42's are named like the site's file.
+func findTab(tabs []SheetTab, ev bridge.LineupEvent) (SheetTab, error) {
+	var hits []SheetTab
+	for _, t := range tabs {
+		if ev.Brand == "conf42" {
+			if ev.Tab != "" && strings.TrimSpace(t.Title) == ev.Tab {
+				hits = append(hits, t)
+			}
+			continue
+		}
+		n := normTab(t.Title)
+		city := strings.TrimSpace(normTab(ev.City))
+		in := city != "" && strings.Contains(n, " "+city+" ")
+		for _, a := range cityAliases[city] {
+			in = in || strings.Contains(n, " "+a+" ")
+		}
+		if in && strings.Contains(n, " "+strconv.Itoa(ev.Year)+" ") && strings.Contains(n, " q"+strconv.Itoa(ev.Quarter)+" ") {
+			hits = append(hits, t)
+		}
+	}
+	switch len(hits) {
+	case 1:
+		return hits[0], nil
+	case 0:
+		return SheetTab{}, fmt.Errorf("Snap found no tab for this event in the sheet.")
+	}
+	return SheetTab{}, fmt.Errorf("More than one tab fits this event in the sheet.")
+}
+
+func colOf(header []string, name string) int {
+	for i, h := range header {
+		if strings.EqualFold(strings.TrimSpace(h), name) {
+			return i
+		}
+	}
+	return -1
+}
+
+func cell(row []string, i int) string {
+	if i < 0 || i >= len(row) {
+		return ""
+	}
+	return strings.TrimSpace(row[i])
+}
+
+// place is where a speaker sits on a tab.
+type place struct {
+	row   int  // in the tab, 0 = the header
+	which int  // 1 = the first speaker of the talk, 2 = the second
+	solo  bool // the talk has one speaker
+}
+
+// locate finds the one row of a speaker.
+func locate(vals [][]string, brand, speaker string) (place, error) {
+	header := vals[0]
+	var hits []place
+	for i := 1; i < len(vals); i++ {
+		var names []string
+		if brand == "conf42" {
+			names = []string{cell(vals[i], colOf(header, "Name1")), cell(vals[i], colOf(header, "Name2"))}
+			if names[1] == "" {
+				names = names[:1]
+			}
+		} else {
+			for _, n := range sites.SplitNames(cell(vals[i], colOf(header, "name"))) {
+				if n = strings.TrimSpace(n); n != "" {
+					names = append(names, n)
+				}
+			}
+		}
+		for w, n := range names {
+			if sameName(n, speaker) {
+				hits = append(hits, place{row: i, which: w + 1, solo: len(names) == 1})
+			}
+		}
+	}
+	switch len(hits) {
+	case 1:
+		return hits[0], nil
+	case 0:
+		return place{}, fmt.Errorf("This speaker is not on the event's tab in the sheet.")
+	}
+	return place{}, fmt.Errorf("This speaker has more than one row on the event's tab: this one is for you.")
+}
+
+// fieldCol is the sheet column of a field for that speaker.
+func fieldCol(header []string, brand, field string, p place) (int, error) {
+	if p.which > 2 {
+		return -1, fmt.Errorf("Snap only changes the first two speakers of a talk.")
+	}
+	n := strconv.Itoa(p.which)
+	name := ""
+	if brand == "conf42" {
+		name = map[string]string{"job_title": "JobTitle" + n, "company": "Company" + n, "title": "Title", "abstract": "Abstract",
+			"linkedin": "LinkedIn" + n, "twitter": "Twitter" + n}[field]
+	} else {
+		second := ""
+		if p.which == 2 {
+			second = "2"
+		}
+		name = map[string]string{"company": "organization", "title": "title", "abstract": "abstract", "bio": "bio",
+			"linkedin": "linkedin" + second, "twitter": "twitter" + second}[field]
+		if (field == "company" || field == "bio") && !p.solo {
+			return -1, fmt.Errorf("Two speakers share this cell: this one is for you.")
+		}
+	}
+	if name == "" {
+		return -1, fmt.Errorf("This lineup has no such field.")
+	}
+	c := colOf(header, name)
+	if c < 0 {
+		return -1, fmt.Errorf("The sheet's tab has no column for this field.")
+	}
+	return c, nil
+}
+
+// askerOK: the asker is Mark's team, or the speaker: the address is on the
+// speaker's own row, the sender's name is the speaker's, or the address
+// carries the speaker's last name (people write from a second address).
+// It is a check on Claude's reading, not proof of who wrote: a forged
+// sender could pass it, which is why Snap only changes small things and
+// logs each one with the old value.
+func askerOK(a mail.Address, speaker string, row []string, team []string) bool {
+	addr := strings.ToLower(strings.TrimSpace(a.Address))
+	if addr == "" {
+		return false
+	}
+	if isTeam(addr, team) {
+		return true
+	}
+	for _, c := range row {
+		if strings.Contains(strings.ToLower(c), addr) {
+			return true
+		}
+	}
+	if sameName(a.Name, speaker) {
+		return true
+	}
+	f := strings.Fields(normName(speaker))
+	if len(f) < 2 || len(f[len(f)-1]) < 4 {
+		return false
+	}
+	local, _, _ := strings.Cut(addr, "@")
+	hay := strings.ReplaceAll(normName(a.Name), " ", "") + " " + strings.ReplaceAll(normName(local), " ", "")
+	return strings.Contains(hay, f[len(f)-1])
+}
+
+// sheetFix makes one change in the sheet, or says why not. It reads the tab
+// right before writing and finds the row by the speaker's name (the sheets
+// are sorted and edited by hand all day), and reads it back after.
+func (s *Server) sheetFix(e *FixEntry, ev bridge.LineupEvent, asker Asker) error {
+	id := sheetIDs(s.dir)[ev.Brand]
+	if id == "" {
+		return fmt.Errorf("Snap does not know this brand's sheet yet.")
+	}
+	if e.Kind != "edit" && e.Kind != "remove" {
+		return fmt.Errorf("Snap does not do this kind of change.")
+	}
+	if e.Kind == "edit" {
+		if err := fixValueOK(e.Field, e.After); err != nil {
+			return err
+		}
+	}
+	tabs, err := s.sheets.Tabs(id)
+	if err != nil {
+		return err
+	}
+	tab, err := findTab(tabs, ev)
+	if err != nil {
+		return err
+	}
+	vals, err := s.sheets.Values(id, tab.Title)
+	if err != nil {
+		return err
+	}
+	if len(vals) < 2 {
+		return fmt.Errorf("The event's tab in the sheet is empty.")
+	}
+	p, err := locate(vals, ev.Brand, e.Speaker)
+	if err != nil {
+		return err
+	}
+	if !askerOK(asker.From, e.Speaker, vals[p.row], s.cfg.TeamDomains) {
+		return fmt.Errorf("Snap could not tell that the asker is this speaker or the team: this one is for you.")
+	}
+	if e.Kind == "remove" {
+		if !ev.Upcoming {
+			return fmt.Errorf("The event is over: Snap removes speakers from upcoming events only.")
+		}
+		if !p.solo {
+			return fmt.Errorf("The talk has two speakers: this one is for you.")
+		}
+		e.Before = cell(vals[p.row], colOf(vals[0], "Title"))
+		if err := s.sheets.DeleteRow(id, tab.GID, p.row); err != nil {
+			return err
+		}
+		e.Sheet = "done"
+		return nil
+	}
+	col, err := fieldCol(vals[0], ev.Brand, e.Field, p)
+	if err != nil {
+		return err
+	}
+	e.Before = cell(vals[p.row], col)
+	if e.Before == e.After {
+		e.Sheet = "same"
+		return nil
+	}
+	if err := s.sheets.SetCell(id, tab.Title, p.row, col, e.After); err != nil {
+		return err
+	}
+	after, err := s.sheets.Values(id, tab.Title)
+	if err != nil {
+		return fmt.Errorf("The cell was written, but Snap could not read it back: check the row.")
+	}
+	if q, err := locate(after, ev.Brand, e.Speaker); err != nil || cell(after[q.row], col) != e.After {
+		return fmt.Errorf("The sheet moved while Snap wrote: check this speaker's row.")
+	}
+	e.Sheet = "done"
+	return nil
+}
+
+// --- the Fixed menu -----------------------------------------------------------
+
+// FixRow is one line of the Fixed menu.
+type FixRow struct {
+	At      time.Time
+	State   string // done, waiting, failed
+	Title   string
+	Before  string
+	After   string
+	Removed bool
+	Steps   string
+	Note    string
+	SiteURL string
+	Gmail   string
+}
+
+var fieldNames = map[string]string{"job_title": "job title", "company": "company", "title": "talk title", "abstract": "abstract",
+	"bio": "bio", "linkedin": "LinkedIn", "twitter": "Twitter"}
+
+func (s *Server) fixRows() []FixRow {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []FixRow
+	for i := len(s.fixes.Log) - 1; i >= 0 && len(out) < fixShow; i-- {
+		e := s.fixes.Log[i]
+		r := FixRow{At: e.At, Note: e.Note, SiteURL: e.SiteURL, Before: clip(e.Before, 140), After: clip(e.After, 140),
+			Gmail: "https://mail.google.com/mail/u/?authuser=" + s.cfg.Account + "#all/" + e.Thread}
+		event := e.Event
+		if event == "" {
+			event = e.EventID
+		}
+		if e.Kind == "remove" {
+			r.Removed, r.Title = true, event+": "+e.Speaker+" taken off the lineup"
+		} else {
+			r.Title = event + ": " + e.Speaker + ", " + fieldNames[e.Field]
+		}
+		var steps []string
+		switch {
+		case !e.sheetOK():
+			r.State = "failed"
+			r.Title = strings.Replace(r.Title, " taken off the lineup", ", removal", 1)
+			steps = append(steps, "not done")
+		case e.complete():
+			r.State = "done"
+		default:
+			r.State = "waiting"
+		}
+		if e.Sheet == "done" {
+			steps = append(steps, "sheet changed")
+		} else if e.Sheet == "same" {
+			steps = append(steps, "sheet already said so")
+		}
+		switch e.Site {
+		case "pushed":
+			steps = append(steps, "website updated")
+		case "same":
+			steps = append(steps, "website up to date")
+		case "waiting":
+			steps = append(steps, "website waiting")
+		}
+		if e.Reacted {
+			steps = append(steps, "\U0001F44D sent")
+		}
+		if e.Read {
+			steps = append(steps, "marked read")
+		}
+		if e.complete() && !e.Reacted && !e.All {
+			steps = append(steps, "the mail asks for more, so it is still yours")
+		}
+		if e.Asker != "" {
+			steps = append(steps, "asked by "+e.Asker)
+		}
+		r.Steps = strings.Join(steps, " · ")
+		out = append(out, r)
+	}
+	return out
+}
+
+func (s *Server) fixOff() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.fixes.Off
+}
+
+// handleFixToggle: Mark pauses or resumes the fixes.
+func (s *Server) handleFixToggle(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	s.fixes.Off = r.FormValue("on") != "1"
+	s.saveFixesLocked()
+	s.mu.Unlock()
+	back(w, r)
+}

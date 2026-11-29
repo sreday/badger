@@ -152,6 +152,10 @@ type Server struct {
 	gmail   *Gmail
 	google  *Google
 	lineups *Lineups
+	site    bridge.Lineups // Snort's push, for the fixes (fixes.go)
+	sheets  *Sheets
+	fixMu   sync.Mutex // one thread's fixes at a time
+	fixes   fixState   // guarded by mu
 	tz      *time.Location
 	now     func() time.Time
 	token   string // the routine's bearer token
@@ -266,6 +270,8 @@ func New(cfg Config) (*Server, error) {
 		return nil, fmt.Errorf("Google token: %w", err)
 	}
 	s.gmail = NewGmail(s.google.AccessToken)
+	s.sheets = NewSheets(s.google.AccessToken)
+	s.loadFixes()
 	if data, err := os.ReadFile(filepath.Join(dir, "runs.json")); err == nil {
 		json.Unmarshal(data, &s.runs)
 	}
@@ -408,6 +414,7 @@ func (s *Server) Sync(ctx context.Context) RunInfo {
 	data, _ := json.Marshal(s.runs)
 	s.mu.Unlock()
 	os.WriteFile(filepath.Join(s.dir, "runs.json"), data, 0o600)
+	go s.retryFixes() // fixes that wait for the website
 	return run
 }
 
@@ -677,7 +684,7 @@ func (s *Server) handleQueue(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{
 		"today":        now.In(s.tz).Format("Monday 2 January 2006"),
-		"instructions": Instructions + s.tuningBlock() + s.eventsList(now) + s.sortingLessons() + s.briefLessons(),
+		"instructions": Instructions + s.tuningBlock() + s.eventsList(now) + s.fixBlock() + s.sortingLessons() + s.briefLessons(),
 		"threads":      items,
 		"remaining":    len(all) - len(items),
 		"style":        s.styleJob(),
@@ -704,6 +711,7 @@ func (s *Server) handleAnswers(w http.ResponseWriter, r *http.Request) {
 	}
 	now := s.now()
 	applied, stale, unknown := 0, 0, 0
+	var jobs []fixJob
 	for _, a := range in.Threads {
 		t, ok := s.store.Get(a.ID)
 		switch {
@@ -716,7 +724,17 @@ func (s *Server) handleAnswers(w http.ResponseWriter, r *http.Request) {
 		}
 		s.store.Update(a.ID, func(t *Thread) { applyAnalysis(t, a, a.History, model, now) })
 		s.saveFacts(a.Company, a.CompanyFacts)
+		if len(a.Fixes) > 0 {
+			jobs = append(jobs, fixJob{thread: a.ID, asks: a.Fixes, all: a.FixesAll})
+		}
 		applied++
+	}
+	if len(jobs) > 0 {
+		go func() {
+			for _, j := range jobs {
+				s.runFixes(j)
+			}
+		}()
 	}
 	learnt := s.applyStyle(in.Style)
 	tuned := s.applyTuning(in.Tuning)
@@ -920,6 +938,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /admin/google/callback", s.requireAdmin(s.handleCallback))
 	mux.HandleFunc("POST /admin/thread/{id}/export", s.requireAdmin(s.handleExport))
 	mux.HandleFunc("POST /admin/export/{id}/kill", s.requireAdmin(s.handleExportKill))
+	mux.HandleFunc("POST /admin/fixes", s.requireAdmin(s.handleFixToggle))
 	mux.HandleFunc("GET /{secret}", web.Private(s.handleExportPage)) // a sponsor's anonymized list (export.go)
 	mux.HandleFunc("GET /api/queue", s.requireToken(s.handleQueue))
 	mux.HandleFunc("POST /api/answers", s.requireToken(s.handleAnswers))
@@ -1204,6 +1223,9 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		"Promises":   s.callPromises(all, now),
 		"Activity":   s.activities(now),
 		"Log":        s.logRows(now),
+		"Fixes":      s.fixRows(),
+		"FixNeed":    s.fixNeed(),
+		"FixOff":     s.fixOff(),
 	})
 }
 
@@ -1358,7 +1380,7 @@ func (s *Server) redirectURI() string {
 }
 
 // handleConnect: Connect Google sends the browser to Google's consent page
-// (Gmail read-only, for mark@sreday.com).
+// (reading mail, plus what the fixes need: see googleScopes).
 func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 	if !s.google.CanConnect() {
 		http.Error(w, "SNAP_GOOGLE_CLIENT_ID / SNAP_GOOGLE_CLIENT_SECRET aren't set", http.StatusInternalServerError)

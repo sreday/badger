@@ -116,13 +116,20 @@
     .compose.sending .claudebtn { opacity: .6; pointer-events: none; }
     .compose .cerr { flex-basis: 100%; color: #b42318; font-size: .85rem; font-weight: 600; padding: 0 0 6px 0; }
     /* The navbar's Log: Claude's drafts of the last 7 days. */
-    .drop.log .menu { width: 520px; max-height: min(70vh, 560px); overflow-y: auto; }
+    .drop.log .menu, .drop.fixed .menu { width: 520px; max-height: min(70vh, 560px); overflow-y: auto; }
     .loglist { display: grid; gap: 12px; }
     .cj { display: flex; align-items: flex-start; gap: 10px; font-size: .86rem; color: var(--muted); min-width: 0; }
     .cj .dot { flex: none; width: 8px; height: 8px; margin-top: 7px; border-radius: 50%; background: #9aa4b2; }
     .cj.working .dot { background: var(--accent); animation: cjpulse 1.2s ease-in-out infinite; }
     .cj.ready .dot { background: #22c55e; }
-    .cj.missing .dot { background: #f59e0b; }
+    .cj.missing .dot, .cj.waiting .dot { background: #f59e0b; }
+    .cj.done .dot { background: #22c55e; }
+    .cj.failed .dot { background: #ef4444; }
+    /* The navbar's Fixed: what Snap changed by itself (fixes.go). */
+    .cj .chg { overflow-wrap: anywhere; color: var(--ink); }
+    .cj .chg s { color: var(--muted); }
+    .fixsw { display: flex; align-items: center; gap: 12px; margin: 6px 0 14px; }
+    .fixsw .sub { flex: 1; }
     .cj .cjt { display: grid; min-width: 0; }
     .cj .brief { font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
     .cj .res { overflow-wrap: anywhere; }
@@ -672,7 +679,7 @@
         .top .mid::-webkit-scrollbar { display: none; }
         .top .mid > *, .top .mid form > * { flex: none; }
         .pillbtn { white-space: nowrap; }
-        .drop .menu, .drop.claude .menu, .drop.log .menu, .drop.exports .menu { width: auto; max-width: none; left: 10px; right: 10px; padding: 16px; max-height: 76vh; overflow: hidden auto; background: rgba(255,255,255,.94); }
+        .drop .menu, .drop.claude .menu, .drop.log .menu, .drop.fixed .menu, .drop.exports .menu { width: auto; max-width: none; left: 10px; right: 10px; padding: 16px; max-height: 76vh; overflow: hidden auto; background: rgba(255,255,255,.94); }
         .activity { max-width: 200px; }
         .compose { border-radius: 22px; padding: 6px 6px 6px 16px; }
         .compose input { min-width: 0; flex-basis: 100%; }
@@ -756,6 +763,22 @@
                     <div class="cjt"><span class="brief">{{.Brief}}</span>
                     <span class="res">{{when .At}} · {{if .Working}}Claude is on it…{{else if .Missing}}No draft came back, check the run on claude.ai/code{{else}}Draft ready{{if .Result}}: {{.Result}}{{end}} · <a href="{{.Link}}" target="_blank" rel="noopener">Open in Gmail</a>{{end}}</span></div>
                 </div>{{end}}</div>{{else}}<div class="sub">Nothing yet. Drafts you ask Claude for show up here for a week.</div>{{end}}
+            </div>
+        </details>
+        <details class="drop fixed">
+            <summary class="pillbtn">Fixed</summary>
+            <div class="menu glass">
+                <h2>Fixed by Snap</h2>
+                {{if .FixNeed}}<div class="fixsw"><span class="sub">Off for now. {{.FixNeed}}</span></div>{{else}}
+                <form class="fixsw" method="post" action="{{.Base}}/admin/fixes"><input type="hidden" name="on" value="{{if .FixOff}}1{{end}}"><span class="sub">{{if .FixOff}}Paused: Snap changes nothing by itself.{{else}}On: simple lineup requests (a new company, title or abstract, a speaker who withdraws) are fixed while Snap reads the mail.{{end}}</span><button class="ghost btn">{{if .FixOff}}Turn on{{else}}Pause{{end}}</button></form>{{end}}
+                {{if .Fixes}}<div class="loglist">{{range .Fixes}}
+                <div class="cj {{.State}}">
+                    <span class="dot"></span>
+                    <div class="cjt"><span class="brief">{{.Title}}</span>
+                    {{if .After}}<span class="chg">{{if .Before}}<s>{{.Before}}</s> &rarr; {{end}}{{.After}}</span>{{else if and .Removed .Before}}<span class="chg"><s>{{.Before}}</s></span>{{end}}
+                    <span class="res">{{when .At}} · {{.Steps}}{{if .SiteURL}} · <a href="{{.SiteURL}}" target="_blank" rel="noopener">The change</a>{{end}} · <a href="{{.Gmail}}" target="_blank" rel="noopener">Open in Gmail</a></span>
+                    {{if .Note}}<span class="res">{{.Note}}</span>{{end}}</div>
+                </div>{{end}}</div>{{else}}<div class="sub">Nothing yet. What Snap fixes by itself is listed here, with what it changed.</div>{{end}}
             </div>
         </details>
         <details class="drop exports">
@@ -1003,6 +1026,8 @@ function load(url, push, quiet) {
             bar.querySelectorAll('.viewseg').forEach(function (seg) { if (seg.place) seg.place(); });
             var lm = document.querySelector('.drop.log .menu'), nm = d.querySelector('.drop.log .menu');
             if (lm && nm) lm.innerHTML = nm.innerHTML;
+            var fm = document.querySelector('.drop.fixed .menu'), fn = d.querySelector('.drop.fixed .menu');
+            if (fm && fn) fm.innerHTML = fn.innerHTML;
             settle();
             bind(results);
             history[push ? 'pushState' : 'replaceState'](null, '', url);

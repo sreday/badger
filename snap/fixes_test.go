@@ -1,0 +1,405 @@
+package snap
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/sreday/badger/bridge"
+)
+
+// fakeSite is Snort, as Snap sees it.
+type fakeSite struct {
+	mu      sync.Mutex
+	events  []bridge.LineupEvent
+	synced  bool
+	syncErr error
+	pushes  []string
+}
+
+func (f *fakeSite) LineupEvents() []bridge.LineupEvent { return f.events }
+func (f *fakeSite) LineupSynced(id string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.synced, f.syncErr
+}
+func (f *fakeSite) PushLineup(id, who string) bridge.LineupPush {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.pushes = append(f.pushes, id+" by "+who)
+	return bridge.LineupPush{Result: "pushed", URL: "https://github.com/x/y/commit/abc"}
+}
+
+// fakeSheet is one spreadsheet with tabs, served like the Sheets API.
+type fakeSheet struct {
+	mu   sync.Mutex
+	tabs map[string][][]string
+	gids map[int64]string
+}
+
+func (f *fakeSheet) server(t *testing.T) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		p, _ := url.PathUnescape(r.URL.EscapedPath())
+		switch {
+		case r.Method == http.MethodGet && p == "/sheet1":
+			type props struct {
+				SheetID int64  `json:"sheetId"`
+				Title   string `json:"title"`
+			}
+			var out struct {
+				Sheets []struct {
+					Properties props `json:"properties"`
+				} `json:"sheets"`
+			}
+			for gid, title := range f.gids {
+				out.Sheets = append(out.Sheets, struct {
+					Properties props `json:"properties"`
+				}{props{gid, title}})
+			}
+			json.NewEncoder(w).Encode(out)
+		case r.Method == http.MethodGet && strings.HasPrefix(p, "/sheet1/values/"):
+			tab := strings.Trim(strings.TrimPrefix(p, "/sheet1/values/"), "'")
+			json.NewEncoder(w).Encode(map[string]any{"values": f.tabs[tab]})
+		case r.Method == http.MethodPut && strings.HasPrefix(p, "/sheet1/values/"):
+			rng := strings.TrimPrefix(p, "/sheet1/values/")
+			tab, a1, _ := strings.Cut(rng, "!")
+			tab = strings.Trim(tab, "'")
+			var in struct {
+				Values [][]string `json:"values"`
+			}
+			json.NewDecoder(r.Body).Decode(&in)
+			col := int(a1[0] - 'A')
+			row := 0
+			for _, c := range a1[1:] {
+				row = row*10 + int(c-'0')
+			}
+			if r.URL.Query().Get("valueInputOption") != "RAW" {
+				t.Errorf("a cell must be written RAW")
+			}
+			for len(f.tabs[tab][row-1]) <= col {
+				f.tabs[tab][row-1] = append(f.tabs[tab][row-1], "")
+			}
+			f.tabs[tab][row-1][col] = in.Values[0][0]
+			w.Write([]byte("{}"))
+		case r.Method == http.MethodPost && p == "/sheet1:batchUpdate":
+			var in struct {
+				Requests []struct {
+					DeleteDimension struct {
+						Range struct {
+							SheetID    int64 `json:"sheetId"`
+							StartIndex int   `json:"startIndex"`
+						} `json:"range"`
+					} `json:"deleteDimension"`
+				} `json:"requests"`
+			}
+			json.NewDecoder(r.Body).Decode(&in)
+			rg := in.Requests[0].DeleteDimension.Range
+			tab := f.gids[rg.SheetID]
+			f.tabs[tab] = append(f.tabs[tab][:rg.StartIndex], f.tabs[tab][rg.StartIndex+1:]...)
+			w.Write([]byte("{}"))
+		default:
+			http.Error(w, "no", http.StatusNotFound)
+		}
+	}))
+}
+
+// fakeMail is Gmail for one thread: its headers, and what Snap wrote.
+type fakeMail struct {
+	mu    sync.Mutex
+	from  string
+	sent  []string // decoded mails
+	read  []string
+	extra bool // someone wrote again
+}
+
+func (f *fakeMail) server() *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		switch {
+		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/threads/"):
+			msg := func(id, from, mid string, labels ...string) map[string]any {
+				return map[string]any{"id": id, "labelIds": labels, "payload": map[string]any{"headers": []map[string]string{
+					{"name": "From", "value": from}, {"name": "Subject", "value": "My talk"}, {"name": "Message-ID", "value": mid}}}}
+			}
+			msgs := []map[string]any{msg("m1", f.from, "<ask1@mail>", "INBOX"), msg("m2", "mark@sreday.com", "<own@mail>", "SENT")}
+			if f.extra {
+				msgs = append(msgs, msg("m3", f.from, "<ask2@mail>", "INBOX"))
+			}
+			json.NewEncoder(w).Encode(map[string]any{"id": "th1", "historyId": "5", "messages": msgs})
+		case r.Method == http.MethodPost && r.URL.Path == "/messages/send":
+			var in struct {
+				Raw      string `json:"raw"`
+				ThreadID string `json:"threadId"`
+			}
+			json.NewDecoder(r.Body).Decode(&in)
+			raw, _ := base64.URLEncoding.DecodeString(in.Raw)
+			f.sent = append(f.sent, in.ThreadID+"\n"+string(raw))
+			w.Write([]byte("{}"))
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/modify"):
+			f.read = append(f.read, r.URL.Path)
+			w.Write([]byte("{}"))
+		default:
+			http.Error(w, "no", http.StatusNotFound)
+		}
+	}))
+}
+
+type fixRig struct {
+	s     *Server
+	site  *fakeSite
+	sheet *fakeSheet
+	mail  *fakeMail
+}
+
+func newFixRig(t *testing.T, from string) *fixRig {
+	now := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
+	s := newTestServer(t, now)
+	r := &fixRig{s: s, site: &fakeSite{synced: true, events: []bridge.LineupEvent{
+		{ID: "conf42/topic2026", Brand: "conf42", Name: "Conf42 Topic 2026", Day: "2026-12-03", Tab: "TOPIC_2026", Upcoming: true},
+		{ID: "sreday/2026-london-q4", Brand: "sreday", Name: "SREday London 2026 Q4", Day: "2026-12-10", City: "London", Year: 2026, Quarter: 4, Upcoming: true},
+		{ID: "conf42/old2026", Brand: "conf42", Name: "Conf42 Old 2026", Day: "2026-10-01", Tab: "OLD_2026"},
+	}}, mail: &fakeMail{from: from}}
+	r.sheet = &fakeSheet{gids: map[int64]string{11: "TOPIC_2026", 12: "London 2026 Q4", 13: "OLD_2026"}, tabs: map[string][][]string{
+		"TOPIC_2026": {
+			{"Featured", "Track", "Name1", "JobTitle1", "Company1", "Name2", "JobTitle2", "Company2", "Title", "Abstract", "Email"},
+			{"", "ops", "Ann Lee", "Engineer", "Oldco", "", "", "", "Pagers", "About pagers", "ann.private@mail.test"},
+			{"", "ops", "Bo Rivers", "CTO", "Duo", "Cy Stone", "Dev", "Duo", "Pairs", "About pairs", ""},
+		},
+		"London 2026 Q4": {
+			{"YouTube", "status", "name", "track", "email", "day", "organization", "title", "abstract", "bio"},
+			{"", "talk", "Dee Marsh", "", "", "1", "Smallco", "Queues", "About queues", "Old bio"},
+		},
+		"OLD_2026": {{"Name1", "Name2", "Title"}, {"Ann Lee", "", "Old talk"}},
+	}}
+	sh, gm := r.sheet.server(t), r.mail.server()
+	t.Cleanup(sh.Close)
+	t.Cleanup(gm.Close)
+	tok := func() (string, error) { return "tok", nil }
+	s.sheets = NewSheets(tok)
+	s.sheets.API = sh.URL
+	s.gmail = NewGmail(tok)
+	s.gmail.API, s.gmail.Gap = gm.URL, 0
+	s.google.tok = googleToken{RefreshToken: "r", Email: "mark@sreday.com", Scope: "openid " + scopeModify + " " + scopeSheets}
+	os.WriteFile(filepath.Join(s.dir, "sheets.json"), []byte(`{"conf42":"sheet1","sreday":"sheet1"}`), 0o600)
+	s.SetLineups(r.site)
+	s.store.Update("th1", func(x *Thread) { *x = flagged("th1", "speakers", "medium", now) })
+	return r
+}
+
+func (r *fixRig) log() []FixEntry {
+	r.s.mu.Lock()
+	defer r.s.mu.Unlock()
+	return append([]FixEntry(nil), r.s.fixes.Log...)
+}
+
+func TestFixEditPushesReactsAndCloses(t *testing.T) {
+	r := newFixRig(t, "Ann Lee <other@mail.test>")
+	r.s.runFixes(fixJob{thread: "th1", all: true, asks: []FixAsk{
+		{Kind: "edit", Event: "conf42/topic2026", Speaker: "Ann Lee", Field: "job_title", Value: "Director"},
+		{Kind: "edit", Event: "conf42/topic2026", Speaker: "Ann Lee", Field: "company", Value: "Newco"},
+	}})
+	row := r.sheet.tabs["TOPIC_2026"][1]
+	if row[3] != "Director" || row[4] != "Newco" {
+		t.Fatalf("the sheet row is %v", row)
+	}
+	if len(r.site.pushes) != 1 || r.site.pushes[0] != "conf42/topic2026 by Snap" {
+		t.Fatalf("pushes: %v", r.site.pushes)
+	}
+	l := r.log()
+	if len(l) != 2 || l[0].Before != "Engineer" || l[1].Before != "Oldco" || !l[0].complete() || !l[1].Reacted || !l[1].Read {
+		t.Fatalf("log: %+v", l)
+	}
+	if len(r.mail.sent) != 1 || len(r.mail.read) != 1 {
+		t.Fatalf("sent %d, read %d", len(r.mail.sent), len(r.mail.read))
+	}
+	m := r.mail.sent[0]
+	for _, want := range []string{"th1\n", "In-Reply-To: <ask1@mail>", "text/vnd.google.email-reaction+json", `"emoji":"=F0=9F=91=8D"`, "To: <other@mail.test>"} {
+		if !strings.Contains(m, want) {
+			t.Errorf("the reaction mail lacks %q:\n%s", want, m)
+		}
+	}
+	if th, _ := r.s.store.Get("th1"); !th.Done {
+		t.Error("the card should be closed")
+	}
+	// Claude reads the thread again (the thumbs-up moved it): nothing is redone.
+	r.s.runFixes(fixJob{thread: "th1", all: true, asks: []FixAsk{{Kind: "edit", Event: "conf42/topic2026", Speaker: "Ann Lee", Field: "company", Value: "Newco"}}})
+	if len(r.log()) != 2 || len(r.mail.sent) != 1 || len(r.site.pushes) != 1 {
+		t.Fatalf("a second read redid something: %d lines, %d mails, %d pushes", len(r.log()), len(r.mail.sent), len(r.site.pushes))
+	}
+	page := call(t, r.s.Handler(), "GET", "/", "pw", "").Body.String()
+	for _, want := range []string{"Fixed by Snap", "Conf42 Topic 2026: Ann Lee, company", "<s>Oldco</s> &rarr; Newco", "website updated"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page lacks %q", want)
+		}
+	}
+	rows := r.s.fixRows()
+	if len(rows) != 2 || rows[0].State != "done" || !strings.Contains(rows[0].Steps, "website updated") {
+		t.Fatalf("menu rows: %+v", rows)
+	}
+}
+
+func TestFixWaitsWhenTheSheetHasOtherChanges(t *testing.T) {
+	r := newFixRig(t, "Ann Lee <ann@mail.test>")
+	r.site.synced = false
+	r.s.runFixes(fixJob{thread: "th1", all: true, asks: []FixAsk{{Kind: "edit", Event: "conf42/topic2026", Speaker: "Ann Lee", Field: "title", Value: "Better pagers"}}})
+	if r.sheet.tabs["TOPIC_2026"][1][8] != "Better pagers" {
+		t.Fatal("the sheet should be fixed")
+	}
+	l := r.log()
+	if len(r.site.pushes) != 0 || len(r.mail.sent) != 0 || l[0].Site != "waiting" || !strings.Contains(l[0].Note, "Snort") {
+		t.Fatalf("it must wait: pushes %v, sent %d, log %+v", r.site.pushes, len(r.mail.sent), l)
+	}
+	if th, _ := r.s.store.Get("th1"); th.Done {
+		t.Error("the card must stay while the website waits")
+	}
+	// Someone pushes the tab in Snort; the next sync finishes the job.
+	r.site.mu.Lock()
+	r.site.synced = true
+	r.site.mu.Unlock()
+	r.s.retryFixes()
+	l = r.log()
+	if len(r.mail.sent) != 1 || !l[0].Reacted || l[0].Site != "same" {
+		t.Fatalf("after the push: sent %d, log %+v", len(r.mail.sent), l)
+	}
+}
+
+func TestFixNoThumbsUpWhenTheMailAsksForMore(t *testing.T) {
+	r := newFixRig(t, "Ann Lee <ann@mail.test>")
+	r.s.runFixes(fixJob{thread: "th1", all: false, asks: []FixAsk{{Kind: "edit", Event: "conf42/topic2026", Speaker: "Ann Lee", Field: "company", Value: "Newco"}}})
+	if l := r.log(); !l[0].complete() || l[0].Reacted || len(r.mail.sent) != 0 || len(r.mail.read) != 0 {
+		t.Fatalf("log %+v, sent %d", l, len(r.mail.sent))
+	}
+	if th, _ := r.s.store.Get("th1"); th.Done {
+		t.Error("the card is still Mark's")
+	}
+}
+
+func TestFixRefusals(t *testing.T) {
+	cases := []struct {
+		name, from string
+		ask        FixAsk
+		want       string
+	}{
+		{"a stranger", "Someone Else <x@other.test>", FixAsk{Kind: "edit", Event: "conf42/topic2026", Speaker: "Ann Lee", Field: "company", Value: "Evil"}, "could not tell"},
+		{"an email as value", "Ann Lee <ann@mail.test>", FixAsk{Kind: "edit", Event: "conf42/topic2026", Speaker: "Ann Lee", Field: "company", Value: "write to me@x.test"}, "email address"},
+		{"a field Snap leaves alone", "Ann Lee <ann@mail.test>", FixAsk{Kind: "edit", Event: "conf42/topic2026", Speaker: "Ann Lee", Field: "name", Value: "Anne Lee"}, "does not change this field"},
+		{"no bio on Conf42", "Ann Lee <ann@mail.test>", FixAsk{Kind: "edit", Event: "conf42/topic2026", Speaker: "Ann Lee", Field: "bio", Value: "A bio"}, "no such field"},
+		{"an unknown speaker", "Zed Nobody <zed@mail.test>", FixAsk{Kind: "edit", Event: "conf42/topic2026", Speaker: "Zed Nobody", Field: "company", Value: "X"}, "not on the event's tab"},
+		{"an unknown event", "Ann Lee <ann@mail.test>", FixAsk{Kind: "edit", Event: "conf42/nope", Speaker: "Ann Lee", Field: "company", Value: "X"}, "does not know this event"},
+		{"a duo removal", "Bo Rivers <bo@mail.test>", FixAsk{Kind: "remove", Event: "conf42/topic2026", Speaker: "Bo Rivers"}, "two speakers"},
+		{"a past event removal", "Ann Lee <ann@mail.test>", FixAsk{Kind: "remove", Event: "conf42/old2026", Speaker: "Ann Lee"}, "is over"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := newFixRig(t, c.from)
+			before, _ := json.Marshal(r.sheet.tabs)
+			r.s.runFixes(fixJob{thread: "th1", all: true, asks: []FixAsk{c.ask}})
+			after, _ := json.Marshal(r.sheet.tabs)
+			l := r.log()
+			if string(before) != string(after) || len(l) != 1 || l[0].Sheet != "failed" || !strings.Contains(l[0].Note, c.want) {
+				t.Fatalf("log %+v, sheet changed: %v", l, string(before) != string(after))
+			}
+			if len(r.mail.sent) != 0 || len(r.site.pushes) != 0 {
+				t.Fatal("nothing may go out")
+			}
+			if rows := r.s.fixRows(); rows[0].State != "failed" {
+				t.Fatalf("menu: %+v", rows)
+			}
+		})
+	}
+}
+
+func TestFixRemoveAndInPersonEdit(t *testing.T) {
+	r := newFixRig(t, "Ann Lee <ann.private@mail.test>") // the address on her row
+	r.s.runFixes(fixJob{thread: "th1", all: true, asks: []FixAsk{{Kind: "remove", Event: "conf42/topic2026", Speaker: "Ann Lee"}}})
+	if tab := r.sheet.tabs["TOPIC_2026"]; len(tab) != 2 || tab[1][2] != "Bo Rivers" {
+		t.Fatalf("the row should be gone: %v", tab)
+	}
+	if l := r.log(); l[0].Before != "Pagers" || !l[0].Reacted {
+		t.Fatalf("log %+v", l)
+	}
+
+	r = newFixRig(t, "Team <someone@sreday.com>")
+	r.s.runFixes(fixJob{thread: "th1", all: true, asks: []FixAsk{
+		{Kind: "edit", Event: "sreday/2026-london-q4", Speaker: "Dee Marsh", Field: "company", Value: "Bigco"},
+		{Kind: "edit", Event: "sreday/2026-london-q4", Speaker: "Dee Marsh", Field: "bio", Value: "New bio\nin two lines"},
+		{Kind: "edit", Event: "sreday/2026-london-q4", Speaker: "Dee Marsh", Field: "job_title", Value: "Boss"},
+	}})
+	row := r.sheet.tabs["London 2026 Q4"][1]
+	if row[6] != "Bigco" || row[9] != "New bio\nin two lines" {
+		t.Fatalf("row %v", row)
+	}
+	l := r.log()
+	if len(l) != 3 || l[2].Sheet != "failed" || len(r.mail.sent) != 0 {
+		t.Fatalf("one of three can't be done, so no thumbs-up: %+v", l)
+	}
+}
+
+func TestFixNothingWhenTheyWroteAgain(t *testing.T) {
+	r := newFixRig(t, "Ann Lee <ann@mail.test>")
+	r.site.syncErr = errors.New("GitHub is down")
+	r.s.runFixes(fixJob{thread: "th1", all: true, asks: []FixAsk{{Kind: "edit", Event: "conf42/topic2026", Speaker: "Ann Lee", Field: "company", Value: "Newco"}}})
+	r.site.mu.Lock()
+	r.site.syncErr = nil
+	r.site.mu.Unlock()
+	r.mail.mu.Lock()
+	r.mail.extra = true
+	r.mail.mu.Unlock()
+	r.s.retryFixes()
+	if len(r.mail.sent) != 0 {
+		t.Fatal("a thumbs-up on a message Claude has not read")
+	}
+}
+
+func TestFixOffAndPrompt(t *testing.T) {
+	r := newFixRig(t, "Ann Lee <ann@mail.test>")
+	b := r.s.fixBlock()
+	if !strings.Contains(b, "conf42/topic2026 = Conf42 Topic 2026") || !strings.Contains(b, "fixes_cover_all") {
+		t.Fatalf("instructions: %s", b)
+	}
+	call(t, r.s.Handler(), "POST", "/admin/fixes", "pw", "on=0")
+	if r.s.CanFix() || r.s.fixBlock() != "" {
+		t.Fatal("paused: no fixes, and Claude is not asked for any")
+	}
+	r.s.runFixes(fixJob{thread: "th1", all: true, asks: []FixAsk{{Kind: "edit", Event: "conf42/topic2026", Speaker: "Ann Lee", Field: "company", Value: "Newco"}}})
+	if len(r.log()) != 0 {
+		t.Fatal("paused means nothing happens")
+	}
+	call(t, r.s.Handler(), "POST", "/admin/fixes", "pw", "on=1")
+	r.s.google.tok.Scope = "openid"
+	if r.s.CanFix() || !strings.Contains(r.s.fixNeed(), "Reconnect Google") {
+		t.Fatal("without the new permissions Snap asks for a reconnect")
+	}
+}
+
+func TestFindTab(t *testing.T) {
+	tabs := []SheetTab{{"London 2026 Q4", 1}, {"London 2026 Q2", 2}, {"SF 2026 Q4", 3}, {"Copy of NYC 2026 Q4", 4}, {"NYC 2026 Q4", 5}}
+	ev := bridge.LineupEvent{Brand: "sreday", City: "London", Year: 2026, Quarter: 4}
+	if tab, err := findTab(tabs, ev); err != nil || tab.GID != 1 {
+		t.Fatalf("London: %v %v", tab, err)
+	}
+	ev.City = "San Francisco"
+	if tab, err := findTab(tabs, ev); err != nil || tab.GID != 3 {
+		t.Fatalf("SF: %v %v", tab, err)
+	}
+	ev.City = "New York"
+	if _, err := findTab(tabs, ev); err == nil {
+		t.Fatal("two tabs fit: refuse")
+	}
+	ev.City = "Paris"
+	if _, err := findTab(tabs, ev); err == nil {
+		t.Fatal("no tab: refuse")
+	}
+}

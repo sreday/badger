@@ -31,7 +31,14 @@ const (
 	googleUserinfo = "https://openidconnect.googleapis.com/v1/userinfo"
 )
 
-var googleScopes = []string{"openid", "email", "https://www.googleapis.com/auth/gmail.readonly"}
+// gmail.modify lets Snap send the thumbs-up and mark a thread read once a
+// fix is done; spreadsheets lets it change a cell of a lineup sheet (fixes.go).
+const (
+	scopeModify = "https://www.googleapis.com/auth/gmail.modify"
+	scopeSheets = "https://www.googleapis.com/auth/spreadsheets"
+)
+
+var googleScopes = []string{"openid", "email", "https://www.googleapis.com/auth/gmail.readonly", scopeModify, scopeSheets}
 
 // ErrNotConnected: nobody has clicked Connect Google in Snap yet.
 var ErrNotConnected = errors.New("Google isn't connected: click Connect Google in Snap's Gmail menu")
@@ -40,6 +47,7 @@ type googleToken struct {
 	RefreshToken string    `json:"refresh_token"`
 	Email        string    `json:"email"`
 	Connected    time.Time `json:"connected"`
+	Scope        string    `json:"scope,omitempty"` // what Mark allowed, space separated
 }
 
 // Google holds Snap's refresh token (DATA_DIR/snap/google.json, 0600).
@@ -94,6 +102,21 @@ func (g *Google) Connected() (string, time.Time) {
 	return g.tok.Email, g.tok.Connected
 }
 
+// Allowed: Mark ticked this scope when he connected.
+func (g *Google) Allowed(scope string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.tok.RefreshToken == "" {
+		return false
+	}
+	for _, s := range strings.Fields(g.tok.Scope) {
+		if s == scope {
+			return true
+		}
+	}
+	return false
+}
+
 // State is the signed, 15-minute OAuth state.
 func (g *Google) State(t time.Time) string {
 	ts := strconv.FormatInt(t.Unix(), 10)
@@ -130,6 +153,7 @@ type tokenResponse struct {
 	AccessToken  string `json:"access_token"`
 	RefreshToken string `json:"refresh_token"`
 	ExpiresIn    int    `json:"expires_in"`
+	Scope        string `json:"scope"`
 	Error        string `json:"error"`
 	ErrorDesc    string `json:"error_description"`
 }
@@ -179,7 +203,7 @@ func (g *Google) Exchange(code, redirect, want string) (string, error) {
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.tok = googleToken{RefreshToken: tr.RefreshToken, Email: who.Email, Connected: time.Now().UTC()}
+	g.tok = googleToken{RefreshToken: tr.RefreshToken, Email: who.Email, Connected: time.Now().UTC(), Scope: tr.Scope}
 	g.access, g.expires = tr.AccessToken, time.Now().Add(time.Duration(tr.ExpiresIn)*time.Second-time.Minute)
 	data, _ := json.Marshal(g.tok)
 	return who.Email, os.WriteFile(g.path, data, 0o600)

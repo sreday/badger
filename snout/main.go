@@ -293,6 +293,7 @@ func newServer(cfg Config) (*Server, error) {
 	if srv.snort, err = snort.New(nc); err != nil {
 		return nil, fmt.Errorf("starting Snort: %w", err)
 	}
+	srv.snap.SetLineups(srv.snort) // Snap's fixes reach the websites through Snort's push
 	return srv, nil
 }
 

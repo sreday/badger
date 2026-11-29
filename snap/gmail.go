@@ -71,7 +71,7 @@ func (e *GmailError) Error() string {
 		b = b[:300]
 	}
 	if e.Status == http.StatusForbidden && strings.Contains(b, "insufficient") {
-		return "Gmail says Snap may not read mail: click Reconnect in Snap's Gmail menu and allow reading email"
+		return "Gmail says Snap may not do this: click Reconnect in Snap's Gmail menu and allow what it asks for"
 	}
 	return fmt.Sprintf("Gmail API %d: %s", e.Status, b)
 }

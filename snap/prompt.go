@@ -22,6 +22,8 @@ type Analysis struct {
 	CancelName   string   `json:"speaker_cancelled"`
 	CancelEvent  string   `json:"speaker_cancelled_event"`
 	CompanyFacts string   `json:"company_facts,omitempty"` // background check (learning.go)
+	Fixes        []FixAsk `json:"fixes,omitempty"`           // small lineup changes Snap does itself (fixes.go)
+	FixesAll     bool     `json:"fixes_cover_all,omitempty"` // they are all the thread asks for
 }
 
 // Instructions go out with every queue, so the routine's own prompt stays
