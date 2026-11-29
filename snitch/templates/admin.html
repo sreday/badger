@@ -1346,8 +1346,8 @@
             {{end}}
         </div>
         {{end}}
-        <div class="binbar{{if .Bin}} has{{end}}"><b>Bin</b><span class="binhow">Drop a task here to suggest it should not be proposed next week. You can drag it back in if you change your mind.</span>{{range .Bin}}<div class="chip b-{{.Brand}} binned"{{if .Back}} draggable="true"{{end}} data-unbin="{{.Mission}}" data-name="{{.Name}}" title="{{if .Back}}Let go this week. Drag it back up to keep it{{else}}Let go in this week{{end}}">{{.Name}}</div>{{end}}</div>
         <div class="hintbox{{if not .Hints}} clear{{end}}" aria-live="off">{{range $i, $h := .Hints}}<span{{if not $i}} class="on"{{end}} title="{{$h}}"><em>{{$h}}</em></span>{{else}}<span class="on"><em>No problems spotted</em></span>{{end}}{{if gt (len .Hints) 1}}<i class="hn"><button data-hint="-1" aria-label="Previous hint">‹</button><b>1 / {{len .Hints}}</b><button data-hint="1" aria-label="Next hint">›</button></i>{{end}}</div>
+        <div class="binbar{{if .Bin}} has{{end}}"><b>Bin</b><span class="binhow">Drop a task here to suggest it should not be proposed next week. You can drag it back in if you change your mind.</span>{{range .Bin}}<div class="chip b-{{.Brand}} binned"{{if .Back}} draggable="true"{{end}} data-unbin="{{.Mission}}" data-name="{{.Name}}" title="{{if .Back}}Let go this week. Drag it back up to keep it{{else}}Let go in this week{{end}}">{{.Name}}</div>{{end}}</div>
     </div>
 </section>
 {{else}}
