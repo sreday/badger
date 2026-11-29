@@ -62,7 +62,8 @@ type logLine struct{ At, Text, Kind string }
 type adminView struct {
 	Base, Version string
 	People        []personTab
-	Test          bool // test mode: everything can be changed, nothing is kept
+	Test          bool      // test mode: everything can be changed, nothing is kept
+	Bin           []binView // tasks let go in this week
 	P             Person
 	W             string
 	Label         string
@@ -143,6 +144,12 @@ func (s *Server) calendar(p Person, mon, now time.Time, view string) []calWeek {
 		out = append(out, w)
 	}
 	return out
+}
+
+// binView is a pill in the week's bin; Back: it can still be dragged back.
+type binView struct {
+	Mission, Name, Brand string
+	Back                 bool
 }
 
 type personTab struct {
@@ -305,6 +312,11 @@ func (s *Server) handleAdmin(rw http.ResponseWriter, r *http.Request) {
 	v.Test = s.testing
 	if v.View == "schedule" {
 		v.Shelf = s.shelf(mon, now)
+		for _, b := range s.st.bins {
+			if b.Week == wid {
+				v.Bin = append(v.Bin, binView{b.Mission, b.Name, b.Brand, now.Before(mon.AddDate(0, 0, 7)) || s.testing})
+			}
+		}
 		v.Hints = s.hintLines(w, mon, now)
 		v.Weekly = fmtHours(s.st.weekly(p.ID, wid))
 		slots := s.st.perDay(p.ID, wid) * 2
@@ -492,8 +504,62 @@ func (s *Server) handleAction(rw http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_ = min
-		s.st.custom = append(s.st.custom, Mission{ID: "x-" + newID(), Name: name, Set: "custom", Tab: tab, Repeat: "daily"})
+		nm := Mission{ID: "x-" + newID(), Name: name, Set: "custom", Tab: tab, Repeat: "daily", Added: now}
+		if flatTabs[tab] && tab != "generic" {
+			nm.Brand = tab // its colour
+		}
+		s.st.custom = append(s.st.custom, nm)
 		s.st.saveCustom()
+		done()
+		return
+	case "bin":
+		// A task dragged to the bin under the tasks: not needed any more.
+		// It stays on record in this week's bin; from next week on it is
+		// no longer offered.
+		m, ok := s.mission(r.FormValue("mission"))
+		wid := r.FormValue("w")
+		if _, okw := mondayOf(wid); !ok || !okw {
+			fail(http.StatusBadRequest, "Unknown task")
+			return
+		}
+		if s.st.binnedIn(m.ID) != "" {
+			done()
+			return
+		}
+		brand := m.Brand
+		if brand == "" {
+			brand = "generic"
+			if m.Set == "custom" && !flatTabs[m.Tab] {
+				brand = m.Tab
+			} else if m.Set == "conf42" {
+				brand = "conf42"
+			}
+		}
+		s.st.bins = append(s.st.bins, Binned{Mission: m.ID, Week: wid, Name: m.short(), Brand: brand, At: now})
+		if err := s.st.saveBins(); err != nil {
+			fail(http.StatusInternalServerError, "Couldn't save: "+err.Error())
+			return
+		}
+		done()
+		return
+	case "unbin":
+		// Dragged back out of the bin, during the week it was binned in.
+		id := r.FormValue("mission")
+		for i, b := range s.st.bins {
+			if b.Mission != id {
+				continue
+			}
+			if mon, _ := mondayOf(b.Week); !now.Before(mon.AddDate(0, 0, 7)) && !s.testing {
+				fail(http.StatusConflict, "That week is over: it stays in its bin. Add the task again if it is needed")
+				return
+			}
+			s.st.bins = append(s.st.bins[:i], s.st.bins[i+1:]...)
+			if err := s.st.saveBins(); err != nil {
+				fail(http.StatusInternalServerError, "Couldn't save: "+err.Error())
+				return
+			}
+			break
+		}
 		done()
 		return
 	case "forget":
@@ -1122,6 +1188,9 @@ func (s *Server) newTask(missionID, eventID string, now time.Time) (*Task, strin
 		}
 	}
 	if m.generic() {
+		if m.Link != "" {
+			t.Links = []Link{{"Page", m.Link}}
+		}
 		carried()
 		return t, ""
 	}

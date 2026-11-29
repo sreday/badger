@@ -50,6 +50,8 @@ func (j *Job) label() string {
 		return "Claude is reading"
 	case "autofill":
 		return "Claude is filling"
+	case "tidy":
+		return "Claude is tidying"
 	}
 	return "Claude is answering"
 }
@@ -290,6 +292,22 @@ func (s *Server) jobData(j *Job, now time.Time) map[string]any {
 			}
 		}
 		d["weeks"], d["lessons_so_far"] = weeks, s.lessons.Lines
+	case "tidy":
+		// The tasks typed by hand in that week, and how the others are named.
+		mon, _ := mondayOf(j.Week)
+		var typed []map[string]string
+		for _, m := range s.st.custom {
+			if !m.Added.Before(mon) && m.Added.Before(mon.AddDate(0, 0, 7)) {
+				typed = append(typed, map[string]string{"id": m.ID, "name": m.Name, "tab": m.Tab})
+			}
+		}
+		var style []string
+		for _, m := range catalogue {
+			if len(style) < 40 && m.Short != "" {
+				style = append(style, m.Short)
+			}
+		}
+		d["typed"], d["style"] = typed, style
 	case "ask":
 		d["question"] = j.Question
 		mon, _ := mondayOf(j.Week)
@@ -355,6 +373,9 @@ You get last week for everyone plus the lessons so far. Return the full new list
 KIND "autofill" -> {"id": "...", "tasks": [{"mission": "<task id>", "event": "<event id or empty>", "day": 0, "minutes": 60, "note": "<optional short note>"}]}
 Fill this person's open days (day 0 = Monday ... 4 = Friday) from "candidates" only. Never touch a day marked closed. Keep each day at or under its hours, counting what is already planned. Order of importance: late missions, then missions whose window closes soonest, then the nearest events, then repeating missions, then generic ones. Don't give this person a once-only mission that is already on someone else's week. Spread daily missions over the days. Every mission starts at 30 minutes; give more only where the lessons or the mission itself clearly call for it (multiples of 30). Use the lessons for who suits what. Leave a day partly empty rather than pad it. Tasks that reach people (posts, emails, outreach, blasts) get a best hour on their own; add \"time\": \"HH:MM\" and \"zone\": \"<city>\" only when common sense says another hour is better for the people this one reaches (never while they sleep or have dinner).
 
+KIND "tidy" -> {"id": "...", "names": {"<task id>": "<name>"}}
+"typed" are tasks someone typed by hand this week, in a hurry; "style" is how the other tasks are named. Rewrite each typed name to match: two to five words, sentence case, typos fixed, the platform it happens on when the name makes that clear, no full stop, nothing invented. Return only the ids whose name changes.
+
 KIND "ask" -> {"id": "...", "answer": "<text>"}
 Answer Mark's question about this person from the weeks given, in a few lines, with the times that back it. If the log can't answer it, say so.`
 
@@ -400,7 +421,8 @@ type answer struct {
 		Time    string `json:"time"`
 		Zone    string `json:"zone"`
 	} `json:"tasks"`
-	Answer string `json:"answer"`
+	Names  map[string]string `json:"names"`
+	Answer string            `json:"answer"`
 }
 
 // handleAnswers: POST /api/answers.
@@ -462,6 +484,8 @@ func (s *Server) handleAnswers(rw http.ResponseWriter, r *http.Request) {
 			s.lessons = Lessons{Lines: a.Lessons, Minutes: min, At: now}
 			writeJSON(filepath.Join(s.dir, "lessons.json"), s.lessons)
 			j.Answer = fmt.Sprintf("%d lessons kept", len(a.Lessons))
+		case "tidy":
+			j.Answer = fmt.Sprintf("%d names tidied", s.tidied(j.Week, a.Names, now))
 		case "ask":
 			j.Answer = strings.TrimSpace(a.Answer)
 		case "autofill":

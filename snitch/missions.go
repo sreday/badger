@@ -37,6 +37,11 @@ type Mission struct {
 	Per30 float64
 	Unit  string
 	Max   int
+	// Link: a task with no event that still has a page to work from.
+	Link string
+	// Added: when a task was added by hand (the weekly review tidies the
+	// names of the week's new ones).
+	Added time.Time `json:",omitzero"`
 }
 
 // Best hours, on the audience's own clock (common sense, Marek
@@ -46,6 +51,7 @@ type Mission struct {
 const (
 	reachMorning = 10 * 60
 	reachPost    = 9 * 60
+	reachEarly   = 8 * 60 // mail that should be the first thing read on a Monday
 )
 
 const (
@@ -68,8 +74,8 @@ var catalogue = []Mission{
 	{ID: "ip-carousel", Reach: reachPost, Short: "Speaker carousel", Where: "Company LinkedIn", Name: "Carousel tagging speakers", Set: "inperson", From: -35, To: -25, Links: []string{"carousel", "event"}, How: howCarousel},
 	{ID: "ip-onboard", Reach: reachMorning, Short: "Onboard speakers", Where: "Email", Name: "Onboard speakers", Set: "inperson", From: -28, To: -14, Links: []string{"onboarding", "event"},
 		How: "Send every confirmed speaker the onboarding email and chase the ones who haven't answered."},
-	{ID: "ip-teasers", Reach: reachMorning, Short: "Send teasers", Where: "Email", Name: "Share teasers with speakers", Set: "inperson", From: -21, To: -14, Links: []string{"teasers"},
-		How: "Send each speaker their teaser card and ask them to post it."},
+	{ID: "ip-teasers", Reach: reachEarly, Short: "Speaker promo emails", Where: "Email", Name: "Share teasers with speakers", Set: "inperson", From: -21, To: -14, Links: []string{"teasers"},
+		How: "Send each speaker their card from the teasers page with a ready-to-post text, and ask them to post it. Schedule it for a Monday morning in the event's city, about three weeks before."},
 	{ID: "ip-speaker-posts", Reach: reachPost, Short: "Speaker posts", Where: "Company LinkedIn", Per30: 3, Unit: "posts", Name: "Separate post for each speaker", Set: "inperson", From: -28, To: 0, Repeat: "daily", Links: []string{"thumbs", "event"}, How: howSpeaker},
 	{ID: "ip-heroes", Short: "Chase Heroes", Where: "Email", Reach: reachMorning, Name: "Chase sleeping Community Heroes", Set: "inperson", From: -28, To: 0, Repeat: "weekly", Links: []string{"status", "communityhero"},
 		How: "On the status page's Heroes tab: anyone with no form a day after their Luma email needs a nudge."},
@@ -80,15 +86,56 @@ var catalogue = []Mission{
 	{ID: "ip-decks", Short: "Chase slide decks", Where: "Email", Reach: reachMorning, Name: "Chase missing slide decks", Set: "inperson", From: 1, To: 7, Links: []string{"deckdump", "event"},
 		How: "Ask the speakers whose slides are still missing to upload them on the deck dump page."},
 
+	// From the team's weekly lists (May to December 2026): the work that
+	// was given every week and had no task of its own yet.
+	{ID: "ip-attendees", Short: "Attendee outreach", Where: "Personal LinkedIn", Per30: 10, Unit: "people", Reach: reachMorning, Name: "Invite local people to attend, with the event's code", Set: "inperson", From: -60, To: -1, Repeat: "daily", Links: []string{"event"},
+		How: "Message people near the event's city who would want to be there (engineering leaders, senior SRE and platform people, active lately): the short invitation with this week's code. First-degree connections first."},
+	{ID: "ip-li-invites", Short: "LinkedIn event invites", Where: "LinkedIn event", Per30: 100, Unit: "invites", Name: "Invite connections to the LinkedIn event", Set: "inperson", From: -45, To: -1, Repeat: "weekly", Links: []string{"event"},
+		How: "Open the LinkedIn event as an admin and invite connections, from the company page and from each account you manage, as far as LinkedIn allows."},
+	{ID: "ip-cards", Short: "Speaker cards", Where: "Canva", Name: "Make the speaker cards (plain and city view)", Set: "inperson", From: -60, To: -14, Repeat: "weekly", Links: []string{"teasers"},
+		How: "A card per new speaker from the city's Canva template: the plain one for LinkedIn, the city view for emails."},
+	{ID: "ip-luma-speakers", Short: "Speakers on Luma", Where: "Luma", Name: "Register the confirmed speakers on Luma", Set: "inperson", From: -28, To: -7, Links: []string{"luma"},
+		How: "Add every confirmed speaker to the event on Luma. Check each email twice."},
+	{ID: "ip-ambassadors", Short: "Ambassador emails", Where: "Email", Reach: reachMorning, Name: "Email the ambassadors a card, a ready post and their code", Set: "inperson", From: -30, To: -14, Links: []string{"ambassadors", "teasers"},
+		How: "A scheduled email to each ambassador: the promo card, a suggested post and the ambassador code."},
+	{ID: "ip-live", Short: "Live posting", Where: "Company LinkedIn", Name: "Post the talks live during the event", Set: "inperson", From: 0, To: 0, Repeat: "daily", Links: []string{"event"},
+		How: "Post each talk as it happens, from the photos the team sends: tag the speaker and the company. No other scheduled posts on that day."},
+	{ID: "ip-certs", Short: "Certificates", Where: "Email", Reach: reachMorning, Name: "Send certificates to attendees and speakers", Set: "inperson", From: 1, To: 7, Links: []string{"event"}},
+	{ID: "ip-photos", Short: "Event photos post", Where: "Company LinkedIn", Reach: reachPost, Name: "Post about the event with its photos", Set: "inperson", From: 1, To: 10, Links: []string{"event"},
+		How: "A thank-you post with the best photos: tag the speakers, the sponsors and the host."},
+	// Materials the websites already build that no task used yet.
+	{ID: "ip-venue-post", Short: "Venue post", Where: "Company LinkedIn", Reach: reachPost, Name: "Post about the venue", Set: "inperson", From: -21, To: -10, Links: []string{"venue", "event"},
+		How: "Where it is, how to get there, what the room looks like: tag the host."},
+	{ID: "ip-schedule-post", Short: "Schedule post", Where: "Company LinkedIn", Reach: reachPost, Name: "Post the schedule once it is out", Set: "inperson", From: -14, To: -7, Links: []string{"event"}},
+	{ID: "ip-sponsors-post", Short: "Sponsors post", Where: "Company LinkedIn", Reach: reachPost, Name: "Thank the sponsors in a post", Set: "inperson", From: -14, To: -3, Links: []string{"event", "mediakit"},
+		How: "One post thanking the event's sponsors: tag each company."},
+	{ID: "ip-ambassadors-post", Short: "Ambassadors post", Where: "Company LinkedIn", Reach: reachPost, Name: "Thank the ambassadors in a post", Set: "inperson", From: -40, To: -20, Links: []string{"ambassadors"},
+		How: "A post with the ambassadors' portraits from the ambassadors page: tag them."},
+	{ID: "ip-recordings", Short: "Recordings posts", Where: "Company LinkedIn", Reach: reachPost, Name: "Post the talk recordings as they come out", Set: "inperson", From: 7, To: 30, Repeat: "weekly", Links: []string{"event"},
+		How: "One post per recording: the talk, the speaker tagged, the link to watch."},
+
 	// Conf42 (online): its own set, never mixed with the in-person one.
 	{ID: "c42-outreach", Short: "Speaker outreach", Where: "LinkedIn / email", Per30: 10, Unit: "speakers", Reach: reachMorning, Name: "Outreach to additional speakers for gaps", Set: "conf42", From: -45, To: -35, Repeat: "daily", Links: []string{"cfp"}},
 	{ID: "c42-review", Short: "Review CFP", Where: "cfp.ninja", Name: "Export and review submissions from cfp.ninja", Set: "conf42", From: -33, To: -27, Links: []string{"cfp"}},
 	{ID: "c42-publish", Short: "Publish conference", Name: "Publish conference", Set: "conf42", From: -27, To: -23, Links: []string{"event"}},
 	{ID: "c42-onboard", Reach: reachMorning, Short: "Onboard speakers", Where: "Email", Name: "Onboard selected speakers", Set: "conf42", From: -27, To: -21, Links: []string{"event", "record"}},
-	{ID: "c42-teasers", Reach: reachMorning, Short: "Send teasers", Where: "Email", Name: "Share teasers with speakers", Set: "conf42", From: -23, To: -19, Links: []string{"teasers"}},
+	{ID: "c42-teasers", Reach: reachEarly, Short: "Speaker promo emails", Where: "Email", Name: "Share teasers with speakers", Set: "conf42", From: -23, To: -19, Links: []string{"teasers"},
+		How: "Send each speaker their card from the teasers page with a ready-to-post text, and ask them to post it. Schedule it for a Monday morning, about three weeks before."},
 	{ID: "c42-posts", Reach: reachPost, Short: "Speaker posts", Where: "Company LinkedIn", Per30: 3, Unit: "posts", Name: "Publish speaker announcements and conference posts", Set: "conf42", From: -21, To: -10, Repeat: "daily", Links: []string{"thumbs", "carousel", "event"}, How: howSpeaker},
 	{ID: "c42-factory", Short: "Video factory", Name: "Activate the factory, review uploaded videos", Set: "conf42", From: -7, To: -3, Repeat: "daily", Links: []string{"factory", "record"}},
 	{ID: "c42-certs", Short: "Speaker certificates", Where: "Email", Name: "Issue speaker certificates, handle corrections", Set: "conf42", From: 5, To: 7, Links: []string{"event"}},
+
+	{ID: "c42-attendees", Short: "Attendee outreach", Where: "Personal LinkedIn", Per30: 10, Unit: "people", Reach: reachMorning, Name: "Invite the right people to register", Set: "conf42", From: -30, To: -1, Repeat: "daily", Links: []string{"event"},
+		How: "Message people the topic is made for (see the event's audience notes) with the short invitation and the link."},
+	{ID: "c42-li-event", Short: "LinkedIn event", Where: "Company LinkedIn", Name: "Create the LinkedIn event", Set: "conf42", From: -30, To: -14, Links: []string{"event"},
+		How: "Create the event on the Conf42 page, with the website's banner."},
+	{ID: "c42-li-invites", Short: "LinkedIn event invites", Where: "LinkedIn event", Per30: 100, Unit: "invites", Name: "Invite connections to the LinkedIn event", Set: "conf42", From: -21, To: -1, Repeat: "weekly", Links: []string{"event"}},
+	{ID: "c42-meetup", Short: "Meetup event", Where: "Meetup", Name: "Create the event on Meetup and invite people", Set: "conf42", From: -21, To: -7, Links: []string{"event"}},
+	{ID: "c42-week-post", Short: "\"This week\" post", Where: "Company LinkedIn", Reach: reachPost, Name: "Post about this week's event, tagging the speakers", Set: "conf42", Monday: true, Links: []string{"event", "teasers"}},
+	// Materials the site already builds that no task used yet.
+	{ID: "c42-blog", Short: "Blog post share", Where: "Company LinkedIn", Reach: reachPost, Name: "Share the event's blog post", Set: "conf42", From: -14, To: -7, Links: []string{"blog", "event"}},
+	{ID: "c42-talk-posts", Short: "Talk posts", Where: "Company LinkedIn", Reach: reachPost, Name: "Post the talks after the event: video, slides, transcript", Set: "conf42", From: 3, To: 21, Repeat: "weekly", Links: []string{"event"},
+		How: "One post per talk: what it is about, the speaker tagged, the link to the talk page."},
 
 	// Luma: the same for every event, in-person and Conf42.
 	{ID: "lu-guests", Short: "Luma guests", Where: "Luma", Name: "Luma: approve guests, answer questions", Set: "all", From: -30, To: 0, Repeat: "daily", Links: []string{"luma"},
@@ -113,12 +160,46 @@ var catalogue = []Mission{
 	{ID: "g-newsletter", Reach: reachMorning, Short: "Newsletter", Name: "Newsletter", Set: "generic", Repeat: "weekly", Minutes: 90},
 	{ID: "g-meetup", Reach: reachMorning, Short: "Meetup blast", Where: "Meetup", Name: "Meetup blast", Set: "generic", Repeat: "weekly", Minutes: 30},
 	{ID: "g-community", Reach: reachMorning, Short: "Community post", Where: "WhatsApp / Discord", Name: "Community post (WhatsApp / Discord)", Set: "generic", Repeat: "weekly", Minutes: 30},
+	{ID: "g-promo-posts", Short: "Promo posts", Where: "Personal LinkedIn", Per30: 1, Unit: "posts", Reach: reachPost, Name: "Promo posts, one event each", Set: "generic", Repeat: "weekly",
+		How: "Two posts a week per account (Monday and Wednesday are best): one event per post, its link and what it is."},
+	{ID: "g-replies", Short: "Reply to messages", Where: "Personal LinkedIn", Name: "Answer the replies to our outreach", Set: "generic", Repeat: "weekly",
+		How: "Answer by name, with the ready messages. Two messages each way is enough: stop when it turns confusing or rude."},
+	{ID: "g-cfp-check", Short: "CFP check", Where: "cfp.ninja", Name: "Check the CFPs for strong speakers and full lineups", Set: "generic", Repeat: "weekly", Link: "https://cfp.ninja"},
+	{ID: "g-c42-session", Short: "Thursday session", Brand: "conf42", Name: "Host the Conf42 Thursday session", Set: "generic", Repeat: "weekly"},
+	{ID: "g-c42-testimonial", Short: "Testimonial post", Brand: "conf42", Where: "Company LinkedIn", Reach: reachPost, Name: "Post a speaker's testimonial", Set: "generic", Repeat: "weekly", Link: "https://www.conf42.com/testimonials"},
+	{ID: "g-c42-podcast", Short: "Podcast post", Brand: "conf42", Where: "Company LinkedIn", Reach: reachPost, Name: "Post a podcast episode", Set: "generic", Repeat: "weekly", Link: "https://www.conf42.com/podcast"},
+	{ID: "g-game", Short: "CFP game post", Where: "Company LinkedIn", Reach: reachPost, Name: "Post the cfp.ninja game", Set: "generic", Repeat: "weekly", Link: "https://cfp.ninja/game"},
+	{ID: "g-catchup", Short: "Catch-up call", Name: "Catch-up call", Set: "generic", Repeat: "weekly", Minutes: 30,
+		How: "A call to go through the week: what is done, what is stuck, what comes next."},
 	{ID: "g-admin", Short: "Admin / other", Name: "Admin / other", Set: "generic", Repeat: "daily", Minutes: 60},
+
+	// Reliaburger: a project, not a conference. Posting and advocating for reliaburger.com.
+	{ID: "rb-release", Tab: "reliaburger", Brand: "reliaburger", Short: "Release post", Where: "LinkedIn", Reach: reachPost, Name: "Post the new release", Set: "generic", Repeat: "weekly", Link: "https://github.com/reliaburger/reliaburger/blob/main/docs/release-log.md",
+		How: "What the latest release brings, in two or three plain lines from the release log, and the link."},
+	{ID: "rb-compare", Tab: "reliaburger", Brand: "reliaburger", Short: "Comparison post", Where: "LinkedIn", Reach: reachPost, Name: "Post one comparison (Kubernetes, Nomad, k3s, Docker Compose...)", Set: "generic", Repeat: "weekly", Link: "https://reliaburger.com/compare/",
+		How: "One comparison page per post: the one honest difference that matters most, and the link."},
+	{ID: "rb-demo", Tab: "reliaburger", Brand: "reliaburger", Short: "Demo post", Where: "LinkedIn", Reach: reachPost, Name: "Post a terminal demo", Set: "generic", Repeat: "weekly", Link: "https://reliaburger.com/",
+		How: "One of the recorded demos from the website (the tour, the agent ones, the job throughput), with a line on what it shows."},
+	{ID: "rb-feature", Tab: "reliaburger", Brand: "reliaburger", Short: "Feature post", Where: "LinkedIn", Reach: reachPost, Name: "Post one feature", Set: "generic", Repeat: "weekly", Link: "https://reliaburger.com/features",
+		How: "One feature per post, in plain words: what it replaces and why it is simpler."},
+	{ID: "rb-agents", Tab: "reliaburger", Brand: "reliaburger", Short: "Agents post", Where: "LinkedIn", Reach: reachPost, Name: "Post about running it with AI agents", Set: "generic", Repeat: "weekly", Link: "https://reliaburger.com/agents"},
+	{ID: "rb-book", Tab: "reliaburger", Brand: "reliaburger", Short: "Book chapter post", Where: "LinkedIn", Reach: reachPost, Name: "Post a chapter of \"Building Reliaburger\"", Set: "generic", Repeat: "weekly", Link: "https://github.com/reliaburger/reliaburger/tree/main/docs/book",
+		How: "One chapter per post: what the reader builds in it, and the link."},
+	{ID: "rb-testers", Tab: "reliaburger", Brand: "reliaburger", Short: "Tester outreach", Where: "Personal LinkedIn", Per30: 10, Unit: "people", Reach: reachMorning, Name: "Invite engineers to try it and leave feedback", Set: "generic", Repeat: "daily", Link: "https://reliaburger.com/feedback",
+		How: "Message engineers who run their own servers or small clusters: a short, friendly ask to try it and say what they think on the feedback page."},
+	{ID: "rb-communities", Tab: "reliaburger", Brand: "reliaburger", Short: "Community post", Where: "Reddit / Discord / Slack", Name: "Share it where engineers talk", Set: "generic", Repeat: "weekly", Link: "https://reliaburger.com/",
+		How: "One community at a time, in its own tone and by its rules: what it is, why it exists, the link. Answer the questions that follow."},
+	{ID: "rb-replies", Tab: "reliaburger", Brand: "reliaburger", Short: "Reply to comments", Name: "Answer comments and questions about Reliaburger", Set: "generic", Repeat: "weekly"},
+	{ID: "rb-workshop", Tab: "reliaburger", Brand: "reliaburger", Short: "Workshop post", Where: "LinkedIn", Reach: reachPost, Name: "Post about the next Reliaburger workshop or talk", Set: "generic", Repeat: "weekly", Link: "https://reliaburger.com/"},
 }
 
 var tabs = []struct{ Key, Name string }{
-	{"generic", "Generic"}, {"sreday", "SREday"}, {"llmday", "LLMday"}, {"platformday", "PLATFORMday"}, {"conf42", "Conf42"},
+	{"generic", "Generic"}, {"sreday", "SREday"}, {"llmday", "LLMday"}, {"platformday", "PLATFORMday"}, {"conf42", "Conf42"}, {"reliaburger", "Reliaburger"},
 }
+
+// flatTabs have no events: their tasks are one list (Generic, and
+// Reliaburger, which is a project, not a conference).
+var flatTabs = map[string]bool{"generic": true, "reliaburger": true}
 
 func validTab(k string) bool {
 	for _, t := range tabs {
@@ -171,7 +252,15 @@ func (m Mission) fits(brand string) bool {
 	return false
 }
 
-func (m Mission) generic() bool { return m.Set == "generic" || m.Set == "custom" && m.Tab == "generic" }
+func (m Mission) generic() bool { return m.Set == "generic" || m.Set == "custom" && flatTabs[m.Tab] }
+
+// tab: the flat tab a task with no event is listed on.
+func (m Mission) tab() string {
+	if m.Tab != "" {
+		return m.Tab
+	}
+	return "generic"
+}
 
 // window is the mission's days for an event. A custom mission is open for
 // as long as the event is listed.
@@ -234,6 +323,8 @@ func (m Mission) links(ev Event) []Link {
 		switch k {
 		case "event":
 			add("Event page", ev.URL)
+		case "blog":
+			add("Blog", ev.Base+"blog")
 		case "teasers":
 			add("Teasers", teasers)
 		case "carousel":
@@ -269,6 +360,10 @@ func (m Mission) links(ev Event) []Link {
 			add("Deck dump", ev.Base+"deckdump/")
 		case "mediakit":
 			add("Media kit", ev.Base+"mediakit/")
+		case "venue":
+			add("Venue", ev.URL+"venue/")
+		case "ambassadors":
+			add("Ambassadors", ev.Base+"ambassadorship/")
 		}
 	}
 	return out
@@ -322,6 +417,14 @@ func (s *Server) doneBy(mission, event string) (who string, at time.Time) {
 // shelf builds the tabs for the week starting mon.
 func (s *Server) shelf(mon, now time.Time) []ShelfTab {
 	today := dateOf(now, s.tz)
+	// Binned in this week or an earlier one: no longer on the shelf (this
+	// week's sit in the bin under it).
+	gone := map[string]bool{}
+	for _, b := range s.st.bins {
+		if b.Week <= weekID(mon) {
+			gone[b.Mission] = true
+		}
+	}
 	// Missions added by hand come first, the newest on top (Marek
 	// 2026-11-29), then the catalogue.
 	cat := s.missions()
@@ -340,15 +443,15 @@ func (s *Server) shelf(mon, now time.Time) []ShelfTab {
 	var out []ShelfTab
 	for _, tb := range tabs {
 		tab := ShelfTab{Key: tb.Key, Name: tb.Name}
-		if tb.Key == "generic" {
+		if flatTabs[tb.Key] {
 			for _, m := range all {
-				if m.generic() {
+				if m.generic() && m.tab() == tb.Key && !gone[m.ID] {
 					brand := m.Brand
 					if brand == "" {
 						brand = "generic"
 					}
 					name := m.short()
-					if m.Brand != "" && m.Short != "" {
+					if m.Brand != "" && m.Short != "" && tb.Key == "generic" {
 						name += ": " + brandNames[m.Brand] // the pill says it underneath; a chip has one line
 					}
 					tab.Items = append(tab.Items, ShelfItem{Mission: m.ID, Name: name, Full: m.Name, Brand: brand, Minutes: fmtMin(m.Minutes)})
@@ -364,7 +467,7 @@ func (s *Server) shelf(mon, now time.Time) []ShelfTab {
 			}
 			se := ShelfEvent{ID: ev.ID, Name: ev.Name, Short: shortEvent(ev.Brand, ev.Name), When: whenLabel(ev, today)}
 			for _, m := range all {
-				if !m.fits(ev.Brand) {
+				if !m.fits(ev.Brand) || gone[m.ID] {
 					continue
 				}
 				st := m.status(ev, mon, today)

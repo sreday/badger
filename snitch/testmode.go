@@ -41,6 +41,7 @@ func (st *Store) clone() *Store {
 		w.spread()
 	}
 	c.custom = append([]Mission(nil), st.custom...)
+	c.bins = append([]Binned(nil), st.bins...)
 	for k, v := range st.rates {
 		c.rates[k] = v
 	}

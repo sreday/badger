@@ -350,6 +350,8 @@ type Store struct {
 	// rates: a mission's quantity per half hour as the operator last set
 	// it on the board; it replaces the catalogue's from then on.
 	rates map[string]float64
+	// bins: tasks dragged to the bin, each with the week it happened in.
+	bins []Binned
 	// shadow: test mode's copy (testmode.go). It never writes to disk; its
 	// undo history lives in mem.
 	shadow bool
@@ -416,6 +418,7 @@ func OpenStore(dir string) (*Store, error) {
 		}
 	}
 	readJSON(filepath.Join(dir, "missions.json"), &st.custom)
+	readJSON(filepath.Join(dir, "bins.json"), &st.bins)
 	st.rates = map[string]float64{}
 	readJSON(filepath.Join(dir, "rates.json"), &st.rates)
 	files, _ := filepath.Glob(filepath.Join(dir, "weeks", "*", "*.json"))
@@ -610,6 +613,35 @@ func (st *Store) setWeekly(w *Week, hours float64) error {
 	}
 	w.Weekly = hours
 	return st.saveWeek(w)
+}
+
+// Binned is a task someone dragged to the bin under the tasks: "not
+// needed any more". It stays in that week's bin for good, as the record
+// of when it was let go. During that week it can be dragged back; from the
+// week after, the task is no longer offered.
+type Binned struct {
+	Mission string
+	Week    string
+	Name    string
+	Brand   string
+	At      time.Time
+}
+
+func (st *Store) saveBins() error {
+	if st.shadow {
+		return nil
+	}
+	return writeJSON(filepath.Join(st.dir, "bins.json"), st.bins)
+}
+
+// binnedBy: the week a task was binned in, "" when it wasn't.
+func (st *Store) binnedIn(mission string) string {
+	for _, b := range st.bins {
+		if b.Mission == mission {
+			return b.Week
+		}
+	}
+	return ""
 }
 
 func (st *Store) saveRates() error {

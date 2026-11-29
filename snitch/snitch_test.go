@@ -119,7 +119,7 @@ func TestMissionTiming(t *testing.T) {
 	// A week later nothing about it is offered.
 	mon, today = day("2026-12-14"), day("2026-12-14")
 	for _, m := range catalogue {
-		if m.fits("sreday") {
+		if m.fits("sreday") && m.To <= 10 { // the recordings posts run for a month after
 			if got := m.status(campinas, mon, today); got != "" {
 				t.Errorf("%s still offered after the event's week: %q", m.ID, got)
 			}
@@ -1074,7 +1074,7 @@ func TestLinkStripAndTimeSensitive(t *testing.T) {
 	}
 	do("place", "mission", "ip-teasers", "event", campinas.ID, "day", "3", "start", "0")
 	b := w.Tasks[1]
-	if !b.TimeOn || b.TimeAt != 10*60 || len(b.Links) == 0 || !strings.HasSuffix(b.Links[0].URL, "teasers/") {
+	if !b.TimeOn || b.TimeAt != 8*60 || len(b.Links) == 0 || !strings.HasSuffix(b.Links[0].URL, "teasers/") {
 		t.Fatalf("teasers: time %v %d, links %v", b.TimeOn, b.TimeAt, b.Links)
 	}
 	// The time and whose clock it is can both be changed; a place nobody knows is refused.
@@ -1423,5 +1423,92 @@ func TestProofreadFixes(t *testing.T) {
 	}
 	if c := copyTask(&Task{Done: true, DoneQty: 40}); c.DoneQty != 0 || c.Done {
 		t.Fatal("a copy kept what its original had done")
+	}
+}
+
+func TestBinReliaburgerAndTidy(t *testing.T) {
+	s, h, now := testServer(t) // Wednesday 18 Nov 2026, week 47
+	post := func(action string, kv ...string) reply {
+		f := url.Values{"p": {"anya"}, "w": {"2026-W47"}}
+		for i := 0; i+1 < len(kv); i += 2 {
+			f.Set(kv[i], kv[i+1])
+		}
+		return call(t, h, "POST", "/admin/"+action, f, admin)
+	}
+	onShelf := func(week, id string) bool {
+		mon, _ := mondayOf(week)
+		for _, tab := range s.shelf(mon, s.now()) {
+			for _, it := range tab.Items {
+				if it.Mission == id {
+					return true
+				}
+			}
+			for _, ev := range tab.Events {
+				for _, it := range ev.Items {
+					if it.Mission == id {
+						return true
+					}
+				}
+			}
+		}
+		return false
+	}
+	// Reliaburger has its own tab, with its own tasks and their pages; a catch-up call is a generic task.
+	if !onShelf("2026-W47", "rb-release") || !onShelf("2026-W47", "g-catchup") {
+		t.Fatal("no Reliaburger tasks or no catch-up call on the shelf")
+	}
+	if r := post("place", "mission", "rb-compare", "day", "2", "start", "0"); r.code != 204 {
+		t.Fatalf("placing a Reliaburger task: %d %s", r.code, r.body)
+	}
+	if rb := s.st.week("anya", "2026-W47").Tasks[0]; rb.Brand != "reliaburger" || len(rb.Links) != 1 || rb.Links[0].URL != "https://reliaburger.com/compare/" || rb.Minutes != 30 {
+		t.Fatalf("the Reliaburger task: %+v", rb)
+	}
+	// The bin: off the shelf at once, shown in this week's bin, back with a drag during the week.
+	if r := post("bin", "mission", "g-game"); r.code != 204 || onShelf("2026-W47", "g-game") || !onShelf("2026-W46", "g-game") {
+		t.Fatalf("binning: %d", r.code)
+	}
+	if r := call(t, h, "GET", "/?p=anya&w=2026-W47", nil, admin); !strings.Contains(r.body, `data-unbin="g-game"`) {
+		t.Fatal("the bin doesn't show it")
+	}
+	post("unbin", "mission", "g-game")
+	if !onShelf("2026-W47", "g-game") {
+		t.Fatal("dragged back, but not on the shelf")
+	}
+	post("bin", "mission", "g-game")
+	*now = time.Date(2026, 11, 24, 9, 0, 0, 0, time.UTC) // the week after
+	if r := post("unbin", "mission", "g-game"); r.code != 409 || onShelf("2026-W48", "g-game") {
+		t.Fatalf("after its week it stays binned: %d", r.code)
+	}
+	if r := call(t, h, "GET", "/?p=anya&w=2026-W47", nil, admin); !strings.Contains(r.body, `data-unbin="g-game"`) {
+		t.Fatal("the old week's bin forgot it")
+	}
+	// A task typed by hand is tidied by Claude and offered as a rename in the week's review.
+	*now = time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC)
+	call(t, h, "POST", "/admin/mission", url.Values{"name": {"chck spekers slidse"}, "tab": {"reliaburger"}}, admin)
+	own := s.st.custom[0]
+	if own.Brand != "reliaburger" || !onShelf("2026-W47", own.ID) {
+		t.Fatalf("own Reliaburger task: %+v", own)
+	}
+	*now = time.Date(2026, 11, 20, 19, 0, 0, 0, time.UTC)
+	rv := s.review("2026-W47", *now)
+	var tidy *Job
+	for _, j := range s.jobs {
+		if j.Kind == "tidy" {
+			tidy = j
+		}
+	}
+	if rv == nil || tidy == nil {
+		t.Fatalf("no review or no tidy job: %v %v", rv, tidy)
+	}
+	if d := s.jobData(tidy, *now); len(d["typed"].([]map[string]string)) != 1 {
+		t.Fatalf("tidy job data: %+v", d)
+	}
+	if n := s.tidied("2026-W47", map[string]string{own.ID: "Check speakers' slides"}, *now); n != 1 {
+		t.Fatalf("%d renames", n)
+	}
+	*now = time.Date(2026, 11, 23, 7, 0, 0, 0, time.UTC)
+	s.dueReviews(*now)
+	if s.st.custom[0].Name != "Check speakers' slides" {
+		t.Fatalf("not renamed: %q", s.st.custom[0].Name)
 	}
 }

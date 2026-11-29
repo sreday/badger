@@ -307,7 +307,47 @@ func (s *Server) buildReview(week string, now time.Time) *Review {
 			}
 		}
 	}
+	// Tasks typed by hand this week: Claude tidies their names, and the
+	// renames join this review when its answer comes.
+	typed := false
+	if mon, ok := mondayOf(week); ok {
+		for _, m := range s.st.custom {
+			typed = typed || (!m.Added.Before(mon) && m.Added.Before(mon.AddDate(0, 0, 7)))
+		}
+	}
+	if typed {
+		s.addJob(&Job{Kind: "tidy", Week: week, Auto: true}, now)
+	}
+	// What was let go this week.
+	for _, b := range s.st.bins {
+		if b.Week == week {
+			rv.Notes = append(rv.Notes, fmt.Sprintf("\"%s\" was put in the bin this week: it is no longer offered.", b.Name))
+		}
+	}
 	return rv
+}
+
+// tidied adds Claude's renames of the week's hand-typed tasks to its
+// review, as lines to tick like the others.
+func (s *Server) tidied(week string, names map[string]string, now time.Time) int {
+	rv := s.review(week, now)
+	if rv == nil || !rv.Applied.IsZero() {
+		return 0
+	}
+	n := 0
+	for _, m := range s.st.custom {
+		name := strings.TrimSpace(names[m.ID])
+		if name == "" || name == m.Name || len(name) > 80 {
+			continue
+		}
+		rv.Items = append(rv.Items, &reviewItem{ID: newID(), Kind: "rename", Key: "rename|" + m.ID, Mission: m.ID, Note: name, On: true,
+			Text: fmt.Sprintf("Rename the task \"%s\" to \"%s\"", m.Name, name), Why: "It was typed by hand this week; tidied to read like the others."})
+		n++
+	}
+	if n > 0 {
+		s.saveReview(rv)
+	}
+	return n
 }
 
 func weekAfter(week string) string {
@@ -335,6 +375,13 @@ func (s *Server) applyReview(rv *Review, now time.Time) {
 			s.st.saveRates()
 		case "carry":
 			s.learned.Carry[it.Mission+"|"+it.Event] = carry{it.Note, it.Where, it.Link}
+		case "rename":
+			for i := range s.st.custom {
+				if s.st.custom[i].ID == it.Mission {
+					s.st.custom[i].Name = it.Note
+				}
+			}
+			s.st.saveCustom()
 		case "slip":
 			p, ok := s.st.person(it.Person)
 			if !ok || it.Task == nil {

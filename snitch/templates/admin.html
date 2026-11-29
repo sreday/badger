@@ -333,7 +333,19 @@
     .stabs.placed .stab.on { color: var(--bt); background: var(--bb); border-color: var(--bd); box-shadow: none; }
     .pane { will-change: transform; }
     /* The hint box: one warning at a time, changing every few seconds. Nothing to click. */
-    .hintbox { position: relative; flex: 1 1 260px; min-width: 220px; align-self: stretch; min-height: 34px; margin-left: 14px; border-radius: 999px; padding: 0 16px; overflow: hidden;
+    /* The bin under the tasks: it shows while a task is held, or when something was let go this week. */
+    .binbar { display: none; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 10px; padding: 8px 12px; min-height: 46px; border-radius: 14px; border: 2px dashed rgba(190,18,60,.35); background: rgba(190,18,60,.04); }
+    .binbar.has, body.shelfdrag .binbar { display: flex; }
+    .binbar > b { font-size: .8rem; font-weight: 800; color: #9f1239; margin-right: 4px; }
+    .binbar .binhow { display: none; font-size: .78rem; font-weight: 600; color: #9f1239; }
+    body.shelfdrag .binbar .binhow { display: inline; }
+    body.shelfdrag .binbar { border-color: rgba(190,18,60,.7); }
+    .binbar.over { background: rgba(190,18,60,.14); border-style: solid; }
+    .chip.binned { opacity: .6; text-decoration: line-through; }
+    .chip.binned[draggable=true] { cursor: grab; }
+    .shelf.over { box-shadow: inset 0 0 0 2px rgba(var(--accent-rgb), .45); border-radius: 12px; }
+    /* The update line: under the tasks, the whole width (Marek 2026-11-29). */
+    .hintbox { position: relative; height: 34px; margin-top: 10px; border-radius: 999px; padding: 0 16px; overflow: hidden;
                background: #fff3f2; border: 1px solid #f6d3d0; color: #8a2a22; font-weight: 700; font-size: .8rem; }
     .hintbox.clear { background: rgba(255,255,255,.6); border-color: rgba(20,28,37,.1); color: var(--muted); }
     .hintbox span { position: absolute; left: 16px; right: 16px; top: 0; bottom: 0; display: flex; align-items: center; justify-content: center; text-align: center; white-space: nowrap; overflow: hidden; opacity: 0; transform: translateY(10px); transition: opacity .35s, transform .35s; }
@@ -721,7 +733,9 @@
         if (!el) return;
         if (mode === 'notes') { e.preventDefault(); return; } // Notes: the week stays as it is
         drag = el.dataset.task ? { task: el.dataset.task, r: +el.dataset.r, grab: e.clientX - el.getBoundingClientRect().left }
-                               : { mission: el.dataset.mission, event: el.dataset.event || '', r: 1, grab: 0 };
+             : el.dataset.unbin ? { unbin: el.dataset.unbin, r: 1, grab: 0 }
+                                : { mission: el.dataset.mission, event: el.dataset.event || '', r: 1, grab: 0 };
+        if (!drag.task) document.body.classList.add('shelfdrag'); // the bin shows while a task from the shelf is held
         // one of several picked tasks: the whole group travels with it
         if (drag.task && picked.has(drag.task) && picked.size > 1) {
             drag.group = [...picked]; drag.s0 = +el.dataset.s; drag.day0 = +el.closest('.track').dataset.day;
@@ -736,7 +750,8 @@
     });
     function endDrag() {
         drag = null; ghost.remove(); ghosts.forEach(g => g.remove());
-        document.body.classList.remove('binning', 'copying');
+        document.body.classList.remove('binning', 'copying', 'shelfdrag');
+        document.querySelectorAll('.binbar.over, .shelf.over').forEach(n => n.classList.remove('over'));
         document.querySelectorAll('.dragging, .lane.drop, .clip.pushed').forEach(n => n.classList.remove('dragging', 'drop', 'pushed'));
     }
     document.addEventListener('dragend', endDrag);
@@ -744,6 +759,9 @@
     const copying = e => !!(drag && drag.task && (e.metaKey || e.altKey));
     function target(e) {
         if (!drag) return null;
+        // a task from the shelf over the bin; a binned one back over the shelf
+        if (drag.unbin) { const sh = e.target.closest('.shelf'); return sh && !e.target.closest('.binbar') ? sh : null; }
+        if (drag.mission) { const bin = e.target.closest('.binbar'); if (bin) return bin; }
         if (copying(e)) { const lane = e.target.closest('.track.edit .lane'); return lane || null; } // a copy can't be dropped off the week
         const lane = e.target.closest('.track.edit .lane');
         if (lane) return lane;
@@ -801,6 +819,8 @@
         const t = target(e);
         if (!t) return;
         e.preventDefault();
+        if (t.classList.contains('binbar')) { const m = drag.mission; endDrag(); act('bin', { mission: m }); return; }
+        if (drag.unbin) { const m = drag.unbin; endDrag(); act('unbin', { mission: m }); return; }
         const d = drag, copy = copying(e);
         const lane = t.classList.contains('lane');
         const b = lane ? pushTarget(e) : null, a = lane && !b ? afterTarget(e) : null;
@@ -1238,12 +1258,11 @@
         {{end}}
     </div>
     <div class="shelf">
-        <nav class="stabs"><b class="shlabel">Tasks</b><span class="sslide" aria-hidden="true"></span>{{range .Shelf}}<button class="stab b-{{.Key}}" data-tab="{{.Key}}">{{.Name}}</button>{{end}}
-            <div class="hintbox{{if not .Hints}} clear{{end}}" aria-live="off">{{range $i, $h := .Hints}}<span{{if not $i}} class="on"{{end}} title="{{$h}}"><em>{{$h}}</em></span>{{else}}<span class="on"><em>No problems spotted</em></span>{{end}}{{if gt (len .Hints) 1}}<i class="hn"><button data-hint="-1" aria-label="Previous hint">‹</button><b>1 / {{len .Hints}}</b><button data-hint="1" aria-label="Next hint">›</button></i>{{end}}</div></nav>
+        <nav class="stabs"><b class="shlabel">Tasks</b><span class="sslide" aria-hidden="true"></span>{{range .Shelf}}<button class="stab b-{{.Key}}" data-tab="{{.Key}}">{{.Name}}</button>{{end}}</nav>
         {{range $t := .Shelf}}
         <div class="pane b-{{$t.Key}}" data-pane="{{$t.Key}}" hidden>
-            {{if eq $t.Key "generic"}}
-            <div class="evs"><form class="addm" data-tab="generic"><input type="text" name="name" maxlength="80" placeholder="New task"><button class="ghost">Add</button></form></div>
+            {{if or (eq $t.Key "generic") (eq $t.Key "reliaburger")}}
+            <div class="evs"><form class="addm" data-tab="{{$t.Key}}"><input type="text" name="name" maxlength="80" placeholder="New {{if ne $t.Key "generic"}}{{$t.Name}} {{end}}task"><button class="ghost">Add</button></form></div>
             <div class="items">{{range $t.Items}}<div class="chip b-{{.Brand}}" draggable="true" data-mission="{{.Mission}}" data-name="{{.Name}}" title="{{.Full}}">{{.Name}}</div>{{end}}</div>
             {{else if $t.Events}}
             <div class="evs">{{range $i, $e := $t.Events}}<button class="ev{{if $e.On}} on{{end}}{{if ge $i 4}} extra{{end}}" data-ev="{{$e.ID}}">{{$e.Short}}<span>{{$e.When}}</span></button>{{end}}{{if gt (len $t.Events) 4}}<button class="evmore" data-evmore aria-label="Show more events" title="Show the later ones">+</button>{{end}}<form class="addm" data-tab="{{$t.Key}}"><input type="text" name="name" maxlength="80" placeholder="New {{$t.Name}} task"><button class="ghost">Add</button></form></div>
@@ -1253,6 +1272,8 @@
             {{end}}
         </div>
         {{end}}
+        <div class="binbar{{if .Bin}} has{{end}}"><b>Bin</b><span class="binhow">Drop a task here when it is not needed any more. It stays offered this week (drag it back to keep it), then it is gone.</span>{{range .Bin}}<div class="chip b-{{.Brand}} binned"{{if .Back}} draggable="true"{{end}} data-unbin="{{.Mission}}" data-name="{{.Name}}" title="{{if .Back}}Let go this week. Drag it back up to keep it{{else}}Let go in this week{{end}}">{{.Name}}</div>{{end}}</div>
+        <div class="hintbox{{if not .Hints}} clear{{end}}" aria-live="off">{{range $i, $h := .Hints}}<span{{if not $i}} class="on"{{end}} title="{{$h}}"><em>{{$h}}</em></span>{{else}}<span class="on"><em>No problems spotted</em></span>{{end}}{{if gt (len .Hints) 1}}<i class="hn"><button data-hint="-1" aria-label="Previous hint">‹</button><b>1 / {{len .Hints}}</b><button data-hint="1" aria-label="Next hint">›</button></i>{{end}}</div>
     </div>
 </section>
 {{else}}

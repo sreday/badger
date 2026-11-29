@@ -38,7 +38,7 @@ const (
 	eventsEvery = 6 * time.Hour
 )
 
-var brandNames = map[string]string{"sreday": "SREday", "llmday": "LLMday", "platformday": "PLATFORMday", "pec": "PEC", "conf42": "Conf42"}
+var brandNames = map[string]string{"sreday": "SREday", "llmday": "LLMday", "platformday": "PLATFORMday", "pec": "PEC", "reliaburger": "Reliaburger", "conf42": "Conf42"}
 
 var brandBases = map[string]string{
 	"sreday": "https://www.sreday.com/", "llmday": "https://www.llmday.com/", "platformday": "https://www.platformday.com/",
