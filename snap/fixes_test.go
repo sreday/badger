@@ -225,7 +225,7 @@ func TestFixEditPushesReactsAndCloses(t *testing.T) {
 		t.Fatalf("sent %d, read %d", len(r.mail.sent), len(r.mail.read))
 	}
 	m := r.mail.sent[0]
-	for _, want := range []string{"th1\n", "In-Reply-To: <ask1@mail>", "text/vnd.google.email-reaction+json", `"emoji":"=F0=9F=91=8D"`, "To: <other@mail.test>"} {
+	for _, want := range []string{"th1\n", "In-Reply-To: <ask1@mail>", "text/vnd.google.email-reaction+json", `"emoji":"=F0=9F=92=99"`, "To: <other@mail.test>"} {
 		if !strings.Contains(m, want) {
 			t.Errorf("the reaction mail lacks %q:\n%s", want, m)
 		}
@@ -233,7 +233,7 @@ func TestFixEditPushesReactsAndCloses(t *testing.T) {
 	if th, _ := r.s.store.Get("th1"); !th.Done {
 		t.Error("the card should be closed")
 	}
-	// Claude reads the thread again (the thumbs-up moved it): nothing is redone.
+	// Claude reads the thread again (the heart moved it): nothing is redone.
 	r.s.runFixes(fixJob{thread: "th1", all: true, asks: []FixAsk{{Kind: "edit", Event: "conf42/topic2026", Speaker: "Ann Lee", Field: "company", Value: "Newco"}}})
 	if len(r.log()) != 2 || len(r.mail.sent) != 1 || len(r.site.pushes) != 1 {
 		t.Fatalf("a second read redid something: %d lines, %d mails, %d pushes", len(r.log()), len(r.mail.sent), len(r.site.pushes))
@@ -343,7 +343,7 @@ func TestFixRemoveAndInPersonEdit(t *testing.T) {
 	}
 	l := r.log()
 	if len(l) != 3 || l[2].Sheet != "failed" || len(r.mail.sent) != 0 {
-		t.Fatalf("one of three can't be done, so no thumbs-up: %+v", l)
+		t.Fatalf("one of three can't be done, so no heart: %+v", l)
 	}
 }
 
@@ -359,7 +359,7 @@ func TestFixNothingWhenTheyWroteAgain(t *testing.T) {
 	r.mail.mu.Unlock()
 	r.s.retryFixes()
 	if len(r.mail.sent) != 0 {
-		t.Fatal("a thumbs-up on a message Claude has not read")
+		t.Fatal("a heart on a message Claude has not read")
 	}
 }
 
@@ -418,5 +418,13 @@ func TestGmailPillGlowsWhenAReconnectIsNeeded(t *testing.T) {
 	r.s.google.tok = googleToken{}
 	if !strings.Contains(page(), `class="pillbtn needs"`) {
 		t.Fatal("not connected: the Gmail pill glows")
+	}
+}
+
+func TestBrandHeart(t *testing.T) {
+	for id, want := range map[string]string{"sreday/2026-london-q4": "\U0001F49C", "llmday/2026-hamburg-q4": "\U0001F49A", "platformday/2026-sf-q4": "\U0001F9E1", "conf42/topic2026": "\U0001F499"} {
+		if got := brandHeart(id); got != want {
+			t.Errorf("%s: %q, want %q", id, got, want)
+		}
 	}
 }

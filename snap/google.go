@@ -31,7 +31,7 @@ const (
 	googleUserinfo = "https://openidconnect.googleapis.com/v1/userinfo"
 )
 
-// gmail.modify lets Snap send the thumbs-up and mark a thread read once a
+// gmail.modify lets Snap send the heart and mark a thread read once a
 // fix is done; spreadsheets lets it change a cell of a lineup sheet (fixes.go).
 const (
 	scopeModify = "https://www.googleapis.com/auth/gmail.modify"

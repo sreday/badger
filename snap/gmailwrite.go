@@ -15,7 +15,7 @@ import (
 )
 
 // The only two things Snap ever changes in Gmail, both after a fix it made
-// itself (fixes.go): a thumbs-up on the asker's message, and the thread
+// itself (fixes.go): a heart on the asker's message, and the thread
 // marked read. Snap writes no words in Mark's name.
 
 // post is get for a write.
@@ -54,7 +54,7 @@ func (g *Gmail) post(path string, in, out any) error {
 }
 
 // Asker is the last message someone else wrote in a thread: who gets the
-// thumbs-up, and on which message.
+// heart, and on which message.
 type Asker struct {
 	Thread     string
 	From       mail.Address

@@ -22,7 +22,7 @@ import (
 // moved, please change my company": Claude, reading the thread as usual,
 // answers with a "fixes" list; Snap changes the cell in the lineup sheet,
 // has Snort push that tab to the website, and only when all of it is done
-// sends a thumbs-up to the asker and marks the thread read. Everything is
+// sends a heart in the brand's colour to the asker and marks the thread read. Everything is
 // kept in a log Mark sees in the app (the Fixed menu).
 //
 // Two kinds for now: one cell of a speaker's own row, and a speaker taken
@@ -49,7 +49,7 @@ type FixEntry struct {
 	Thread  string    `json:"thread"`
 	Subject string    `json:"subject,omitempty"`
 	Asker   string    `json:"asker,omitempty"`
-	AskMsg  string    `json:"ask_msg,omitempty"` // the message the thumbs-up answers
+	AskMsg  string    `json:"ask_msg,omitempty"` // the message the heart answers
 	EventID string    `json:"event_id"`
 	Event   string    `json:"event,omitempty"`
 	Kind    string    `json:"kind"`
@@ -63,6 +63,7 @@ type FixEntry struct {
 	Note    string    `json:"note,omitempty"` // why not, or what it waits for
 	All     bool      `json:"all,omitempty"`  // the fixes were all the thread asked for
 	Reacted bool      `json:"reacted,omitempty"`
+	Emoji   string    `json:"emoji,omitempty"` // the heart that was sent
 	Read    bool      `json:"read,omitempty"`
 }
 
@@ -109,7 +110,7 @@ func (s *Server) fixNeed() string {
 	case s.site == nil:
 		return "Snort is not connected to Snap."
 	case !s.google.Allowed(scopeModify) || !s.google.Allowed(scopeSheets):
-		return "Reconnect Google in the Gmail menu and allow Snap to edit the lineup sheets, send the thumbs-up and mark mail read."
+		return "Reconnect Google in the Gmail menu and allow Snap to edit the lineup sheets, send the heart and mark mail read."
 	case len(sheetIDs(s.dir)) == 0:
 		return "The lineup sheets are not set up on the server yet."
 	}
@@ -155,11 +156,11 @@ func (s *Server) fixBlock() string {
 	}
 	return `
 
-SIMPLE FIXES SNAP DOES ITSELF. Snap can make two kinds of small changes to a lineup on its own, then send the asker a thumbs-up in Mark's name. When a thread asks for one, add "fixes" to that thread's answer:
+SIMPLE FIXES SNAP DOES ITSELF. Snap can make two kinds of small changes to a lineup on its own, then send the asker a heart reaction in Mark's name. When a thread asks for one, add "fixes" to that thread's answer:
 "fixes": [{"kind": "edit", "event": "<id from the list below>", "speaker": "<full name as on the lineup>", "field": "job_title|company|title|abstract|bio|linkedin|twitter", "value": "<the new text>"}, {"kind": "remove", "event": "<id>", "speaker": "<full name>"}], "fixes_cover_all": true|false
 - edit: a speaker (or someone on Mark's team) asks to change the speaker's OWN details or talk on one event below: new employer, new job title, a corrected talk title or abstract, a new bio or link. One fix per field: "Technical Director, Acme" is job_title "Technical Director" plus company "Acme". Copy the value exactly as they wrote it, never reword it, never guess. If the excerpt cuts the text short, propose no fix for that field. Conf42 lineups have no bio; the in-person ones have no job title (company only).
 - remove: the speaker themself (or Mark's team) says clearly that they withdraw from one upcoming event below. "I might not make it" or a question about dates is not a withdrawal. Still set speaker_cancelled as before.
-- Only the latest ask counts, and only when nobody on Mark's side has answered it since. A thumbs-up from Mark on an EARLIER message does not cover a later ask.
+- Only the latest ask counts, and only when nobody on Mark's side has answered it since. A reaction from Mark (a thumbs-up, a heart) on an EARLIER message does not cover a later ask.
 - Slam dunks only (Mark: "fix the easy slam dunks, leave ambiguous to me"). Propose a fix only when the mail leaves no doubt about who, which event, which field and the exact new text. Anything you have to interpret, choose between, shorten, merge or guess (two possible events, "something like", a title they are still deciding on, a withdrawal with a condition or a question attached) is NOT a fix: leave it out and flag the thread for Mark as usual.
 - Not a fix (answer as before, no "fixes"): a name spelling, a photo, a new co-speaker, a slot or date change, a talk swapped for another, anything about money or tickets, an event that is not in the list, a request from someone who is neither the speaker nor Mark's team.
 - "fixes_cover_all": true only when these fixes are everything this thread still needs from Mark: no question to answer, no other request. An optional extra Snap has no field for ("here is a new bio if you want it" on Conf42) does not count against it. When unsure, false.
@@ -324,15 +325,16 @@ func (s *Server) fixRecord(e FixEntry) {
 
 // fixFinish: when every fix of the thread is on the sheet and on the
 // website, and they were all the thread asked for, the asker gets the
-// thumbs-up, the thread is marked read and its card closes.
+// heart, the thread is marked read and its card closes.
 func (s *Server) fixFinish(thread string, asker Asker) {
 	s.mu.Lock()
-	n, done, all, reacted := 0, true, false, false
+	n, done, all, reacted, heart := 0, true, false, false, ""
 	for _, e := range s.fixes.Log {
 		if e.Thread != thread || e.AskMsg != asker.MessageID {
 			continue
 		}
 		n++
+		heart = brandHeart(e.EventID) // the latest fix's brand
 		done = done && e.complete()
 		all = e.All // the latest read's word
 		reacted = reacted || e.Reacted
@@ -341,15 +343,31 @@ func (s *Server) fixFinish(thread string, asker Asker) {
 	if n == 0 || !done || !all || reacted {
 		return
 	}
-	if err := s.gmail.React(s.cfg.Account, asker, "\U0001F44D"); err != nil {
-		log.Printf("Snap fixes: the thumbs-up was not sent: %s", errShort(err))
-		s.fixMark(thread, asker.MessageID, func(e *FixEntry) { e.Note = "Done, but the thumbs-up could not be sent: " + errShort(err) })
+	if err := s.gmail.React(s.cfg.Account, asker, heart); err != nil {
+		log.Printf("Snap fixes: the heart was not sent: %s", errShort(err))
+		s.fixMark(thread, asker.MessageID, func(e *FixEntry) { e.Note = "Done, but the heart could not be sent: " + errShort(err) })
 		return
 	}
 	read := s.gmail.MarkRead(thread) == nil
-	s.fixMark(thread, asker.MessageID, func(e *FixEntry) { e.Reacted, e.Read, e.Note = true, read, "" })
+	s.fixMark(thread, asker.MessageID, func(e *FixEntry) { e.Reacted, e.Read, e.Note, e.Emoji = true, read, "", heart })
 	now := s.now()
 	s.updateTopic(thread, func(t *Thread) { t.Done, t.DoneAt = true, now })
+}
+
+// brandHeart is the reaction Snap sends (Marek 2026-11-29: "brand-colored
+// heart instead of thumb up"): the heart in the event's brand colour.
+// The event id starts with the brand (sreday/2026-..., conf42/...).
+func brandHeart(eventID string) string {
+	brand, _, _ := strings.Cut(eventID, "/")
+	switch brand {
+	case "sreday":
+		return "\U0001F49C" // purple
+	case "llmday":
+		return "\U0001F49A" // green
+	case "platformday":
+		return "\U0001F9E1" // orange
+	}
+	return "\U0001F499" // blue: Conf42, and anything else
 }
 
 func (s *Server) fixMark(thread, msg string, fn func(*FixEntry)) {
@@ -724,7 +742,11 @@ func (s *Server) fixRows() []FixRow {
 			steps = append(steps, "website waiting")
 		}
 		if e.Reacted {
-			steps = append(steps, "\U0001F44D sent")
+			heart := e.Emoji
+			if heart == "" {
+				heart = brandHeart(e.EventID)
+			}
+			steps = append(steps, heart+" sent")
 		}
 		if e.Read {
 			steps = append(steps, "marked read")
