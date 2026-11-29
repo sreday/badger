@@ -412,7 +412,7 @@
                 <div class="sub">{{.EventsN}} events from the websites{{if .EventsErr}} · problem: {{.EventsErr}}{{end}} · snitch {{.Version}}</div>
             </div>
         </details>
-        <span class="testpill" title="Test mode: change anything, on any day. None of it is saved or seen by anyone. Switch Test off and everything goes back to how it was.">Test mode: nothing is saved <a href="{{.Base}}/sandbox.txt" target="_blank" rel="noopener">Log</a></span>
+        <span class="testpill" title="Test mode: change anything, on any day. None of it is saved or seen by anyone. Switch Test off and everything goes back to how it was.">Test mode: sandbox to test stuff, nothing is saved <a href="{{.Base}}/sandbox.txt" target="_blank" rel="noopener">Log</a></span>
     </div>
     <div id="navrow" class="navrow"></div>
 </header>
@@ -1172,9 +1172,7 @@
         <div class="wleft">
         <nav class="viewseg people" aria-label="Team"><span class="slide" aria-hidden="true"></span>{{range .People}}<a class="{{if .On}}on{{end}}" href="{{$.Base}}/?p={{.ID}}&w={{$.W}}&view={{$.View}}" data-link="{{.URL}}" data-pin="{{.PIN}}">{{.Name}}</a>{{end}}</nav><div class="whopop glass" hidden><b class="pin"></b><button class="ghost" data-copy="">Copy link</button><button class="ghost" data-copy="">Copy PIN</button></div>
             {{if eq .View "schedule"}}<nav class="viewseg modes" aria-label="Mode"><span class="slide" aria-hidden="true"></span><a data-mode="planning" class="on" role="button">Planning</a><a data-mode="notes" role="button">Notes</a></nav><label class="testtick{{if .Test}} on{{end}}" title="Test mode: change anything, on any day. Untick it and everything goes back to how it was."><input type="checkbox" role="switch" aria-label="Test mode"{{if .Test}} checked{{end}}>Test</label>
-            <div class="calpill actpill"><span class="tick">{{.Ticker}}</span>
-                <button class="claudebtn planonly" data-act="autofill" title="Claude drafts the open days.">Auto-fill</button>
-                <button class="ghost over planonly" data-sure="clear" title="Takes every task off this week. Days already past or started stay.">Start over</button></div>{{end}}
+{{end}}
             {{if .Busy}}<div class="busy"{{if not .ClaudeReady}} title="Claude is not connected: this waits for its next scheduled run"{{end}}><i></i>{{range $i, $b := .Busy}}<span>{{if $i}} · {{end}}{{$b}}</span>{{end}}</div>{{end}}
         </div>
         <div class="wright">
@@ -1186,6 +1184,9 @@
                 <a class="pillbtn round" href="{{.Base}}/?p={{.P.ID}}&w={{.Next}}&view={{.View}}" aria-label="Next week">›</a>
             </div>
         </div>
+        {{if eq .View "schedule"}}<div class="calpill actpill"><span class="tick">{{.Ticker}}</span>
+                <button class="claudebtn planonly" data-act="autofill" title="Claude drafts the open days.">Auto-fill</button>
+                <button class="ghost over planonly" data-sure="clear" title="Takes every task off this week. Days already past or started stay.">Start over</button></div>{{end}}
         </div>
     </div>
 {{end}}
