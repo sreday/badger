@@ -381,6 +381,7 @@ type ShelfItem struct {
 	Label   string
 	Custom  bool   // added by hand on the shelf
 	Full    string // the whole sentence, for the chip's tooltip
+	theme   int    // its group on the shelf (sortShelf)
 }
 
 type ShelfEvent struct {
@@ -399,6 +400,51 @@ type ShelfTab struct {
 	N      int // missions due or late for the picked event
 	Events []ShelfEvent
 	Items  []ShelfItem // the generic tab
+}
+
+// Themes, in the shelf's order: where the work happens.
+var themes = []struct{ key, words string }{
+	{"linkedin", "linkedin"},
+	{"email", "email|e-mail|newsletter|mail"},
+	{"community", "whatsapp|discord|reddit|slack|meetup|community"},
+	{"luma", "luma"},
+	{"cfp", "cfp"},
+	{"call", "call|session"},
+}
+
+// theme is the task's place in that order, from where it is done and,
+// failing that, its name. Anything else comes last.
+func (m Mission) theme() int {
+	for _, text := range []string{strings.ToLower(m.Where), strings.ToLower(m.short())} {
+		for i, t := range themes {
+			for _, w := range strings.Split(t.words, "|") {
+				if text != "" && strings.Contains(text, w) {
+					return i
+				}
+			}
+		}
+	}
+	return len(themes)
+}
+
+// sortShelf gives every chip a fixed seat (Marek 2026-11-29: "to always
+// know where things sit"): tasks added by hand first, as before, then by
+// theme (LinkedIn, email, ...), then A to Z. What is due or late shows in
+// the chip's colour, not in its place.
+func sortShelf(items []ShelfItem) {
+	sort.SliceStable(items, func(i, j int) bool {
+		a, b := items[i], items[j]
+		if a.Custom != b.Custom {
+			return a.Custom
+		}
+		if a.Custom {
+			return false // hand-added keep their order, the newest on top
+		}
+		if a.theme != b.theme {
+			return a.theme < b.theme
+		}
+		return strings.ToLower(a.Name) < strings.ToLower(b.Name)
+	})
 }
 
 // doneBy finds who finished a once-per-event mission, in any week.
@@ -440,12 +486,23 @@ func (s *Server) shelf(mon, now time.Time) []ShelfTab {
 		}
 	}
 	events := s.events.Get(now)
+	// A task that belongs to one brand (its LinkedIn follow invites, Conf42's
+	// Thursday session) is listed with that brand's events, not on Generic
+	// (Marek 2026-11-29). It stays on Generic only while the brand has no
+	// event to show it under.
+	hasEvents := map[string]bool{}
+	for _, ev := range events {
+		hasEvents[ev.Brand] = true
+	}
+	ofBrand := func(m Mission) bool {
+		return m.generic() && m.tab() == "generic" && m.Brand != "" && !flatTabs[m.Brand] && hasEvents[m.Brand]
+	}
 	var out []ShelfTab
 	for _, tb := range tabs {
 		tab := ShelfTab{Key: tb.Key, Name: tb.Name}
 		if flatTabs[tb.Key] {
 			for _, m := range all {
-				if m.generic() && m.tab() == tb.Key && !gone[m.ID] {
+				if m.generic() && m.tab() == tb.Key && !gone[m.ID] && !ofBrand(m) {
 					brand := m.Brand
 					if brand == "" {
 						brand = "generic"
@@ -454,9 +511,10 @@ func (s *Server) shelf(mon, now time.Time) []ShelfTab {
 					if m.Brand != "" && m.Short != "" && tb.Key == "generic" {
 						name += ": " + brandNames[m.Brand] // the pill says it underneath; a chip has one line
 					}
-					tab.Items = append(tab.Items, ShelfItem{Mission: m.ID, Name: name, Full: m.Name, Brand: brand, Minutes: fmtMin(m.Minutes)})
+					tab.Items = append(tab.Items, ShelfItem{Mission: m.ID, Name: name, Full: m.Name, Brand: brand, Minutes: fmtMin(m.Minutes), Custom: m.Set == "custom", theme: m.theme()})
 				}
 			}
+			sortShelf(tab.Items)
 			out = append(out, tab)
 			continue
 		}
@@ -474,7 +532,7 @@ func (s *Server) shelf(mon, now time.Time) []ShelfTab {
 				if st == "" {
 					continue
 				}
-				it := ShelfItem{Mission: m.ID, Event: ev.ID, Name: m.short(), Full: m.Name, Brand: ev.Brand, Minutes: fmtMin(m.Minutes), Status: st, Custom: m.Set == "custom"}
+				it := ShelfItem{Mission: m.ID, Event: ev.ID, Name: m.short(), Full: m.Name, Brand: ev.Brand, Minutes: fmtMin(m.Minutes), Status: st, Custom: m.Set == "custom", theme: m.theme()}
 				from, to := m.window(ev)
 				switch st {
 				case "late":
@@ -495,13 +553,13 @@ func (s *Server) shelf(mon, now time.Time) []ShelfTab {
 			if len(se.Items) == 0 {
 				continue
 			}
-			order := map[string]int{"late": 0, "due": 1, "later": 2, "done": 3}
-			sort.SliceStable(se.Items, func(i, j int) bool {
-				if a, b := se.Items[i].Custom, se.Items[j].Custom; a != b {
-					return a // added by hand: on top
+			// The brand's own weekly tasks sit with every one of its events.
+			for _, m := range all {
+				if ofBrand(m) && m.Brand == ev.Brand && !gone[m.ID] {
+					se.Items = append(se.Items, ShelfItem{Mission: m.ID, Name: m.short(), Full: m.Name, Brand: ev.Brand, Minutes: fmtMin(m.Minutes), theme: m.theme()})
 				}
-				return order[se.Items[i].Status] < order[se.Items[j].Status]
-			})
+			}
+			sortShelf(se.Items)
 			// The closest event still ahead of this week is picked.
 			if !picked && !parseDay(ev.EndDay).Before(mon) {
 				se.On, picked = true, true

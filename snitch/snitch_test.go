@@ -1512,3 +1512,50 @@ func TestBinReliaburgerAndTidy(t *testing.T) {
 		t.Fatalf("not renamed: %q", s.st.custom[0].Name)
 	}
 }
+
+// A brand's own weekly tasks sit with that brand's events, and every chip
+// has a fixed seat: by theme (LinkedIn first), then A to Z.
+func TestShelfBrandTasksAndFixedOrder(t *testing.T) {
+	s, _, _ := testServer(t)
+	mon, _ := mondayOf("2026-W47")
+	for _, tab := range s.shelf(mon, s.now()) {
+		switch tab.Key {
+		case "generic":
+			seen := map[string]bool{}
+			for i, it := range tab.Items {
+				seen[it.Mission] = true
+				if i > 0 {
+					a, b := tab.Items[i-1], it
+					if a.theme > b.theme || a.theme == b.theme && strings.ToLower(a.Name) > strings.ToLower(b.Name) {
+						t.Fatalf("generic is out of order at %q, %q", a.Name, b.Name)
+					}
+				}
+			}
+			if seen["g-follow-sreday"] || seen["g-c42-podcast"] {
+				t.Fatal("tasks of a brand with events must leave Generic")
+			}
+			if !seen["g-follow-llmday"] || tab.Items[0].theme != 0 {
+				t.Fatalf("a brand with no event keeps its task on Generic, LinkedIn first: %+v", tab.Items[0])
+			}
+		case "sreday", "conf42":
+			want := map[string]string{"sreday": "g-follow-sreday", "conf42": "g-c42-session"}[tab.Key]
+			if len(tab.Events) == 0 {
+				t.Fatalf("%s has no events", tab.Key)
+			}
+			for _, ev := range tab.Events {
+				found := false
+				for _, it := range ev.Items {
+					found = found || it.Mission == want
+				}
+				if !found {
+					t.Fatalf("%s: %s is missing under %s", tab.Key, want, ev.Name)
+				}
+			}
+		}
+	}
+	// It still lands on the board as the brand's task, with no event.
+	task, msg := s.newTask("g-follow-sreday", campinas.ID, s.now())
+	if msg != "" || task.Event != "" || task.Brand != "sreday" {
+		t.Fatalf("placed: %+v %q", task, msg)
+	}
+}
