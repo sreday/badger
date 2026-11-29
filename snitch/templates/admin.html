@@ -376,7 +376,8 @@
     .ev.on { background: var(--bb); box-shadow: inset 0 0 0 2px var(--bs); }
     .items { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
     .items .grp { font-size: .66rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 0 1px 0 10px; user-select: none; }
-    .items .grp:first-child { margin-left: 2px; }
+    .items .grpw { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+    .items .grpw:first-child .grp { margin-left: 2px; }
     .chip { padding: 6px 12px; border-radius: 8px; display: inline-flex; align-items: center; gap: 7px; font-weight: 800; font-size: .76rem; color: #fff; cursor: grab; position: relative; overflow: hidden; border-radius: 10px; text-shadow: 0 1px 1px rgba(0,0,0,.28); margin-bottom: 3px;
             background: var(--bs);
             border: 1px solid color-mix(in srgb, var(--bs) 70%, #000);
@@ -1344,10 +1345,10 @@
         <div class="pane b-{{$t.Key}}" data-pane="{{$t.Key}}" hidden>
             {{if or (eq $t.Key "generic") (eq $t.Key "reliaburger")}}
             <div class="evs"><form class="addm" data-tab="{{$t.Key}}"><input type="text" name="name" maxlength="80" placeholder="New {{if ne $t.Key "generic"}}{{$t.Name}} {{end}}task"><button class="ghost">Add</button></form></div>
-            <div class="items">{{range $t.Items}}{{if .Group}}<b class="grp">{{.Group}}</b>{{end}}<div class="chip b-{{.Brand}}" draggable="true" data-mission="{{.Mission}}" data-name="{{.Name}}" title="{{.Full}}">{{.Name}}</div>{{end}}</div>
+            <div class="items">{{range $t.Items}}{{if .Group}}<span class="grpw"><b class="grp">{{.Group}}</b>{{end}}<div class="chip b-{{.Brand}}" draggable="true" data-mission="{{.Mission}}" data-name="{{.Name}}" title="{{.Full}}">{{.Name}}</div>{{if .Group}}</span>{{end}}{{end}}</div>
             {{else if $t.Events}}
             <div class="evs">{{range $i, $e := $t.Events}}<button class="ev{{if $e.On}} on{{end}}{{if ge $i 4}} extra{{end}}" data-ev="{{$e.ID}}">{{$e.Short}}<span>{{$e.When}}</span></button>{{end}}{{if gt (len $t.Events) 4}}<button class="evmore" data-evmore aria-label="Show more events" title="Show the later ones">+</button>{{end}}<form class="addm" data-tab="{{$t.Key}}"><input type="text" name="name" maxlength="80" placeholder="New {{$t.Name}} task"><button class="ghost">Add</button></form></div>
-            {{range $t.Events}}<div class="items" data-evitems="{{.ID}}"{{if not .On}} hidden{{end}}>{{range .Items}}{{if .Group}}<b class="grp">{{.Group}}</b>{{end}}<div class="chip b-{{.Brand}} st-{{.Status}}" draggable="true" data-mission="{{.Mission}}" data-event="{{.Event}}" data-name="{{.Name}}" title="{{.Full}}{{if .Label}} ({{.Label}}){{end}}">{{.Name}}</div>{{end}}</div>{{end}}
+            {{range $t.Events}}<div class="items" data-evitems="{{.ID}}"{{if not .On}} hidden{{end}}>{{range .Items}}{{if .Group}}<span class="grpw"><b class="grp">{{.Group}}</b>{{end}}<div class="chip b-{{.Brand}} st-{{.Status}}" draggable="true" data-mission="{{.Mission}}" data-event="{{.Event}}" data-name="{{.Name}}" title="{{.Full}}{{if .Label}} ({{.Label}}){{end}}">{{.Name}}</div>{{if .Group}}</span>{{end}}{{end}}</div>{{end}}
             {{else}}
             <div class="sub">No {{$t.Name}} event in the next six months.</div>
             {{end}}
