@@ -14,9 +14,10 @@ import (
 	"strings"
 )
 
-// The only two things Snap ever changes in Gmail, both after a fix it made
-// itself (fixes.go): a heart on the asker's message, and the thread
-// marked read. Snap writes no words in Mark's name.
+// The only things Snap ever changes in Gmail, all around a fix it made
+// itself (fixes.go): a heart on the asker's message and the thread marked
+// read when the fix is done, and the asker's message put back to unread
+// while it is not. Snap writes no words in Mark's name.
 
 // post is get for a write.
 func (g *Gmail) post(path string, in, out any) error {
@@ -57,6 +58,8 @@ func (g *Gmail) post(path string, in, out any) error {
 // heart, and on which message.
 type Asker struct {
 	Thread     string
+	ID         string // the message's Gmail id
+	Unread     bool   // it still wears the unread mark
 	From       mail.Address
 	MessageID  string // the Message-ID header, with its angle brackets
 	References string
@@ -75,9 +78,10 @@ func (g *Gmail) Asker(thread string) (Asker, error) {
 	}
 	for i := len(t.Messages) - 1; i >= 0; i-- {
 		m := t.Messages[i]
-		skip := false
+		skip, unread := false, false
 		for _, l := range m.LabelIDs {
 			skip = skip || l == "DRAFT" || l == "SENT"
+			unread = unread || l == "UNREAD"
 		}
 		h := map[string]string{}
 		for _, x := range m.Payload.Headers {
@@ -87,7 +91,7 @@ func (g *Gmail) Asker(thread string) (Asker, error) {
 		if skip || err != nil || isMine(from.Address) || h["message-id"] == "" {
 			continue
 		}
-		return Asker{Thread: thread, From: *from, MessageID: h["message-id"], References: h["references"], Subject: h["subject"]}, nil
+		return Asker{Thread: thread, ID: m.ID, Unread: unread, From: *from, MessageID: h["message-id"], References: h["references"], Subject: h["subject"]}, nil
 	}
 	return Asker{}, errNoAsker
 }
@@ -132,6 +136,11 @@ func reactionMail(from string, to Asker, emoji string) []byte {
 func (g *Gmail) React(from string, to Asker, emoji string) error {
 	raw := base64.URLEncoding.EncodeToString(reactionMail(from, to, emoji))
 	return g.post("/messages/send", map[string]string{"raw": raw, "threadId": to.Thread}, nil)
+}
+
+// MarkUnread puts the unread mark back on one message.
+func (g *Gmail) MarkUnread(message string) error {
+	return g.post("/messages/"+message+"/modify", map[string][]string{"addLabelIds": {"UNREAD"}}, nil)
 }
 
 // MarkRead takes the thread's unread mark away.

@@ -119,8 +119,10 @@ type fakeMail struct {
 	mu    sync.Mutex
 	from  string
 	sent  []string // decoded mails
-	read  []string
-	extra bool // someone wrote again
+	read   []string
+	unread []string // messages put back to unread
+	seen   bool     // the asker's mail was read by someone
+	extra  bool     // someone wrote again
 }
 
 func (f *fakeMail) server() *httptest.Server {
@@ -133,7 +135,11 @@ func (f *fakeMail) server() *httptest.Server {
 				return map[string]any{"id": id, "labelIds": labels, "payload": map[string]any{"headers": []map[string]string{
 					{"name": "From", "value": from}, {"name": "Subject", "value": "My talk"}, {"name": "Message-ID", "value": mid}}}}
 			}
-			msgs := []map[string]any{msg("m1", f.from, "<ask1@mail>", "INBOX"), msg("m2", "mark@sreday.com", "<own@mail>", "SENT")}
+			first := []string{"INBOX", "UNREAD"}
+			if f.seen {
+				first = first[:1]
+			}
+			msgs := []map[string]any{msg("m1", f.from, "<ask1@mail>", first...), msg("m2", "mark@sreday.com", "<own@mail>", "SENT")}
 			if f.extra {
 				msgs = append(msgs, msg("m3", f.from, "<ask2@mail>", "INBOX"))
 			}
@@ -146,6 +152,10 @@ func (f *fakeMail) server() *httptest.Server {
 			json.NewDecoder(r.Body).Decode(&in)
 			raw, _ := base64.URLEncoding.DecodeString(in.Raw)
 			f.sent = append(f.sent, in.ThreadID+"\n"+string(raw))
+			w.Write([]byte("{}"))
+		case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/messages/") && strings.HasSuffix(r.URL.Path, "/modify"):
+			f.unread = append(f.unread, r.URL.Path)
+			f.seen = false
 			w.Write([]byte("{}"))
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/modify"):
 			f.read = append(f.read, r.URL.Path)
@@ -426,5 +436,46 @@ func TestBrandHeart(t *testing.T) {
 		if got := brandHeart(id); got != want {
 			t.Errorf("%s: %q, want %q", id, got, want)
 		}
+	}
+}
+
+// A mail Snap could not settle goes back to unread if it was read meanwhile;
+// one it did settle is left read.
+func TestFixUnsettledMailStaysUnread(t *testing.T) {
+	r := newFixRig(t, "Ann Lee <ann@mail.test>")
+	r.site.synced = false
+	r.mail.seen = true // Mark opened it before Snap got to it
+	r.s.runFixes(fixJob{thread: "th1", all: true, asks: []FixAsk{{Kind: "edit", Event: "conf42/topic2026", Speaker: "Ann Lee", Field: "company", Value: "Newco"}}})
+	if len(r.mail.unread) != 1 || r.mail.unread[0] != "/messages/m1/modify" {
+		t.Fatalf("the website waits: back to unread, got %v", r.mail.unread)
+	}
+	r.s.retryFixes() // still waiting, still unread: nothing to do
+	if len(r.mail.unread) != 1 {
+		t.Fatalf("an unread mail is left alone: %v", r.mail.unread)
+	}
+	r.mail.mu.Lock()
+	r.mail.seen = true // read again while it waits
+	r.mail.mu.Unlock()
+	r.s.retryFixes()
+	if len(r.mail.unread) != 2 {
+		t.Fatalf("read while waiting: unread again, got %v", r.mail.unread)
+	}
+	r.site.mu.Lock()
+	r.site.synced = true
+	r.site.mu.Unlock()
+	r.mail.mu.Lock()
+	r.mail.seen = true
+	r.mail.mu.Unlock()
+	r.s.retryFixes()
+	if len(r.mail.sent) != 1 || len(r.mail.read) != 1 || len(r.mail.unread) != 2 {
+		t.Fatalf("settled: heart, read, and no more unread: sent %d read %d unread %d", len(r.mail.sent), len(r.mail.read), len(r.mail.unread))
+	}
+
+	// A fix that failed, or a mail that asks for more: the same.
+	r = newFixRig(t, "Someone Else <x@other.test>")
+	r.mail.seen = true
+	r.s.runFixes(fixJob{thread: "th1", all: true, asks: []FixAsk{{Kind: "edit", Event: "conf42/topic2026", Speaker: "Ann Lee", Field: "company", Value: "Evil"}}})
+	if len(r.mail.unread) != 1 {
+		t.Fatalf("a failed fix: back to unread, got %v", r.mail.unread)
 	}
 }

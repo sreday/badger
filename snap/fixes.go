@@ -275,6 +275,30 @@ func (s *Server) runFixes(j fixJob) {
 	s.saveFixesLocked()
 	s.mu.Unlock()
 	s.fixFinish(j.thread, asker)
+	s.fixKeepUnread(j.thread, asker)
+}
+
+// fixKeepUnread: a mail Snap worked on but could not settle (the website
+// waits, a fix failed, the mail asks for more) must not look dealt with.
+// If it was read meanwhile, by anyone or anything, it goes back to unread
+// (Marek 2026-11-29). A label change is no news to Snap, so this starts
+// no new read by Claude.
+func (s *Server) fixKeepUnread(thread string, asker Asker) {
+	s.mu.Lock()
+	n, reacted := 0, false
+	for _, e := range s.fixes.Log {
+		if e.Thread == thread && e.AskMsg == asker.MessageID {
+			n++
+			reacted = reacted || e.Reacted
+		}
+	}
+	s.mu.Unlock()
+	if n == 0 || reacted || asker.Unread || asker.ID == "" {
+		return
+	}
+	if err := s.gmail.MarkUnread(asker.ID); err != nil {
+		log.Printf("Snap fixes: the mail could not be put back to unread: %s", errShort(err))
+	}
 }
 
 func contains(l []string, v string) bool {
@@ -392,13 +416,14 @@ func (s *Server) retryFixes() {
 	now := s.now()
 	s.mu.Lock()
 	events := map[string]bool{}
+	threads := map[string]bool{} // every thread with a fix that waits
 	for _, e := range s.fixes.Log {
 		if e.Site == "waiting" && now.Sub(e.At) < fixWait {
 			events[e.EventID] = true
+			threads[e.Thread] = true
 		}
 	}
 	s.mu.Unlock()
-	threads := map[string]bool{}
 	for id := range events {
 		ok, err := s.site.LineupSynced(id)
 		if err != nil || !ok {
@@ -408,7 +433,6 @@ func (s *Server) retryFixes() {
 		for i := range s.fixes.Log {
 			if e := &s.fixes.Log[i]; e.EventID == id && e.Site == "waiting" {
 				e.Site, e.Note = "same", ""
-				threads[e.Thread] = true
 			}
 		}
 		s.saveFixesLocked()
@@ -419,7 +443,8 @@ func (s *Server) retryFixes() {
 		if err != nil {
 			continue
 		}
-		s.fixFinish(thread, asker) // nothing happens if they wrote again since
+		s.fixFinish(thread, asker)     // nothing happens if they wrote again since
+		s.fixKeepUnread(thread, asker) // still waiting: it stays unread
 	}
 }
 
