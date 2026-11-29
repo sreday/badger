@@ -22,7 +22,14 @@ type Mission struct {
 	Minutes int
 	How     string
 	Links   []string
+	// Reach: outreach, time-sensitive. Minutes from midnight in the
+	// audience's own time (the event's city; New York for Conf42 and
+	// generic): mid-morning, when people read and answer.
+	Reach int
 }
+
+// reachMorning: 10:00 in the audience's time, the inbox's best hour.
+const reachMorning = 10 * 60
 
 const (
 	howGeneral  = "Friendly, energetic, community tone, not corporate. Open with a short question about real incident or on-call life, invite readers to see themselves, list the roles inline with emojis, then the event name and city, date, venue, focus areas, a short call to action and the registration link. Add a video or a catchy meme. Tag the speakers."
@@ -36,7 +43,7 @@ const (
 // playbook. Only work a remote assistant does.
 var catalogue = []Mission{
 	// In-person events: SREday, LLMday, PLATFORMday, PEC.
-	{ID: "ip-outreach", Name: "Speaker outreach for gaps", Set: "inperson", From: -70, To: -28, Repeat: "daily", Links: []string{"cfp", "fasttrack"},
+	{ID: "ip-outreach", Reach: reachMorning, Name: "Speaker outreach for gaps", Set: "inperson", From: -70, To: -28, Repeat: "daily", Links: []string{"cfp", "fasttrack"},
 		How: "Find and invite speakers for the open slots. Invited speakers submit through the fast track page; everyone else through the CFP."},
 	{ID: "ip-li-event", Name: "Create the LinkedIn event, publish as a post", Set: "inperson", From: -60, To: -30, Links: []string{"event", "mediakit"},
 		How: "Create the event on the conference's LinkedIn page, then publish it as a post."},
@@ -47,17 +54,17 @@ var catalogue = []Mission{
 	{ID: "ip-teasers", Name: "Share teasers with speakers", Set: "inperson", From: -21, To: -14, Links: []string{"teasers"},
 		How: "Send each speaker their teaser card and ask them to post it."},
 	{ID: "ip-speaker-posts", Name: "Separate post for each speaker", Set: "inperson", From: -28, To: 0, Repeat: "daily", Links: []string{"thumbs", "event"}, How: howSpeaker},
-	{ID: "ip-heroes", Name: "Chase sleeping Community Heroes", Set: "inperson", From: -28, To: 0, Repeat: "weekly", Links: []string{"status", "communityhero"},
+	{ID: "ip-heroes", Reach: reachMorning, Name: "Chase sleeping Community Heroes", Set: "inperson", From: -28, To: 0, Repeat: "weekly", Links: []string{"status", "communityhero"},
 		How: "On the status page's Heroes tab: anyone with no form a day after their Luma email needs a nudge."},
 	{ID: "ip-next-week", Name: "\"Next week\" post", Set: "inperson", From: -9, To: -5, Links: []string{"event"}, How: "A short LinkedIn post: the conference is next week."},
 	{ID: "ip-this-week", Name: "\"This week\" post", Set: "inperson", Monday: true, Links: []string{"event"}, How: "A short LinkedIn post on the Monday of the conference week."},
 	{ID: "ip-tomorrow", Name: "\"Tomorrow\" post", Set: "inperson", From: -1, To: -1, Links: []string{"event"}, How: "A short LinkedIn post the day before the conference."},
 	{ID: "ip-approve-heroes", Name: "Approve Community Heroes on Luma", Set: "inperson", From: 1, To: 3, Links: []string{"luma", "status"}},
-	{ID: "ip-decks", Name: "Chase missing slide decks", Set: "inperson", From: 1, To: 7, Links: []string{"deckdump", "event"},
+	{ID: "ip-decks", Reach: reachMorning, Name: "Chase missing slide decks", Set: "inperson", From: 1, To: 7, Links: []string{"deckdump", "event"},
 		How: "Ask the speakers whose slides are still missing to upload them on the deck dump page."},
 
 	// Conf42 (online): its own set, never mixed with the in-person one.
-	{ID: "c42-outreach", Name: "Outreach to additional speakers for gaps", Set: "conf42", From: -45, To: -35, Repeat: "daily", Links: []string{"cfp"}},
+	{ID: "c42-outreach", Reach: reachMorning, Name: "Outreach to additional speakers for gaps", Set: "conf42", From: -45, To: -35, Repeat: "daily", Links: []string{"cfp"}},
 	{ID: "c42-review", Name: "Export and review submissions from cfp.ninja", Set: "conf42", From: -33, To: -27, Links: []string{"cfp"}},
 	{ID: "c42-publish", Name: "Publish conference", Set: "conf42", From: -27, To: -23, Links: []string{"event"}},
 	{ID: "c42-onboard", Name: "Onboard selected speakers", Set: "conf42", From: -27, To: -21, Links: []string{"event", "record"}},
@@ -85,7 +92,7 @@ var catalogue = []Mission{
 	{ID: "g-follow-conf42", Name: "Invite people to follow Conf42 (limit 250)", Set: "generic", Brand: "conf42", Repeat: "weekly", How: howFollow},
 	{ID: "g-follow-llmday", Name: "Invite people to follow LLMday (limit 100)", Set: "generic", Brand: "llmday", Repeat: "weekly", How: howFollow},
 	{ID: "g-follow-platformday", Name: "Invite people to follow PLATFORMday (limit 100)", Set: "generic", Brand: "platformday", Repeat: "weekly", How: howFollow},
-	{ID: "g-outreach", Name: "Speaker outreach", Set: "generic", Repeat: "daily", Minutes: 120},
+	{ID: "g-outreach", Reach: reachMorning, Name: "Speaker outreach", Set: "generic", Repeat: "daily", Minutes: 120},
 	{ID: "g-newsletter", Name: "Newsletter", Set: "generic", Repeat: "weekly", Minutes: 90},
 	{ID: "g-meetup", Name: "Meetup blast", Set: "generic", Repeat: "weekly", Minutes: 30},
 	{ID: "g-community", Name: "Community post (WhatsApp / Discord)", Set: "generic", Repeat: "weekly", Minutes: 30},

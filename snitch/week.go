@@ -25,6 +25,9 @@ type taskView struct {
 	Short    string // the event without its brand
 	Full     string // the event's whole name: SREday Campinas 2026 Q4
 	Tip      string
+	Cal      string // time-sensitive: an Add to calendar link
+	Clock    string // time-sensitive: the time, "15:00"
+	Link     string // the first link, as the note tab's strip shows it
 }
 
 type dayView struct {
@@ -144,6 +147,12 @@ type personLink struct{ Name, URL, PIN string }
 func taskViewOf(t *Task, now time.Time) taskView {
 	spent := t.Spent(now)
 	v := taskView{Task: t, Time: fmtMin(t.Minutes), Spent: fmtMin(int(spent.Minutes())), SpentSec: int(spent.Seconds()), State: t.State(), Full: fullEvent(t.Event, t.EventName)}
+	if t.TimeOn {
+		v.Clock = clockText(t.TimeAt)
+	}
+	if len(t.Links) > 0 {
+		v.Link = linkText(t.Links[0].URL)
+	}
 	over := int(spent.Minutes()) - t.Minutes
 	switch v.State {
 	case "":
@@ -194,6 +203,7 @@ func (s *Server) days(p Person, w *Week, mon, now time.Time) []dayView {
 		for _, t := range w.Tasks {
 			if t.Day == d {
 				tv := taskViewOf(t, now)
+				tv.Cal = calendarURL(t, date, s.personTZ(p))
 				tv.Rows, tv.Slot, tv.Short = strconv.FormatFloat(float64(t.Minutes)/30, 'f', -1, 64), t.Start/30, shortEvent(t.Brand, t.EventName)
 				tv.End = (t.Start + t.Minutes + 29) / 30
 				tv.Tip = t.Name + ", " + tv.Time
@@ -648,6 +658,42 @@ func (s *Server) handleAction(rw http.ResponseWriter, r *http.Request) {
 			fail(http.StatusConflict, "No room for it on the right")
 			return
 		}
+	case "link":
+		// The strip under a pill: the mission's own place to work in. Empty
+		// takes the first link off.
+		if !needTask() {
+			return
+		}
+		raw := strings.TrimSpace(r.FormValue("url"))
+		switch {
+		case raw == "":
+			if len(t.Links) > 0 {
+				t.Links = t.Links[1:]
+			}
+		default:
+			u, ok := cleanLink(raw)
+			if !ok {
+				fail(http.StatusBadRequest, "That doesn't look like a web address")
+				return
+			}
+			if len(t.Links) == 0 {
+				t.Links = []Link{{"Link", u}}
+			} else if t.Links[0].URL != u {
+				t.Links[0] = Link{"Link", u}
+			}
+		}
+	case "timesens":
+		// Time-sensitive, at a time in the worker's own day. A time typed by
+		// hand is no longer the audience's default.
+		if !needTask() {
+			return
+		}
+		t.TimeOn = r.FormValue("on") == "1"
+		if at, ok := parseClock(r.FormValue("at")); ok && at != t.TimeAt {
+			t.TimeAt, t.TimeWhy = at, ""
+		} else if t.TimeOn && t.TimeAt == 0 && t.TimeWhy == "" {
+			t.TimeAt = 10 * 60
+		}
 	case "daysens", "priority":
 		// The note tab's ticks: Day-sensitive (it has to be done on its own
 		// day) and Prioritize (it goes first).
@@ -674,6 +720,10 @@ func (s *Server) handleAction(rw http.ResponseWriter, r *http.Request) {
 			return
 		}
 		nt.Day, nt.Start, nt.Minutes = day, at, length
+		if m, ok := s.mission(nt.Mission); ok {
+			mon, _ := mondayOf(wid)
+			setReach(nt, m.Reach, s.personTZ(p), mon.AddDate(0, 0, day))
+		}
 		w.Tasks = append(w.Tasks, nt)
 	case "move":
 		if !needTask() || !open(day) {

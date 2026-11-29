@@ -133,6 +133,7 @@ func (s *Server) handleMe(rw http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			mt := meTask{taskView: taskViewOf(t, now)}
+			mt.Cal = calendarURL(t, mon.AddDate(0, 0, d), loc)
 			given += t.Minutes
 			spent += int(t.Spent(now).Minutes())
 			switch {

@@ -1046,3 +1046,54 @@ func TestCopyGroup(t *testing.T) {
 		t.Fatalf("copy onto a past day: %d", r.code)
 	}
 }
+
+func TestLinkStripAndTimeSensitive(t *testing.T) {
+	s, h, _ := testServer(t) // Wednesday
+	do := func(action string, kv ...string) reply {
+		f := url.Values{"p": {"anya"}, "w": {"2026-W47"}}
+		for i := 0; i+1 < len(kv); i += 2 {
+			f.Set(kv[i], kv[i+1])
+		}
+		return call(t, h, "POST", "/admin/"+action, f, admin)
+	}
+	// Outreach lands time-sensitive: 10:00 in Campinas, in the worker's own time.
+	do("place", "mission", "ip-heroes", "event", campinas.ID, "day", "2", "start", "0")
+	w := s.st.week("anya", "2026-W47")
+	a := w.Tasks[0]
+	sp, _ := time.LoadLocation("America/Sao_Paulo")
+	p, _ := s.st.person("anya")
+	want := time.Date(2026, 11, 18, 10, 0, 0, 0, sp).In(s.personTZ(p))
+	if !a.TimeOn || a.TimeAt != want.Hour()*60+want.Minute() || a.TimeWhy != "10:00 in Campinas" {
+		t.Fatalf("outreach time: %v %d %q", a.TimeOn, a.TimeAt, a.TimeWhy)
+	}
+	// Anything else is not.
+	do("place", "mission", "ip-teasers", "event", campinas.ID, "day", "3", "start", "0")
+	b := w.Tasks[1]
+	if b.TimeOn || len(b.Links) == 0 || !strings.HasSuffix(b.Links[0].URL, "teasers/") {
+		t.Fatalf("teasers: time %v, links %v", b.TimeOn, b.Links)
+	}
+	if r := do("timesens", "task", b.ID, "on", "1", "at", "16:30"); r.code != 204 || !b.TimeOn || b.TimeAt != 16*60+30 {
+		t.Fatalf("time on: %d %v %d", r.code, b.TimeOn, b.TimeAt)
+	}
+	if r := do("timesens", "task", a.ID, "on", "1", "at", "09:15"); r.code != 204 || a.TimeWhy != "" {
+		t.Fatalf("a time typed by hand keeps the city default: %q", a.TimeWhy)
+	}
+	r := call(t, h, "GET", "/?p=anya&w=2026-W47", nil, admin)
+	if !strings.Contains(r.body, "calendar.google.com/calendar/render") || !strings.Contains(r.body, `value="16:30"`) {
+		t.Fatal("no calendar link or time on the note tab")
+	}
+	// The link strip: a typed address, without https://; junk is refused; empty takes it off.
+	if r := do("link", "task", b.ID, "url", "www.sreday.com/x/teasers/"); r.code != 204 || b.Links[0].URL != "https://www.sreday.com/x/teasers/" {
+		t.Fatalf("link: %d %v", r.code, b.Links)
+	}
+	if r := do("link", "task", b.ID, "url", "not a link"); r.code != 400 {
+		t.Fatalf("junk link: %d", r.code)
+	}
+	n := len(b.Links)
+	if r := do("link", "task", b.ID, "url", ""); r.code != 204 || len(b.Links) != n-1 {
+		t.Fatalf("empty link: %d, %d links", r.code, len(b.Links))
+	}
+	if r := do("timesens", "task", b.ID, "on", "0", "at", "16:30"); r.code != 204 || b.TimeOn {
+		t.Fatal("time off")
+	}
+}

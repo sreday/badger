@@ -28,6 +28,9 @@
     .clock .t.over { color: #b42318; }
     .mnote { margin-top: 10px; padding: 9px 12px; border-radius: 12px; background: rgba(255,255,255,.75); font-size: .9rem; font-weight: 600; white-space: pre-wrap; }
     .mnote b { font-size: .7rem; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); display: block; }
+    .musts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+    .must { padding: 4px 11px; border-radius: 999px; font-size: .78rem; font-weight: 800; color: var(--bt); background: color-mix(in srgb, var(--bs) 20%, #fff); }
+    a.must.cal { color: #fff; background: var(--bs); text-decoration: none; }
     .how { margin-top: 10px; font-size: .86rem; }
     .how summary { cursor: pointer; font-weight: 800; color: var(--bt); }
     .how p { margin-top: 6px; }
@@ -66,6 +69,7 @@
                 <div><div class="pn">{{.Name}}</div>{{if .Full}}<div class="pe">{{.Full}}</div>{{end}}</div>
                 <div class="clock"><span class="t" data-sec="{{.SpentSec}}" data-given="{{.Minutes}}"{{if eq .State "running"}} data-run="1"{{end}}>0:00</span><span class="sub">of {{.Time}}</span></div>
             </div>
+            {{if or .DaySensitive .TimeOn}}<div class="musts">{{if .DaySensitive}}<span class="must">Has to be completed today</span>{{end}}{{if .TimeOn}}<span class="must">Time-sensitive: {{.Clock}}{{with .TimeWhy}} ({{.}}){{end}}</span>{{with .Cal}}<a class="must cal" href="{{.}}" target="_blank" rel="noopener">Add to calendar</a>{{end}}{{end}}</div>{{end}}
             {{if .Note}}<div class="mnote"><b>Note</b>{{.Note}}</div>{{end}}
             {{if .How}}<details class="how"><summary>How to</summary><p>{{.How}}</p></details>{{end}}
             {{if .Links}}<div class="chips">{{range .Links}}<a href="{{.URL}}" target="_blank" rel="noopener">{{.Label}}</a>{{end}}</div>{{end}}

@@ -53,8 +53,14 @@ type Task struct {
 	DaySensitive bool `json:",omitempty"`
 	// Priority: the mission goes first, before the others of its day.
 	Priority bool `json:",omitempty"`
-	How      string
-	Links    []Link
+	// TimeOn: time-sensitive, to be done at TimeAt (minutes from midnight,
+	// in the worker's own time). TimeWhy says why, for outreach: "10:00 in
+	// Campinas", the audience's time it was set from.
+	TimeOn  bool   `json:",omitempty"`
+	TimeAt  int    `json:",omitempty"`
+	TimeWhy string `json:",omitempty"`
+	How     string
+	Links   []Link
 
 	Segs     []Seg
 	Done     bool
