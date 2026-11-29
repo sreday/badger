@@ -634,6 +634,7 @@ type Binned struct {
 	Week    string
 	Name    string
 	Brand   string
+	Family  string // "inperson" or "conf42" for a task every brand shares; "" otherwise
 	At      time.Time
 }
 
@@ -645,9 +646,9 @@ func (st *Store) saveBins() error {
 }
 
 // binnedBy: the week a task was binned in, "" when it wasn't.
-func (st *Store) binnedIn(mission string) string {
+func (st *Store) binnedIn(mission, family string) string {
 	for _, b := range st.bins {
-		if b.Mission == mission {
+		if b.Mission == mission && (b.Family == "" || b.Family == family) {
 			return b.Week
 		}
 	}

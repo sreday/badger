@@ -741,7 +741,7 @@
         if (!el) return;
         if (mode === 'notes') { e.preventDefault(); return; } // Notes: the week stays as it is
         drag = el.dataset.task ? { task: el.dataset.task, r: +el.dataset.r, grab: e.clientX - el.getBoundingClientRect().left }
-             : el.dataset.unbin ? { unbin: el.dataset.unbin, r: 1, grab: 0 }
+             : el.dataset.unbin ? { unbin: el.dataset.unbin, fam: el.dataset.fam || '', r: 1, grab: 0 }
                                 : { mission: el.dataset.mission, event: el.dataset.event || '', r: 1, grab: 0 };
         if (!drag.task) document.body.classList.add('shelfdrag'); // the bin shows while a task from the shelf is held
         // one of several picked tasks: the whole group travels with it
@@ -827,8 +827,8 @@
         const t = target(e);
         if (!t) return;
         e.preventDefault();
-        if (t.classList.contains('binbar')) { const m = drag.mission; endDrag(); act('bin', { mission: m }); return; }
-        if (drag.unbin) { const m = drag.unbin; endDrag(); act('unbin', { mission: m }); return; }
+        if (t.classList.contains('binbar')) { const m = drag.mission, ev = drag.event || ''; endDrag(); act('bin', { mission: m, event: ev }); return; }
+        if (drag.unbin) { const m = drag.unbin, f = drag.fam || ''; endDrag(); act('unbin', { mission: m, fam: f }); return; }
         const d = drag, copy = copying(e);
         const lane = t.classList.contains('lane');
         const b = lane ? pushTarget(e) : null, a = lane && !b ? afterTarget(e) : null;
@@ -1354,7 +1354,7 @@
         </div>
         {{end}}
         <div class="hintbox{{if not .Hints}} clear{{end}}" aria-live="off">{{range $i, $h := .Hints}}<span{{if not $i}} class="on"{{end}} title="{{$h}}"><em>{{$h}}</em></span>{{else}}<span class="on"><em>No problems spotted</em></span>{{end}}{{if gt (len .Hints) 1}}<i class="hn"><button data-hint="-1" aria-label="Previous hint">‹</button><b>1 / {{len .Hints}}</b><button data-hint="1" aria-label="Next hint">›</button></i>{{end}}</div>
-        <div class="binbar{{if .Bin}} has{{end}}"><b>Bin</b><span class="binhow">Drop a task here to suggest it should not be proposed next week. You can drag it back in if you change your mind.</span>{{range .Bin}}<div class="chip b-{{.Brand}} binned"{{if .Back}} draggable="true"{{end}} data-unbin="{{.Mission}}" data-name="{{.Name}}" title="{{if .Back}}Let go this week. Drag it back up to keep it{{else}}Let go in this week{{end}}">{{.Name}}</div>{{end}}</div>
+        <div class="binbar{{if .Bin}} has{{end}}"><b>Bin</b><span class="binhow">Drop a task here to suggest it should not be proposed next week. You can drag it back in if you change your mind.</span>{{range .Bin}}<div class="chip b-{{.Brand}} binned"{{if .Back}} draggable="true"{{end}} data-unbin="{{.Mission}}" data-fam="{{.Family}}" data-name="{{.Name}}" title="{{if .Back}}Let go this week. Drag it back up to keep it{{else}}Let go in this week{{end}}">{{.Name}}</div>{{end}}</div>
     </div>
 </section>
 {{else}}

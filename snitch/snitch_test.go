@@ -1580,3 +1580,41 @@ func TestInsertAtSpreadsTheDay(t *testing.T) {
 		t.Fatalf("a full day trims the newcomer: %d %v", length, ok)
 	}
 }
+
+// A task every brand shares is binned per family: binned on an in-person
+// brand it leaves all in-person brands and stays on Conf42.
+func TestBinStaysInItsFamily(t *testing.T) {
+	s, h, _ := testServer(t)
+	mon, _ := mondayOf("2026-W47")
+	where := func() (has map[string]bool, ev map[string]string) {
+		has, ev = map[string]bool{}, map[string]string{}
+		for _, tab := range s.shelf(mon, s.now()) {
+			if tab.Key == "generic" && tab.Name != "General" {
+				t.Fatalf("the tab is called %q", tab.Name)
+			}
+			for _, e := range tab.Events {
+				for _, it := range e.Items {
+					if it.Mission == "lu-guests" {
+						has[tab.Key], ev[tab.Key] = true, e.ID
+					}
+				}
+			}
+		}
+		return
+	}
+	has, ev := where()
+	if !has["sreday"] || !has["conf42"] {
+		t.Skipf("the shared task is not on both families in the test events: %v", has)
+	}
+	r := call(t, h, "POST", "/admin/bin", url.Values{"p": {"anya"}, "w": {"2026-W47"}, "mission": {"lu-guests"}, "event": {ev["sreday"]}}, admin)
+	if r.code != 204 {
+		t.Fatalf("bin: %d %s", r.code, r.body)
+	}
+	if has, _ = where(); has["sreday"] || has["llmday"] || has["platformday"] || !has["conf42"] {
+		t.Fatalf("binned on SREday it must leave the in-person brands only: %v", has)
+	}
+	r = call(t, h, "POST", "/admin/unbin", url.Values{"p": {"anya"}, "w": {"2026-W47"}, "mission": {"lu-guests"}, "fam": {"inperson"}}, admin)
+	if has, _ = where(); r.code != 204 || !has["sreday"] {
+		t.Fatalf("dragged back: %d %v", r.code, has)
+	}
+}

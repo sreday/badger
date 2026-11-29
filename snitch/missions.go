@@ -194,7 +194,7 @@ var catalogue = []Mission{
 }
 
 var tabs = []struct{ Key, Name string }{
-	{"generic", "Generic"}, {"sreday", "SREday"}, {"llmday", "LLMday"}, {"platformday", "PLATFORMday"}, {"conf42", "Conf42"}, {"reliaburger", "Reliaburger"},
+	{"generic", "General"}, {"sreday", "SREday"}, {"llmday", "LLMday"}, {"platformday", "PLATFORMday"}, {"conf42", "Conf42"}, {"reliaburger", "Reliaburger"},
 }
 
 // flatTabs have no events: their tasks are one list (Generic, and
@@ -250,6 +250,20 @@ func (m Mission) fits(brand string) bool {
 		return m.Tab == brand
 	}
 	return false
+}
+
+// family: a task shared by every brand is binned per family (Marek
+// 2026-11-29): binned on an in-person brand it goes from SREday, LLMday
+// and PLATFORMday and stays on Conf42, and the other way round. Any other
+// task lives in one family only: "".
+func (m Mission) family(brand string) string {
+	if m.Set != "all" || brand == "" {
+		return ""
+	}
+	if brand == "conf42" {
+		return "conf42"
+	}
+	return "inperson"
 }
 
 func (m Mission) generic() bool { return m.Set == "generic" || m.Set == "custom" && flatTabs[m.Tab] }
@@ -483,7 +497,7 @@ func (s *Server) shelf(mon, now time.Time) []ShelfTab {
 	gone := map[string]bool{}
 	for _, b := range s.st.bins {
 		if b.Week <= weekID(mon) {
-			gone[b.Mission] = true
+			gone[b.Mission+"/"+b.Family] = true
 		}
 	}
 	// Missions added by hand come first, the newest on top (Marek
@@ -517,7 +531,7 @@ func (s *Server) shelf(mon, now time.Time) []ShelfTab {
 		tab := ShelfTab{Key: tb.Key, Name: tb.Name}
 		if flatTabs[tb.Key] {
 			for _, m := range all {
-				if m.generic() && m.tab() == tb.Key && !gone[m.ID] && !ofBrand(m) {
+				if m.generic() && m.tab() == tb.Key && !gone[m.ID+"/"] && !ofBrand(m) {
 					brand := m.Brand
 					if brand == "" {
 						brand = "generic"
@@ -540,7 +554,7 @@ func (s *Server) shelf(mon, now time.Time) []ShelfTab {
 			}
 			se := ShelfEvent{ID: ev.ID, Name: ev.Name, Short: shortEvent(ev.Brand, ev.Name), When: whenLabel(ev, today)}
 			for _, m := range all {
-				if !m.fits(ev.Brand) || gone[m.ID] {
+				if !m.fits(ev.Brand) || gone[m.ID+"/"] || gone[m.ID+"/"+m.family(ev.Brand)] {
 					continue
 				}
 				st := m.status(ev, mon, today)
@@ -570,7 +584,7 @@ func (s *Server) shelf(mon, now time.Time) []ShelfTab {
 			}
 			// The brand's own weekly tasks sit with every one of its events.
 			for _, m := range all {
-				if ofBrand(m) && m.Brand == ev.Brand && !gone[m.ID] {
+				if ofBrand(m) && m.Brand == ev.Brand && !gone[m.ID+"/"] {
 					se.Items = append(se.Items, ShelfItem{Mission: m.ID, Name: m.short(), Full: m.Name, Brand: ev.Brand, Minutes: fmtMin(m.Minutes), theme: m.theme()})
 				}
 			}

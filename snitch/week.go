@@ -149,6 +149,7 @@ func (s *Server) calendar(p Person, mon, now time.Time, view string) []calWeek {
 // binView is a pill in the week's bin; Back: it can still be dragged back.
 type binView struct {
 	Mission, Name, Brand string
+	Family               string
 	Back                 bool
 }
 
@@ -314,7 +315,7 @@ func (s *Server) handleAdmin(rw http.ResponseWriter, r *http.Request) {
 		v.Shelf = s.shelf(mon, now)
 		for _, b := range s.st.bins {
 			if b.Week == wid {
-				v.Bin = append(v.Bin, binView{b.Mission, b.Name, b.Brand, now.Before(mon.AddDate(0, 0, 7)) || s.testing})
+				v.Bin = append(v.Bin, binView{b.Mission, b.Name, b.Brand, b.Family, now.Before(mon.AddDate(0, 0, 7)) || s.testing})
 			}
 		}
 		v.Hints = s.hintLines(w, mon, now)
@@ -522,11 +523,21 @@ func (s *Server) handleAction(rw http.ResponseWriter, r *http.Request) {
 			fail(http.StatusBadRequest, "Unknown task")
 			return
 		}
-		if s.st.binnedIn(m.ID) != "" {
+		evBrand := ""
+		for _, ev := range s.events.Get(now) {
+			if ev.ID == r.FormValue("event") {
+				evBrand = ev.Brand
+			}
+		}
+		fam := m.family(evBrand)
+		if s.st.binnedIn(m.ID, fam) != "" {
 			done()
 			return
 		}
 		brand := m.Brand
+		if brand == "" && fam != "" {
+			brand = evBrand
+		}
 		if brand == "" {
 			brand = "generic"
 			if m.Set == "custom" && !flatTabs[m.Tab] {
@@ -535,7 +546,7 @@ func (s *Server) handleAction(rw http.ResponseWriter, r *http.Request) {
 				brand = "conf42"
 			}
 		}
-		s.st.bins = append(s.st.bins, Binned{Mission: m.ID, Week: wid, Name: m.short(), Brand: brand, At: now})
+		s.st.bins = append(s.st.bins, Binned{Mission: m.ID, Week: wid, Name: m.short(), Brand: brand, Family: fam, At: now})
 		if err := s.st.saveBins(); err != nil {
 			fail(http.StatusInternalServerError, "Couldn't save: "+err.Error())
 			return
@@ -546,7 +557,7 @@ func (s *Server) handleAction(rw http.ResponseWriter, r *http.Request) {
 		// Dragged back out of the bin, during the week it was binned in.
 		id := r.FormValue("mission")
 		for i, b := range s.st.bins {
-			if b.Mission != id {
+			if b.Mission != id || b.Family != r.FormValue("fam") {
 				continue
 			}
 			if mon, _ := mondayOf(b.Week); !now.Before(mon.AddDate(0, 0, 7)) && !s.testing {
