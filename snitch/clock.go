@@ -54,6 +54,7 @@ type meView struct {
 	Error   string
 	Locked  bool   // the PIN page: too many wrong tries
 	Leads   *Leads // this week's people reached, by quality (from the humans app)
+	TZ      string // the clock this page shows times on
 }
 
 func (s *Server) cookieName(p Person) string { return "sn_" + p.Token[:8] }
@@ -117,7 +118,7 @@ func (s *Server) handleMe(rw http.ResponseWriter, r *http.Request) {
 	}
 	s.touch(p, w, now)
 
-	v := meView{Base: s.cfg.Base, Token: p.Token, Name: p.Name, Label: weekLabel(mon), Error: r.FormValue("e")}
+	v := meView{Base: s.cfg.Base, Token: p.Token, Name: p.Name, Label: weekLabel(mon), Error: r.FormValue("e"), TZ: loc.String()}
 	v.Leads = s.myLeads(p.Name, wid)
 	today := todayIndex(now, loc)
 	var running *Task
@@ -136,6 +137,7 @@ func (s *Server) handleMe(rw http.ResponseWriter, r *http.Request) {
 			mt := meTask{taskView: taskViewOf(t, now)}
 			s.dress(&mt.taskView)
 			mt.Cal = calendarURL(t, mon.AddDate(0, 0, d), loc)
+			mt.Local = localClock(t, mon.AddDate(0, 0, d), loc)
 			given += t.Minutes
 			spent += int(t.Spent(now).Minutes())
 			switch {
@@ -210,6 +212,20 @@ func (s *Server) handleMeAct(rw http.ResponseWriter, r *http.Request) {
 	w := s.st.week(p.ID, weekID(now.In(loc)))
 	s.touch(p, w, now)
 	if act == "ping" {
+		rw.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if act == "tz" {
+		// The worker confirmed the clock their browser is on (they travel).
+		tz := strings.TrimSpace(r.FormValue("tz"))
+		if _, err := time.LoadLocation(tz); err != nil || tz == "" || tz == "Local" {
+			http.Error(rw, "Unknown time zone", http.StatusBadRequest)
+			return
+		}
+		if err := s.st.setTZ(p.ID, tz); err != nil {
+			http.Error(rw, "Couldn't save, try again", http.StatusInternalServerError)
+			return
+		}
 		rw.WriteHeader(http.StatusNoContent)
 		return
 	}

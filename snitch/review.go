@@ -175,8 +175,8 @@ func (s *Server) buildReview(week string, now time.Time) *Review {
 				slipped = append(slipped, t)
 			}
 			if t.TimeOn && t.Started() {
-				at := t.Segs[0].From.In(loc)
-				if d := at.Hour()*60 + at.Minute() - t.TimeAt; d > 60 || d < -60 {
+				mon, _ := mondayOf(week)
+				if d := t.Segs[0].From.Sub(taskInstant(t, mon.AddDate(0, 0, t.Day), loc)); d > time.Hour || d < -time.Hour {
 					late++
 				}
 			}

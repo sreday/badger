@@ -22,7 +22,7 @@ type Mission struct {
 	Minutes int
 	How     string
 	Links   []string
-	// Reach: outreach, time-sensitive. Minutes from midnight in the
+	// Reach: the task has a best hour. Minutes from midnight in the
 	// audience's own time (the event's city; New York for Conf42 and
 	// generic): mid-morning, when people read and answer.
 	Reach int
@@ -39,8 +39,14 @@ type Mission struct {
 	Max   int
 }
 
-// reachMorning: 10:00 in the audience's time, the inbox's best hour.
-const reachMorning = 10 * 60
+// Best hours, on the audience's own clock (common sense, Marek
+// 2026-11-29: "allow Claude to pick the best time for each task"):
+// mail and messages mid-morning, when an inbox is read and answered;
+// LinkedIn posts at the start of the working day, when the feed is busiest.
+const (
+	reachMorning = 10 * 60
+	reachPost    = 9 * 60
+)
 
 const (
 	howGeneral  = "Friendly, energetic, community tone, not corporate. Open with a short question about real incident or on-call life, invite readers to see themselves, list the roles inline with emojis, then the event name and city, date, venue, focus areas, a short call to action and the registration link. Add a video or a catchy meme. Tag the speakers."
@@ -56,20 +62,20 @@ var catalogue = []Mission{
 	// In-person events: SREday, LLMday, PLATFORMday, PEC.
 	{ID: "ip-outreach", Short: "Speaker outreach", Where: "LinkedIn / email", Per30: 10, Unit: "speakers", Reach: reachMorning, Name: "Speaker outreach for gaps", Set: "inperson", From: -70, To: -28, Repeat: "daily", Links: []string{"cfp", "fasttrack"},
 		How: "Find and invite speakers for the open slots. Invited speakers submit through the fast track page; everyone else through the CFP."},
-	{ID: "ip-li-event", Short: "LinkedIn event", Where: "Company LinkedIn", Name: "Create the LinkedIn event, publish as a post", Set: "inperson", From: -60, To: -30, Links: []string{"event", "mediakit"},
+	{ID: "ip-li-event", Reach: reachPost, Short: "LinkedIn event", Where: "Company LinkedIn", Name: "Create the LinkedIn event, publish as a post", Set: "inperson", From: -60, To: -30, Links: []string{"event", "mediakit"},
 		How: "Create the event on the conference's LinkedIn page, then publish it as a post."},
-	{ID: "ip-general", Short: "Announcement post", Where: "Company LinkedIn", Name: "General post announcing the conference", Set: "inperson", From: -35, To: -25, Links: []string{"event", "mediakit"}, How: howGeneral},
-	{ID: "ip-carousel", Short: "Speaker carousel", Where: "Company LinkedIn", Name: "Carousel tagging speakers", Set: "inperson", From: -35, To: -25, Links: []string{"carousel", "event"}, How: howCarousel},
-	{ID: "ip-onboard", Short: "Onboard speakers", Where: "Email", Name: "Onboard speakers", Set: "inperson", From: -28, To: -14, Links: []string{"onboarding", "event"},
+	{ID: "ip-general", Reach: reachPost, Short: "Announcement post", Where: "Company LinkedIn", Name: "General post announcing the conference", Set: "inperson", From: -35, To: -25, Links: []string{"event", "mediakit"}, How: howGeneral},
+	{ID: "ip-carousel", Reach: reachPost, Short: "Speaker carousel", Where: "Company LinkedIn", Name: "Carousel tagging speakers", Set: "inperson", From: -35, To: -25, Links: []string{"carousel", "event"}, How: howCarousel},
+	{ID: "ip-onboard", Reach: reachMorning, Short: "Onboard speakers", Where: "Email", Name: "Onboard speakers", Set: "inperson", From: -28, To: -14, Links: []string{"onboarding", "event"},
 		How: "Send every confirmed speaker the onboarding email and chase the ones who haven't answered."},
-	{ID: "ip-teasers", Short: "Send teasers", Where: "Email", Name: "Share teasers with speakers", Set: "inperson", From: -21, To: -14, Links: []string{"teasers"},
+	{ID: "ip-teasers", Reach: reachMorning, Short: "Send teasers", Where: "Email", Name: "Share teasers with speakers", Set: "inperson", From: -21, To: -14, Links: []string{"teasers"},
 		How: "Send each speaker their teaser card and ask them to post it."},
-	{ID: "ip-speaker-posts", Short: "Speaker posts", Where: "Company LinkedIn", Per30: 3, Unit: "posts", Name: "Separate post for each speaker", Set: "inperson", From: -28, To: 0, Repeat: "daily", Links: []string{"thumbs", "event"}, How: howSpeaker},
+	{ID: "ip-speaker-posts", Reach: reachPost, Short: "Speaker posts", Where: "Company LinkedIn", Per30: 3, Unit: "posts", Name: "Separate post for each speaker", Set: "inperson", From: -28, To: 0, Repeat: "daily", Links: []string{"thumbs", "event"}, How: howSpeaker},
 	{ID: "ip-heroes", Short: "Chase Heroes", Where: "Email", Reach: reachMorning, Name: "Chase sleeping Community Heroes", Set: "inperson", From: -28, To: 0, Repeat: "weekly", Links: []string{"status", "communityhero"},
 		How: "On the status page's Heroes tab: anyone with no form a day after their Luma email needs a nudge."},
-	{ID: "ip-next-week", Short: "\"Next week\" post", Where: "Company LinkedIn", Name: "\"Next week\" post", Set: "inperson", From: -9, To: -5, Links: []string{"event"}, How: "A short LinkedIn post: the conference is next week."},
-	{ID: "ip-this-week", Short: "\"This week\" post", Where: "Company LinkedIn", Name: "\"This week\" post", Set: "inperson", Monday: true, Links: []string{"event"}, How: "A short LinkedIn post on the Monday of the conference week."},
-	{ID: "ip-tomorrow", Short: "\"Tomorrow\" post", Where: "Company LinkedIn", Name: "\"Tomorrow\" post", Set: "inperson", From: -1, To: -1, Links: []string{"event"}, How: "A short LinkedIn post the day before the conference."},
+	{ID: "ip-next-week", Reach: reachPost, Short: "\"Next week\" post", Where: "Company LinkedIn", Name: "\"Next week\" post", Set: "inperson", From: -9, To: -5, Links: []string{"event"}, How: "A short LinkedIn post: the conference is next week."},
+	{ID: "ip-this-week", Reach: reachPost, Short: "\"This week\" post", Where: "Company LinkedIn", Name: "\"This week\" post", Set: "inperson", Monday: true, Links: []string{"event"}, How: "A short LinkedIn post on the Monday of the conference week."},
+	{ID: "ip-tomorrow", Reach: reachPost, Short: "\"Tomorrow\" post", Where: "Company LinkedIn", Name: "\"Tomorrow\" post", Set: "inperson", From: -1, To: -1, Links: []string{"event"}, How: "A short LinkedIn post the day before the conference."},
 	{ID: "ip-approve-heroes", Short: "Approve Heroes", Where: "Luma", Name: "Approve Community Heroes on Luma", Set: "inperson", From: 1, To: 3, Links: []string{"luma", "status"}},
 	{ID: "ip-decks", Short: "Chase slide decks", Where: "Email", Reach: reachMorning, Name: "Chase missing slide decks", Set: "inperson", From: 1, To: 7, Links: []string{"deckdump", "event"},
 		How: "Ask the speakers whose slides are still missing to upload them on the deck dump page."},
@@ -78,24 +84,24 @@ var catalogue = []Mission{
 	{ID: "c42-outreach", Short: "Speaker outreach", Where: "LinkedIn / email", Per30: 10, Unit: "speakers", Reach: reachMorning, Name: "Outreach to additional speakers for gaps", Set: "conf42", From: -45, To: -35, Repeat: "daily", Links: []string{"cfp"}},
 	{ID: "c42-review", Short: "Review CFP", Where: "cfp.ninja", Name: "Export and review submissions from cfp.ninja", Set: "conf42", From: -33, To: -27, Links: []string{"cfp"}},
 	{ID: "c42-publish", Short: "Publish conference", Name: "Publish conference", Set: "conf42", From: -27, To: -23, Links: []string{"event"}},
-	{ID: "c42-onboard", Short: "Onboard speakers", Where: "Email", Name: "Onboard selected speakers", Set: "conf42", From: -27, To: -21, Links: []string{"event", "record"}},
-	{ID: "c42-teasers", Short: "Send teasers", Where: "Email", Name: "Share teasers with speakers", Set: "conf42", From: -23, To: -19, Links: []string{"teasers"}},
-	{ID: "c42-posts", Short: "Speaker posts", Where: "Company LinkedIn", Per30: 3, Unit: "posts", Name: "Publish speaker announcements and conference posts", Set: "conf42", From: -21, To: -10, Repeat: "daily", Links: []string{"thumbs", "carousel", "event"}, How: howSpeaker},
+	{ID: "c42-onboard", Reach: reachMorning, Short: "Onboard speakers", Where: "Email", Name: "Onboard selected speakers", Set: "conf42", From: -27, To: -21, Links: []string{"event", "record"}},
+	{ID: "c42-teasers", Reach: reachMorning, Short: "Send teasers", Where: "Email", Name: "Share teasers with speakers", Set: "conf42", From: -23, To: -19, Links: []string{"teasers"}},
+	{ID: "c42-posts", Reach: reachPost, Short: "Speaker posts", Where: "Company LinkedIn", Per30: 3, Unit: "posts", Name: "Publish speaker announcements and conference posts", Set: "conf42", From: -21, To: -10, Repeat: "daily", Links: []string{"thumbs", "carousel", "event"}, How: howSpeaker},
 	{ID: "c42-factory", Short: "Video factory", Name: "Activate the factory, review uploaded videos", Set: "conf42", From: -7, To: -3, Repeat: "daily", Links: []string{"factory", "record"}},
 	{ID: "c42-certs", Short: "Speaker certificates", Where: "Email", Name: "Issue speaker certificates, handle corrections", Set: "conf42", From: 5, To: 7, Links: []string{"event"}},
 
 	// Luma: the same for every event, in-person and Conf42.
 	{ID: "lu-guests", Short: "Luma guests", Where: "Luma", Name: "Luma: approve guests, answer questions", Set: "all", From: -30, To: 0, Repeat: "daily", Links: []string{"luma"},
 		How: "Approve or decline pending guests and answer their questions."},
-	{ID: "lu-invite", Short: "Luma invites", Where: "Luma", Name: "Luma: invite past guests", Set: "all", From: -30, To: -10, Repeat: "weekly", Links: []string{"luma"},
+	{ID: "lu-invite", Reach: reachMorning, Short: "Luma invites", Where: "Luma", Name: "Luma: invite past guests", Set: "all", From: -30, To: -10, Repeat: "weekly", Links: []string{"luma"},
 		How: "Invite the past guests of the same city (or, for Conf42, of the same topic) with Luma's \"Invite past guests\"."},
-	{ID: "lu-blast", Short: "Luma blast", Where: "Luma", Name: "Luma: blast to invited guests", Set: "all", From: -9, To: -5, Links: []string{"luma"},
+	{ID: "lu-blast", Reach: reachMorning, Short: "Luma blast", Where: "Luma", Name: "Luma: blast to invited guests", Set: "all", From: -9, To: -5, Links: []string{"luma"},
 		How: "Send a blast to the people who were invited and haven't accepted yet."},
-	{ID: "lu-newsletter", Short: "Luma newsletter", Where: "Luma", Name: "Luma: calendar newsletter", Set: "all", From: -9, To: -5, Links: []string{"luma"},
+	{ID: "lu-newsletter", Reach: reachMorning, Short: "Luma newsletter", Where: "Luma", Name: "Luma: calendar newsletter", Set: "all", From: -9, To: -5, Links: []string{"luma"},
 		How: "Send the Luma calendar newsletter about the event."},
-	{ID: "lu-reminder", Short: "Luma reminder", Where: "Luma", Name: "Luma: reminder blast", Set: "all", From: -1, To: -1, Links: []string{"luma"},
+	{ID: "lu-reminder", Reach: reachMorning, Short: "Luma reminder", Where: "Luma", Name: "Luma: reminder blast", Set: "all", From: -1, To: -1, Links: []string{"luma"},
 		How: "The day before: a short reminder blast to everyone registered (where, when, what to bring)."},
-	{ID: "lu-thanks", Short: "Luma thank-you", Where: "Luma", Name: "Luma: thank-you blast", Set: "all", From: 1, To: 3, Links: []string{"luma"},
+	{ID: "lu-thanks", Reach: reachMorning, Short: "Luma thank-you", Where: "Luma", Name: "Luma: thank-you blast", Set: "all", From: 1, To: 3, Links: []string{"luma"},
 		How: "A short thank-you blast to the guests after the event."},
 
 	// Generic: no event.
@@ -104,9 +110,9 @@ var catalogue = []Mission{
 	{ID: "g-follow-llmday", Short: "LinkedIn follow invites", Where: "Company LinkedIn", Per30: 50, Unit: "invites", Max: 100, Name: "Invite people to follow LLMday (limit 100)", Set: "generic", Brand: "llmday", Repeat: "weekly", How: howFollow},
 	{ID: "g-follow-platformday", Short: "LinkedIn follow invites", Where: "Company LinkedIn", Per30: 50, Unit: "invites", Max: 100, Name: "Invite people to follow PLATFORMday (limit 100)", Set: "generic", Brand: "platformday", Repeat: "weekly", How: howFollow},
 	{ID: "g-outreach", Short: "Speaker outreach", Where: "LinkedIn / email", Per30: 10, Unit: "speakers", Reach: reachMorning, Name: "Speaker outreach", Set: "generic", Repeat: "daily", Minutes: 120},
-	{ID: "g-newsletter", Short: "Newsletter", Name: "Newsletter", Set: "generic", Repeat: "weekly", Minutes: 90},
-	{ID: "g-meetup", Short: "Meetup blast", Where: "Meetup", Name: "Meetup blast", Set: "generic", Repeat: "weekly", Minutes: 30},
-	{ID: "g-community", Short: "Community post", Where: "WhatsApp / Discord", Name: "Community post (WhatsApp / Discord)", Set: "generic", Repeat: "weekly", Minutes: 30},
+	{ID: "g-newsletter", Reach: reachMorning, Short: "Newsletter", Name: "Newsletter", Set: "generic", Repeat: "weekly", Minutes: 90},
+	{ID: "g-meetup", Reach: reachMorning, Short: "Meetup blast", Where: "Meetup", Name: "Meetup blast", Set: "generic", Repeat: "weekly", Minutes: 30},
+	{ID: "g-community", Reach: reachMorning, Short: "Community post", Where: "WhatsApp / Discord", Name: "Community post (WhatsApp / Discord)", Set: "generic", Repeat: "weekly", Minutes: 30},
 	{ID: "g-admin", Short: "Admin / other", Name: "Admin / other", Set: "generic", Repeat: "daily", Minutes: 60},
 }
 

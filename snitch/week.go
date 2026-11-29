@@ -26,7 +26,8 @@ type taskView struct {
 	Full     string // the event's whole name: SREday Campinas 2026 Q4
 	Tip      string
 	Cal      string // time-sensitive: an Add to calendar link
-	Clock    string // time-sensitive: the time, "15:00"
+	Clock    string // time-sensitive: the time on its own clock, "09:00"
+	Local    string // the same moment on the worker's clock, "14:00"
 	Link     string // the first link, as the note tab's strip shows it
 	Pill     string // the gist, on the pill
 	Where    string // where the work happens
@@ -212,6 +213,7 @@ func (s *Server) days(p Person, w *Week, mon, now time.Time) []dayView {
 				tv := taskViewOf(t, now)
 				s.dress(&tv)
 				tv.Cal = calendarURL(t, date, s.personTZ(p))
+				tv.Local = localClock(t, date, s.personTZ(p))
 				tv.Rows, tv.Slot, tv.Short = strconv.FormatFloat(float64(t.Minutes)/30, 'f', -1, 64), t.Start/30, shortEvent(t.Brand, t.EventName)
 				tv.End = (t.Start + t.Minutes + 29) / 30
 				tv.Tip = t.Name + ", " + tv.Time
@@ -779,11 +781,27 @@ func (s *Server) handleAction(rw http.ResponseWriter, r *http.Request) {
 		if !needTask() {
 			return
 		}
+		// Whose clock: a place typed on the tab; nothing typed keeps it, and a
+		// task that never had one gets its audience's.
+		if place := strings.TrimSpace(r.FormValue("zone")); place != "" && !strings.EqualFold(place, t.TimePlace) {
+			z, name, ok := zoneOf(place)
+			if !ok {
+				fail(http.StatusBadRequest, "Don't know that place. Type a city, like London, NYC or Chennai")
+				return
+			}
+			t.TimeZone, t.TimePlace = z, name
+		}
 		t.TimeOn = r.FormValue("on") == "1"
-		if at, ok := parseClock(r.FormValue("at")); ok && at != t.TimeAt {
-			t.TimeAt, t.TimeWhy = at, ""
-		} else if t.TimeOn && t.TimeAt == 0 && t.TimeWhy == "" {
-			t.TimeAt = 10 * 60
+		if at, ok := parseClock(r.FormValue("at")); ok {
+			t.TimeAt = at
+		} else if t.TimeOn && t.TimeAt == 0 {
+			t.TimeAt = reachMorning
+		}
+		if t.TimeOn && t.TimeZone == "" {
+			t.TimeZone, t.TimePlace = audience(t)
+		}
+		if t.TimeOn {
+			t.DaySensitive = false // one or the other (Marek 2026-11-29)
 		}
 	case "daysens", "priority":
 		// The note tab's ticks: Day-sensitive (it has to be done on its own
@@ -793,6 +811,9 @@ func (s *Server) handleAction(rw http.ResponseWriter, r *http.Request) {
 		}
 		if action == "daysens" {
 			t.DaySensitive = r.FormValue("on") == "1"
+			if t.DaySensitive {
+				t.TimeOn = false // one or the other
+			}
 		} else {
 			t.Priority = r.FormValue("on") == "1"
 		}
@@ -812,8 +833,7 @@ func (s *Server) handleAction(rw http.ResponseWriter, r *http.Request) {
 		}
 		nt.Day, nt.Start, nt.Minutes = day, at, length
 		if m, ok := s.mission(nt.Mission); ok {
-			mon, _ := mondayOf(wid)
-			setReach(nt, m.Reach, s.personTZ(p), mon.AddDate(0, 0, day))
+			setReach(nt, m.Reach)
 		}
 		w.Tasks = append(w.Tasks, nt)
 	case "move":

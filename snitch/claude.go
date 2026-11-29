@@ -353,7 +353,7 @@ KIND "lessons" -> {"id": "...", "lessons": ["..."], "minutes": {"<task id>": 90}
 You get last week for everyone plus the lessons so far. Return the full new list of standing lessons (max 25 short lines, drop the ones that no longer hold): which missions take longer or shorter than given and by how much, what slipped, who is quick or reliable at what, what should be planned earlier. "minutes" holds a better default time for a mission only when at least two finished runs agree; multiples of 30, between 30 and 480.
 
 KIND "autofill" -> {"id": "...", "tasks": [{"mission": "<task id>", "event": "<event id or empty>", "day": 0, "minutes": 60, "note": "<optional short note>"}]}
-Fill this person's open days (day 0 = Monday ... 4 = Friday) from "candidates" only. Never touch a day marked closed. Keep each day at or under its hours, counting what is already planned. Order of importance: late missions, then missions whose window closes soonest, then the nearest events, then repeating missions, then generic ones. Don't give this person a once-only mission that is already on someone else's week. Spread daily missions over the days. Every mission starts at 30 minutes; give more only where the lessons or the mission itself clearly call for it (multiples of 30). Use the lessons for who suits what. Leave a day partly empty rather than pad it.
+Fill this person's open days (day 0 = Monday ... 4 = Friday) from "candidates" only. Never touch a day marked closed. Keep each day at or under its hours, counting what is already planned. Order of importance: late missions, then missions whose window closes soonest, then the nearest events, then repeating missions, then generic ones. Don't give this person a once-only mission that is already on someone else's week. Spread daily missions over the days. Every mission starts at 30 minutes; give more only where the lessons or the mission itself clearly call for it (multiples of 30). Use the lessons for who suits what. Leave a day partly empty rather than pad it. Tasks that reach people (posts, emails, outreach, blasts) get a best hour on their own; add \"time\": \"HH:MM\" and \"zone\": \"<city>\" only when common sense says another hour is better for the people this one reaches (never while they sleep or have dinner).
 
 KIND "ask" -> {"id": "...", "answer": "<text>"}
 Answer Mark's question about this person from the weeks given, in a few lines, with the times that back it. If the log can't answer it, say so.`
@@ -397,6 +397,8 @@ type answer struct {
 		Day     int    `json:"day"`
 		Minutes int    `json:"minutes"`
 		Note    string `json:"note"`
+		Time    string `json:"time"`
+		Zone    string `json:"zone"`
 	} `json:"tasks"`
 	Answer string `json:"answer"`
 }
@@ -478,6 +480,17 @@ func (s *Server) handleAnswers(rw http.ResponseWriter, r *http.Request) {
 					t.Minutes = m
 				}
 				t.Day, t.Note = at.Day, strings.TrimSpace(at.Note)
+				if m, ok := s.mission(t.Mission); ok {
+					setReach(t, m.Reach)
+				}
+				if clock, ok := parseClock(at.Time); ok && at.Time != "" { // Claude's own pick of the hour
+					t.TimeOn, t.TimeAt = true, clock
+					if z, name, ok := zoneOf(at.Zone); ok {
+						t.TimeZone, t.TimePlace = z, name
+					} else if t.TimeZone == "" {
+						t.TimeZone, t.TimePlace = audience(t)
+					}
+				}
 				at, length, ok := w.fit(t.Day, 0, t.Minutes, nil, s.st.dayCap(p.ID, j.Week))
 				if !ok {
 					continue // the day is full

@@ -31,6 +31,9 @@
     .musts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
     .must { padding: 4px 11px; border-radius: 999px; font-size: .78rem; font-weight: 800; color: var(--bt); background: color-mix(in srgb, var(--bs) 20%, #fff); }
     a.must.cal { color: #fff; background: var(--bs); text-decoration: none; }
+    .tzask { max-width: 760px; margin: 14px auto 0; padding: 12px 16px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: .9rem; font-weight: 600; }
+    .tzask span { flex: 1 1 260px; }
+    .tzask button { padding: 9px 14px; font-size: .84rem; border-radius: 12px; }
     .how { margin-top: 10px; font-size: .86rem; }
     .how summary { cursor: pointer; font-weight: 800; color: var(--bt); }
     .how p { margin-top: 6px; }
@@ -50,6 +53,7 @@
     {{template "brandplain" (tool "snitch" "by badger")}}
     <div class="whoami"><b>{{.Name}}</b><span class="sub">{{.Label}}</span></div>
 </header>
+<div class="tzask glass" id="tzask" data-tz="{{.TZ}}" hidden><span></span><button class="open go" data-tz-yes></button><button class="ghost" data-tz-no></button></div>
 <main data-url="{{.Base}}/{{.Token}}"{{if .Running}} data-running="1"{{end}}>
     {{with .Leads}}<section class="panel glass myleads">
         <h2>Your leads this week</h2>
@@ -70,7 +74,7 @@
                 <div class="clock"><span class="t" data-sec="{{.SpentSec}}" data-given="{{.Minutes}}"{{if eq .State "running"}} data-run="1"{{end}}>0:00</span><span class="sub">of {{.Time}}</span></div>
             </div>
             {{if or .Where .Qty}}<div class="musts">{{with .Where}}<span class="must">Where: {{.}}</span>{{end}}{{if .Qty}}<span class="must">Quantity: {{.Qty}}{{with .Unit}} {{.}}{{end}}{{if .Max}} (limit {{.Max}}){{end}}</span>{{end}}</div>{{end}}
-            {{if or .DaySensitive .TimeOn}}<div class="musts">{{if .DaySensitive}}<span class="must">Has to be completed today</span>{{end}}{{if .TimeOn}}<span class="must">Time-sensitive: {{.Clock}}{{with .TimeWhy}} ({{.}}){{end}}</span>{{with .Cal}}<a class="must cal" href="{{.}}" target="_blank" rel="noopener">Add to calendar</a>{{end}}{{end}}</div>{{end}}
+            {{if or .DaySensitive .TimeOn}}<div class="musts">{{if .DaySensitive}}<span class="must">Has to be completed today</span>{{end}}{{if .TimeOn}}<span class="must">Time-sensitive: {{.Local}} your time{{if .TimePlace}} ({{.Clock}} {{.TimePlace}} time){{end}}</span>{{with .Cal}}<a class="must cal" href="{{.}}" target="_blank" rel="noopener">Add to calendar</a>{{end}}{{end}}</div>{{end}}
             {{if .Note}}<div class="mnote"><b>Note</b>{{.Note}}</div>{{end}}
             {{if .How}}<details class="how"><summary>How to</summary><p>{{.How}}</p></details>{{end}}
             {{if .Links}}<div class="chips">{{range .Links}}<a href="{{.URL}}" target="_blank" rel="noopener">{{.Label}}</a>{{end}}</div>{{end}}
@@ -125,6 +129,22 @@
     const last = +sessionStorage.getItem('snitch-click') || 0;
     if (Date.now() - last < 5000) rest(5000 - (Date.now() - last));
 
+    // Times are shown on the clock the worker last confirmed. When the
+    // browser is on another one (travelling), ask once which is right.
+    (() => {
+        const box = document.getElementById('tzask');
+        if (!box) return;
+        const saved = box.dataset.tz, here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        const clock = tz => { try { return new Date().toLocaleString('en-GB', { timeZone: tz }); } catch (e) { return ''; } };
+        if (!here || !clock(here) || clock(here) === clock(saved) || sessionStorage.getItem('snitch-tz') === here + '|' + saved) return;
+        const city = tz => tz.split('/').pop().replace(/_/g, ' ');
+        box.querySelector('span').textContent = 'Your computer is on ' + city(here) + ' time, but this page shows times for ' + city(saved) + '. Are you in ' + city(here) + ' time now?';
+        box.querySelector('[data-tz-yes]').textContent = 'Yes, show ' + city(here) + ' time';
+        box.querySelector('[data-tz-no]').textContent = 'No, keep ' + city(saved);
+        box.hidden = false;
+        box.querySelector('[data-tz-yes]').addEventListener('click', () => send('tz', { tz: here }));
+        box.querySelector('[data-tz-no]').addEventListener('click', () => { sessionStorage.setItem('snitch-tz', here + '|' + saved); box.hidden = true; });
+    })();
     async function send(act, data) {
         rest(5000);
         const r = await fetch(url + '/' + act, { method: 'POST', body: new URLSearchParams(data) });

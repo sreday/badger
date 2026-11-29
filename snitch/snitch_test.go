@@ -1060,23 +1060,36 @@ func TestLinkStripAndTimeSensitive(t *testing.T) {
 	do("place", "mission", "ip-heroes", "event", campinas.ID, "day", "2", "start", "0")
 	w := s.st.week("anya", "2026-W47")
 	a := w.Tasks[0]
-	sp, _ := time.LoadLocation("America/Sao_Paulo")
-	p, _ := s.st.person("anya")
-	want := time.Date(2026, 11, 18, 10, 0, 0, 0, sp).In(s.personTZ(p))
-	if !a.TimeOn || a.TimeAt != want.Hour()*60+want.Minute() || a.TimeWhy != "10:00 in Campinas" {
-		t.Fatalf("outreach time: %v %d %q", a.TimeOn, a.TimeAt, a.TimeWhy)
+	if !a.TimeOn || a.TimeAt != 10*60 || a.TimeZone != "America/Sao_Paulo" || a.TimePlace != "Campinas" {
+		t.Fatalf("outreach time: %v %d %q %q", a.TimeOn, a.TimeAt, a.TimeZone, a.TimePlace)
 	}
-	// Anything else is not.
+	p, _ := s.st.person("anya")
+	if got := localClock(a, time.Date(2026, 11, 18, 0, 0, 0, 0, time.UTC), s.personTZ(p)); got != "13:00" {
+		t.Fatalf("10:00 in Campinas on the worker's clock: %s", got)
+	}
+	// A task with no best hour is not; one sent by mail is, mid-morning.
+	do("place", "mission", "ip-approve-heroes", "event", campinas.ID, "day", "4", "start", "0")
+	if c := w.Tasks[1]; c.TimeOn {
+		t.Fatalf("approving guests has no best hour: %+v", c)
+	}
 	do("place", "mission", "ip-teasers", "event", campinas.ID, "day", "3", "start", "0")
 	b := w.Tasks[1]
-	if b.TimeOn || len(b.Links) == 0 || !strings.HasSuffix(b.Links[0].URL, "teasers/") {
-		t.Fatalf("teasers: time %v, links %v", b.TimeOn, b.Links)
+	if !b.TimeOn || b.TimeAt != 10*60 || len(b.Links) == 0 || !strings.HasSuffix(b.Links[0].URL, "teasers/") {
+		t.Fatalf("teasers: time %v %d, links %v", b.TimeOn, b.TimeAt, b.Links)
 	}
-	if r := do("timesens", "task", b.ID, "on", "1", "at", "16:30"); r.code != 204 || !b.TimeOn || b.TimeAt != 16*60+30 {
-		t.Fatalf("time on: %d %v %d", r.code, b.TimeOn, b.TimeAt)
+	// The time and whose clock it is can both be changed; a place nobody knows is refused.
+	if r := do("timesens", "task", b.ID, "on", "1", "at", "16:30", "zone", "nyc"); r.code != 204 || b.TimeAt != 16*60+30 || b.TimeZone != "America/New_York" || b.TimePlace != "NYC" {
+		t.Fatalf("time and place: %d %d %q %q", r.code, b.TimeAt, b.TimeZone, b.TimePlace)
 	}
-	if r := do("timesens", "task", a.ID, "on", "1", "at", "09:15"); r.code != 204 || a.TimeWhy != "" {
-		t.Fatalf("a time typed by hand keeps the city default: %q", a.TimeWhy)
+	if r := do("timesens", "task", b.ID, "on", "1", "at", "16:30", "zone", "Atlantis"); r.code != 400 || b.TimePlace != "NYC" {
+		t.Fatalf("an unknown place: %d %q", r.code, b.TimePlace)
+	}
+	// One or the other: Has to be completed today takes Time-sensitive off, and back.
+	if r := do("daysens", "task", a.ID, "on", "1"); r.code != 204 || !a.DaySensitive || a.TimeOn {
+		t.Fatalf("today takes the time off: %v %v", a.DaySensitive, a.TimeOn)
+	}
+	if r := do("timesens", "task", a.ID, "on", "1", "at", "09:15"); r.code != 204 || !a.TimeOn || a.DaySensitive || a.TimePlace != "Campinas" {
+		t.Fatalf("the time takes today off: %v %v %q", a.TimeOn, a.DaySensitive, a.TimePlace)
 	}
 	r := call(t, h, "GET", "/?p=anya&w=2026-W47", nil, admin)
 	if !strings.Contains(r.body, "calendar.google.com/calendar/render") || !strings.Contains(r.body, `value="16:30"`) {

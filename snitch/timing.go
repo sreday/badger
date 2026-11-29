@@ -33,17 +33,47 @@ var cityZones = map[string]string{
 	"cape town": "Africa/Johannesburg", "johannesburg": "Africa/Johannesburg", "nairobi": "Africa/Nairobi", "lagos": "Africa/Lagos",
 }
 
-// audience: where the people a mission reaches out to are. An in-person
-// event: its city. Conf42 (online) and generic outreach: New York, whose
-// morning is Europe's afternoon, so one slot answers on both sides.
-func audience(t *Task) (*time.Location, string) {
+// zoneOf reads a place typed on the board ("NYC", "London", "Tel Aviv
+// time", "Europe/Paris") as a clock: its zone and the short name to show.
+func zoneOf(text string) (zone, place string, ok bool) {
+	raw := strings.TrimSpace(text)
+	low := strings.TrimSpace(strings.TrimSuffix(strings.ToLower(raw), "time"))
+	if z, found := cityZones[low]; found {
+		switch low {
+		case "nyc", "new york":
+			return z, "NYC", true
+		case "sf", "san francisco":
+			return z, "SF", true
+		}
+		words := strings.Fields(low)
+		for i, w := range words {
+			words[i] = strings.ToUpper(w[:1]) + w[1:]
+		}
+		return z, strings.Join(words, " "), true
+	}
+	switch low {
+	case "utc", "gmt":
+		return "UTC", "UTC", true
+	case "uk":
+		return "Europe/London", "UK", true
+	}
+	if strings.Contains(raw, "/") {
+		if _, err := time.LoadLocation(raw); err == nil {
+			return raw, strings.ReplaceAll(raw[strings.LastIndexByte(raw, '/')+1:], "_", " "), true
+		}
+	}
+	return "", "", false
+}
+
+// audience: whose clock a task goes by. An in-person event: its city.
+// Conf42 (online) and generic ones: New York, whose morning is Europe's
+// afternoon, so one slot reaches both sides.
+func audience(t *Task) (zone, place string) {
 	if t.Brand != "conf42" && t.EventName != "" {
 		city := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(t.EventName, brandNames[t.Brand])))
 		for len(city) > 0 {
-			if z, ok := cityZones[city]; ok {
-				if loc, err := time.LoadLocation(z); err == nil {
-					return loc, strings.TrimSpace(t.EventName[len(brandNames[t.Brand]):])
-				}
+			if z, p, ok := zoneOf(city); ok {
+				return z, p
 			}
 			i := strings.LastIndexByte(city, ' ') // "london q4" -> "london"
 			if i < 0 {
@@ -52,27 +82,43 @@ func audience(t *Task) (*time.Location, string) {
 			city = city[:i]
 		}
 	}
-	loc, err := time.LoadLocation("America/New_York")
-	if err != nil {
-		return nil, ""
-	}
-	return loc, "New York"
+	return "America/New_York", "NYC"
 }
 
-// setReach makes a freshly placed outreach mission time-sensitive: its
-// Reach in the audience's time, as the worker's own time on that date.
-func setReach(t *Task, reach int, worker *time.Location, date time.Time) {
+// setReach makes a freshly placed task time-sensitive when its kind has a
+// best hour (Mission.Reach): that hour on its audience's clock.
+func setReach(t *Task, reach int) {
 	if reach <= 0 {
 		return
 	}
-	loc, place := audience(t)
-	if loc == nil {
-		return
+	t.TimeOn, t.TimeAt = true, reach
+	t.TimeZone, t.TimePlace = audience(t)
+}
+
+// taskInstant: the moment a time-sensitive task is for, on its day.
+func taskInstant(t *Task, date time.Time, worker *time.Location) time.Time {
+	loc := worker
+	if t.TimeZone != "" {
+		if l, err := time.LoadLocation(t.TimeZone); err == nil {
+			loc = l
+		}
 	}
 	y, m, d := date.Date()
-	at := time.Date(y, m, d, reach/60, reach%60, 0, 0, loc).In(worker)
-	t.TimeOn, t.TimeAt = true, at.Hour()*60+at.Minute()
-	t.TimeWhy = fmt.Sprintf("%s in %s", clockText(reach), place)
+	return time.Date(y, m, d, t.TimeAt/60, t.TimeAt%60, 0, 0, loc)
+}
+
+// localClock: that moment on the worker's own clock, "14:00", with the
+// day when it falls on another one there.
+func localClock(t *Task, date time.Time, worker *time.Location) string {
+	if !t.TimeOn {
+		return ""
+	}
+	at := taskInstant(t, date, worker).In(worker)
+	out := at.Format("15:04")
+	if at.Day() != date.Day() {
+		out += " on " + at.Format("Monday")
+	}
+	return out
 }
 
 func clockText(min int) string { return fmt.Sprintf("%02d:%02d", min/60%24, min%60) }
@@ -92,16 +138,15 @@ func calendarURL(t *Task, date time.Time, worker *time.Location) string {
 	if !t.TimeOn {
 		return ""
 	}
-	y, m, d := date.Date()
-	from := time.Date(y, m, d, t.TimeAt/60, t.TimeAt%60, 0, 0, worker).UTC()
+	from := taskInstant(t, date, worker).UTC()
 	to := from.Add(time.Duration(max(t.Minutes, 15)) * time.Minute)
 	title := t.Name
 	if t.EventName != "" {
 		title += " (" + t.EventName + ")"
 	}
 	var det []string
-	if t.TimeWhy != "" {
-		det = append(det, "Time-sensitive: "+t.TimeWhy+".")
+	if t.TimePlace != "" {
+		det = append(det, "Time-sensitive: "+clockText(t.TimeAt)+" "+t.TimePlace+" time.")
 	}
 	if t.Note != "" {
 		det = append(det, t.Note)
@@ -137,8 +182,8 @@ func timeNote(t *Task) string {
 	if !t.TimeOn {
 		return ""
 	}
-	if t.TimeWhy != "" {
-		return clockText(t.TimeAt) + " (" + t.TimeWhy + ")"
+	if t.TimePlace != "" {
+		return clockText(t.TimeAt) + " " + t.TimePlace + " time"
 	}
 	return clockText(t.TimeAt)
 }

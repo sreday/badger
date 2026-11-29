@@ -53,12 +53,13 @@ type Task struct {
 	DaySensitive bool `json:",omitempty"`
 	// Priority: the mission goes first, before the others of its day.
 	Priority bool `json:",omitempty"`
-	// TimeOn: time-sensitive, to be done at TimeAt (minutes from midnight,
-	// in the worker's own time). TimeWhy says why, for outreach: "10:00 in
-	// Campinas", the audience's time it was set from.
-	TimeOn  bool   `json:",omitempty"`
-	TimeAt  int    `json:",omitempty"`
-	TimeWhy string `json:",omitempty"`
+	// TimeOn: time-sensitive, to be done at TimeAt (minutes from midnight)
+	// in TimeZone, the clock of the people it reaches; TimePlace is that
+	// zone as the board says it ("NYC"). No TimeZone: the worker's own time.
+	TimeOn    bool   `json:",omitempty"`
+	TimeAt    int    `json:",omitempty"`
+	TimeZone  string `json:",omitempty"`
+	TimePlace string `json:",omitempty"`
 	// Where: typed on the note tab; empty = the mission's own.
 	Where string `json:",omitempty"`
 	// QtyRate: how many per half hour, typed on the note tab (as a
@@ -447,6 +448,16 @@ func newPIN() (string, error) {
 		return "", err
 	}
 	return fmt.Sprintf("%04d", n.Int64()), nil
+}
+
+// setTZ keeps the clock a worker confirmed on their own page.
+func (st *Store) setTZ(id, tz string) error {
+	for i := range st.people {
+		if st.people[i].ID == id {
+			st.people[i].TZ = tz
+		}
+	}
+	return writeJSON(filepath.Join(st.dir, "people.json"), st.people)
 }
 
 func (st *Store) person(id string) (Person, bool) {
