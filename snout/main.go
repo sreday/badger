@@ -166,7 +166,7 @@ type Server struct {
 	badger http.Handler   // Snug at /snug, behind the admin password
 	snoop  *snoop.Server  // Snoop at /snoop: a trace of every Meet mark@sreday.com is in
 	snap   *snap.Server   // Snap at /snap: loose ends in mark@sreday.com's mail
-	snitch *snitch.Server // Snitch at /snitch: the team's weekly missions and work logs
+	snitch *snitch.Server // Snitch at /snitch: the team's weekly tasks and work logs
 	snore  *snore.Server  // Snore at /snore: speaker prospects near our cities, scouted on Saturdays
 	snort  *snort.Server  // Snort at /snort: push the websites' lineups and headshots
 
