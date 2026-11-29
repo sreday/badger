@@ -285,6 +285,11 @@
 
     /* Claude at work: a pill in the top bar, between the buttons and the calendar. */
     .wleft { position: relative; }
+    /* A worker's own link and PIN drop down from the name while the pointer is on it. */
+    .whopop { position: absolute; z-index: 30; top: 100%; left: 0; margin-top: 8px; padding: 8px 10px; border-radius: 14px; display: flex; align-items: center; gap: 8px; white-space: nowrap; background: rgba(255,255,255,.98); }
+    .whopop::before { content: ""; position: absolute; left: 0; right: 0; top: -10px; height: 10px; } /* the pointer's way down from the name */
+    .whopop .pin { font-weight: 800; letter-spacing: .12em; font-variant-numeric: tabular-nums; padding: 0 4px; }
+    .whopop .ghost { padding: 6px 10px; font-size: .74rem; }
     .busy { position: absolute; left: calc(100% + 12px); top: 50%; transform: translateY(-50%); z-index: 3; display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; font-weight: 800; font-size: .82rem; white-space: nowrap; color: #9a4a2c; background: #fbe9e1; border: 1px solid #f3c9b8; animation: calin .2s ease-out; } /* floats in the gap: it never pushes the bar */
     .busy i { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 3px solid rgba(217,119,87,.3); border-top-color: var(--claude); animation: spin .8s linear infinite; }
     @keyframes spin { to { transform: rotate(360deg); } }
@@ -379,13 +384,6 @@
             <a href="{{.Base}}/humans">Humans</a>
             <a href="{{.Base}}/review">Review</a>
         </nav>
-        <details class="drop">
-            <summary class="pillbtn">Links &amp; PINs</summary>
-            <div class="menu glass">
-                <h2>Links &amp; PINs</h2>
-                {{range .Links}}<div class="who"><b>{{.Name}}</b><span class="pin">{{.PIN}}</span><span class="acts"><button class="ghost" data-copy="{{.URL}}">Copy link</button><button class="ghost" data-copy="{{.PIN}}">Copy PIN</button></span></div>{{end}}
-            </div>
-        </details>
         <details class="drop">
             <summary class="pillbtn"><span class="dot{{if .ClaudeReady}} ok{{end}}"></span>Claude</summary>
             <div class="menu glass">
@@ -1118,6 +1116,27 @@
     addEventListener('scroll', closeCtx, true);
 
     // The board's row goes up into the top bar after every draw.
+    // The names: a worker's PIN, Copy link and Copy PIN drop down on hover.
+    let whoT = null;
+    document.addEventListener('pointerover', e => {
+        const a = e.target.closest && e.target.closest('.navrow .viewseg.people a[data-link]');
+        const pop = document.querySelector('.navrow .whopop');
+        if (!pop) return;
+        if (a) {
+            clearTimeout(whoT);
+            const b = pop.querySelectorAll('button');
+            pop.querySelector('.pin').textContent = a.dataset.pin;
+            b[0].dataset.copy = a.dataset.link; b[1].dataset.copy = a.dataset.pin;
+            b[0].textContent = 'Copy link'; b[1].textContent = 'Copy PIN';
+            pop.hidden = false;
+            pop.style.left = Math.max(0, a.parentNode.offsetLeft + a.offsetLeft + a.offsetWidth / 2 - pop.offsetWidth / 2) + 'px';
+        } else if (e.target.closest && e.target.closest('.whopop')) clearTimeout(whoT);
+        else if (!pop.hidden) { clearTimeout(whoT); whoT = setTimeout(() => { pop.hidden = true; }, 180); }
+    });
+    {
+        const bm = document.querySelector('header.top .brandmenu');
+        if (bm) document.querySelector('header.top').style.setProperty('--bw', bm.offsetWidth + 'px');
+    }
     function mountBar() {
         const bar = board.querySelector('.wbar'), slot = document.getElementById('navrow');
         slot.replaceChildren(...(bar ? [bar] : []));
@@ -1131,7 +1150,7 @@
 {{define "wbar"}}
     <div class="wbar">
         <div class="wleft">
-        <nav class="viewseg people" aria-label="Team"><span class="slide" aria-hidden="true"></span>{{range .People}}<a class="{{if .On}}on{{end}}" href="{{$.Base}}/?p={{.ID}}&w={{$.W}}&view={{$.View}}">{{.Name}}</a>{{end}}</nav>
+        <nav class="viewseg people" aria-label="Team"><span class="slide" aria-hidden="true"></span>{{range .People}}<a class="{{if .On}}on{{end}}" href="{{$.Base}}/?p={{.ID}}&w={{$.W}}&view={{$.View}}" data-link="{{.URL}}" data-pin="{{.PIN}}">{{.Name}}</a>{{end}}</nav><div class="whopop glass" hidden><b class="pin"></b><button class="ghost" data-copy="">Copy link</button><button class="ghost" data-copy="">Copy PIN</button></div>
             {{if eq .View "schedule"}}<nav class="viewseg modes" aria-label="Mode"><span class="slide" aria-hidden="true"></span><a data-mode="planning" class="on" role="button">Planning</a><a data-mode="notes" role="button">Notes</a><a class="testbtn{{if .Test}} on{{end}}" href="{{.Base}}/?p={{if .Test}}{{.Back}}{{else}}sandbox{{end}}&w={{.W}}" title="{{if .Test}}Leave the test board{{else}}A board to try things on: nothing is saved{{end}}">Test</a></nav>
             <div class="calpill actpill"><span class="tick">{{.Ticker}}</span>
                 <button class="claudebtn planonly" data-act="autofill" title="Claude drafts the open days.">Auto-fill</button>

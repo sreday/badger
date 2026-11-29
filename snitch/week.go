@@ -147,6 +147,7 @@ func (s *Server) calendar(p Person, mon, now time.Time, view string) []calWeek {
 type personTab struct {
 	ID, Name string
 	On       bool
+	URL, PIN string // the worker's own page and PIN: they drop down from the name
 }
 
 type personLink struct{ Name, URL, PIN string }
@@ -294,8 +295,7 @@ func (s *Server) handleAdmin(rw http.ResponseWriter, r *http.Request) {
 	s.events.mu.Unlock()
 	v.Ready, v.Ticker = s.ready(p, w, now)
 	for _, q := range s.st.people {
-		v.People = append(v.People, personTab{q.ID, q.Name, q.ID == p.ID})
-		v.Links = append(v.Links, personLink{q.Name, web_base(s.cfg.PublicURL, r) + s.cfg.Base + "/" + q.Token, q.PIN})
+		v.People = append(v.People, personTab{q.ID, q.Name, q.ID == p.ID, web_base(s.cfg.PublicURL, r) + s.cfg.Base + "/" + q.Token, q.PIN})
 	}
 	v.Test = p.ID == sandboxID
 	v.Back = s.st.people[0].ID // where the Test button leads back to

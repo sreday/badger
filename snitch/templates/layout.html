@@ -35,7 +35,15 @@
     {{template "appscss"}}
     .top .apps { justify-self: end; flex-wrap: nowrap; }
     .top .brand { justify-self: start; }
-    .mid { justify-self: center; display: flex; align-items: center; gap: 8px; }
+    /* The header's own controls start at the left edge of the page's column
+       (where the names start on the board), or right after the badger when
+       the window is too narrow for that (Marek 2026-11-29). --bw: the
+       badger's width, set by the page. */
+    .mid { grid-column: 1 / -1; grid-row: 1; justify-self: center; width: 100%; max-width: 1236px; display: flex; align-items: center; justify-content: flex-start; gap: 8px; pointer-events: none;
+           padding-left: max(0px, calc(var(--bw, 200px) + 44px - (100vw - min(100vw - 56px, 1236px)) / 2)); }
+    .mid > * { pointer-events: auto; }
+    .top .brandmenu { grid-column: 1; grid-row: 1; z-index: 2; }
+    @media (max-width: 760px) { .mid { grid-row: 2; padding-left: 0; flex-wrap: wrap; } }
     .sub { color: var(--muted); font-size: .85rem; font-weight: 500; }
 
     .pillbtn { padding: 10px 16px; border-radius: 999px; font-weight: 700; font-size: .85rem; color: var(--ink);
