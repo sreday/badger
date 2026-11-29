@@ -1097,3 +1097,34 @@ func TestLinkStripAndTimeSensitive(t *testing.T) {
 		t.Fatal("time off")
 	}
 }
+
+func TestAddedMissionsOnTop(t *testing.T) {
+	s, h, _ := testServer(t) // Wednesday
+	add := func(name, tab string) {
+		if r := call(t, h, "POST", "/admin/mission", url.Values{"name": {name}, "tab": {tab}}, admin); r.code != 204 {
+			t.Fatalf("add %s: %d", name, r.code)
+		}
+	}
+	add("First own", "sreday")
+	add("Second own", "sreday")
+	add("Own generic", "generic")
+	mon, _ := mondayOf("2026-W47")
+	for _, tab := range s.shelf(mon, s.now()) {
+		switch tab.Key {
+		case "generic":
+			if tab.Items[0].Name != "Own generic" {
+				t.Fatalf("generic starts with %q", tab.Items[0].Name)
+			}
+		case "sreday":
+			for _, ev := range tab.Events {
+				if len(ev.Items) < 2 || ev.Items[0].Name != "Second own" || ev.Items[1].Name != "First own" {
+					t.Fatalf("%s starts with %+v", ev.Name, ev.Items[:2])
+				}
+			}
+		}
+	}
+	r := call(t, h, "GET", "/?p=anya&w=2026-W47", nil, admin)
+	if !strings.Contains(r.body, `class="addm" data-tab="sreday"`) {
+		t.Fatal("no Add box on the SREday tab")
+	}
+}

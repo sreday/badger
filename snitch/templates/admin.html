@@ -1145,7 +1145,8 @@
                 <form class="addm" data-tab="generic"><input type="text" name="name" maxlength="80" placeholder="New mission"><button class="ghost">Add</button></form></div>
             {{else if $t.Events}}
             <div class="evs">{{range $i, $e := $t.Events}}<button class="ev{{if $e.On}} on{{end}}{{if ge $i 4}} extra{{end}}" data-ev="{{$e.ID}}">{{$e.Short}}<span>{{$e.When}}</span></button>{{end}}{{if gt (len $t.Events) 4}}<button class="evmore" data-evmore aria-label="Show more events" title="Show the later ones">+</button>{{end}}</div>
-            {{range $t.Events}}<div class="items" data-evitems="{{.ID}}"{{if not .On}} hidden{{end}}>{{range .Items}}<div class="chip b-{{.Brand}} st-{{.Status}}" draggable="true" data-mission="{{.Mission}}" data-event="{{.Event}}" data-name="{{.Name}}"{{if .Label}} title="{{.Label}}"{{end}}>{{.Name}}</div>{{end}}</div>{{end}}
+            {{range $t.Events}}<div class="items" data-evitems="{{.ID}}"{{if not .On}} hidden{{end}}>{{range .Items}}<div class="chip b-{{.Brand}} st-{{.Status}}" draggable="true" data-mission="{{.Mission}}" data-event="{{.Event}}" data-name="{{.Name}}"{{if .Label}} title="{{.Label}}"{{end}}>{{.Name}}</div>{{end}}
+                <form class="addm" data-tab="{{$t.Key}}"><input type="text" name="name" maxlength="80" placeholder="New {{$t.Name}} mission"><button class="ghost">Add</button></form></div>{{end}}
             {{else}}
             <div class="sub">No {{$t.Name}} event in the next six months.</div>
             {{end}}

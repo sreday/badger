@@ -264,6 +264,7 @@ type ShelfItem struct {
 	Minutes string
 	Status  string // due late later done ""
 	Label   string
+	Custom  bool // added by hand on the shelf
 }
 
 type ShelfEvent struct {
@@ -300,7 +301,20 @@ func (s *Server) doneBy(mission, event string) (who string, at time.Time) {
 // shelf builds the tabs for the week starting mon.
 func (s *Server) shelf(mon, now time.Time) []ShelfTab {
 	today := dateOf(now, s.tz)
-	all := s.missions()
+	// Missions added by hand come first, the newest on top (Marek
+	// 2026-11-29), then the catalogue.
+	cat := s.missions()
+	all := make([]Mission, 0, len(cat))
+	for i := len(cat) - 1; i >= 0; i-- {
+		if cat[i].Set == "custom" {
+			all = append(all, cat[i])
+		}
+	}
+	for _, m := range cat {
+		if m.Set != "custom" {
+			all = append(all, m)
+		}
+	}
 	events := s.events.Get(now)
 	var out []ShelfTab
 	for _, tb := range tabs {
@@ -332,7 +346,7 @@ func (s *Server) shelf(mon, now time.Time) []ShelfTab {
 				if st == "" {
 					continue
 				}
-				it := ShelfItem{Mission: m.ID, Event: ev.ID, Name: m.Name, Brand: ev.Brand, Minutes: fmtMin(m.Minutes), Status: st}
+				it := ShelfItem{Mission: m.ID, Event: ev.ID, Name: m.Name, Brand: ev.Brand, Minutes: fmtMin(m.Minutes), Status: st, Custom: m.Set == "custom"}
 				from, to := m.window(ev)
 				switch st {
 				case "late":
@@ -354,7 +368,12 @@ func (s *Server) shelf(mon, now time.Time) []ShelfTab {
 				continue
 			}
 			order := map[string]int{"late": 0, "due": 1, "later": 2, "done": 3}
-			sort.SliceStable(se.Items, func(i, j int) bool { return order[se.Items[i].Status] < order[se.Items[j].Status] })
+			sort.SliceStable(se.Items, func(i, j int) bool {
+				if a, b := se.Items[i].Custom, se.Items[j].Custom; a != b {
+					return a // added by hand: on top
+				}
+				return order[se.Items[i].Status] < order[se.Items[j].Status]
+			})
 			// The closest event still ahead of this week is picked.
 			if !picked && !parseDay(ev.EndDay).Before(mon) {
 				se.On, picked = true, true
