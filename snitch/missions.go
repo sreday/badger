@@ -338,7 +338,11 @@ func (s *Server) shelf(mon, now time.Time) []ShelfTab {
 					if brand == "" {
 						brand = "generic"
 					}
-					tab.Items = append(tab.Items, ShelfItem{Mission: m.ID, Name: m.short(), Full: m.Name, Brand: brand, Minutes: fmtMin(m.Minutes)})
+					name := m.short()
+					if m.Brand != "" && m.Short != "" {
+						name += ": " + brandNames[m.Brand] // the pill says it underneath; a chip has one line
+					}
+					tab.Items = append(tab.Items, ShelfItem{Mission: m.ID, Name: name, Full: m.Name, Brand: brand, Minutes: fmtMin(m.Minutes)})
 				}
 			}
 			out = append(out, tab)
