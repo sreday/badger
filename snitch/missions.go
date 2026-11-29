@@ -134,6 +134,9 @@ func (s *Server) missions() []Mission {
 	out = append(out, s.st.custom...)
 	for i := range out {
 		out[i].Minutes = startMinutes
+		if m := s.learned.Minutes[out[i].ID]; m > 0 {
+			out[i].Minutes = m // a weekly review found its usual length
+		}
 	}
 	return out
 }

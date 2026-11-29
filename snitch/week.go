@@ -421,6 +421,29 @@ func (s *Server) handleAction(rw http.ResponseWriter, r *http.Request) {
 
 	test := r.FormValue("p") == sandboxID
 	switch action { // the ones that aren't about a week
+	case "review-tick", "review-apply":
+		// The weekly review: a line ticked or unticked, or applied now
+		// instead of on Monday.
+		rv := s.review(r.FormValue("rw"), now)
+		if rv == nil || !rv.Applied.IsZero() {
+			fail(http.StatusConflict, "That review is closed")
+			return
+		}
+		if action == "review-apply" {
+			s.applyReview(rv, now)
+			done()
+			return
+		}
+		for _, it := range rv.Items {
+			if it.ID == r.FormValue("id") {
+				it.On = r.FormValue("on") == "1"
+				s.saveReview(rv)
+				done()
+				return
+			}
+		}
+		fail(http.StatusNotFound, "That line is gone")
+		return
 	case "mission", "forget", "summarise", "ask", "autofill":
 		if test {
 			fail(http.StatusConflict, "Not on the Test tab: this one would change the real thing")
@@ -1047,12 +1070,23 @@ func (s *Server) newTask(missionID, eventID string, now time.Time) (*Task, strin
 	if m.Brand != "" {
 		t.Brand = m.Brand
 	}
+	// What a weekly review carried over from the last copy: the note, the
+	// place and the link Mark typed.
+	carried := func() {
+		c := s.learned.Carry[t.Mission+"|"+t.Event]
+		t.Note, t.Where = c.Note, c.Where
+		if c.Link != "" {
+			t.Links = append([]Link{{"Link", c.Link}}, t.Links...)
+		}
+	}
 	if m.generic() {
+		carried()
 		return t, ""
 	}
 	for _, ev := range s.events.Get(now) {
 		if ev.ID == eventID && m.fits(ev.Brand) {
 			t.Event, t.EventName, t.Brand, t.Links = ev.ID, ev.Name, ev.Brand, m.links(ev)
+			carried()
 			return t, ""
 		}
 	}

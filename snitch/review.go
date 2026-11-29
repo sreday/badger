@@ -1,0 +1,401 @@
+package snitch
+
+import (
+	"fmt"
+	"net/http"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+// The weekly review (Marek 2026-11-29): when a week is over, Snitch looks
+// at what was planned and what happened, and says what it will change for
+// the weeks after it. Every change is one line with a tick; what stays
+// ticked is applied on Monday morning, what is unticked stays as it was. A
+// change turned down twice is not offered again. No model is involved: it
+// is all counted from the board and the workers' clocks.
+
+type Review struct {
+	Week    string
+	Made    time.Time
+	Applied time.Time
+	People  []reviewPerson
+	Items   []*reviewItem
+}
+
+type reviewPerson struct {
+	Name  string
+	Lines []string
+}
+
+type reviewItem struct {
+	ID      string
+	Kind    string // minutes rate carry slip
+	Key     string // what a refusal is counted against
+	Text    string
+	Why     string
+	On      bool
+	Mission string
+	Event   string
+	Person  string
+	Minutes int
+	Rate    float64
+	Note    string
+	Where   string
+	Link    string
+	Task    *Task // slip: the mission to put back
+}
+
+// carry is what a mission's next copies start with.
+type carry struct{ Note, Where, Link string }
+
+// Learned is what the reviews changed for good.
+type Learned struct {
+	Minutes  map[string]int   // mission -> the length it lands with
+	Carry    map[string]carry // mission|event -> note, place and link
+	Declined map[string]int   // kind|mission -> times turned down
+}
+
+func (l *Learned) init() {
+	if l.Minutes == nil {
+		l.Minutes = map[string]int{}
+	}
+	if l.Carry == nil {
+		l.Carry = map[string]carry{}
+	}
+	if l.Declined == nil {
+		l.Declined = map[string]int{}
+	}
+}
+
+func (s *Server) saveLearned() { writeJSON(filepath.Join(s.dir, "learned.json"), s.learned) }
+
+func (s *Server) reviewPath(week string) string {
+	return filepath.Join(s.dir, "reviews", week+".json")
+}
+
+// weekOver: Friday 18:00 UTC of that week has passed.
+func weekOver(week string, now time.Time) bool {
+	mon, ok := mondayOf(week)
+	return ok && !now.UTC().Before(mon.AddDate(0, 0, 4).Add(18*time.Hour))
+}
+
+// review returns the week's review: the kept one, or a new one when the
+// week is over and something was planned on it.
+func (s *Server) review(week string, now time.Time) *Review {
+	var rv Review
+	if readJSON(s.reviewPath(week), &rv) && rv.Week == week {
+		return &rv
+	}
+	if !weekOver(week, now) {
+		return nil
+	}
+	out := s.buildReview(week, now)
+	if out == nil {
+		return nil
+	}
+	s.saveReview(out)
+	return out
+}
+
+func (s *Server) saveReview(rv *Review) {
+	writeJSON(s.reviewPath(rv.Week), rv)
+}
+
+func (s *Server) buildReview(week string, now time.Time) *Review {
+	rv := &Review{Week: week, Made: now}
+	type run struct {
+		t     *Task
+		spent int
+	}
+	runs := map[string][]run{} // mission -> finished runs
+	var order []string
+	add := func(it *reviewItem) {
+		if s.learned.Declined[it.Key] >= 2 {
+			return
+		}
+		it.ID, it.On = newID(), true
+		rv.Items = append(rv.Items, it)
+	}
+	any := false
+	for _, p := range s.st.people {
+		w := s.st.week(p.ID, week)
+		if len(w.Tasks) == 0 {
+			continue
+		}
+		any = true
+		loc := s.personTZ(p)
+		given, spent, done, never, late := 0, 0, 0, 0, 0
+		var slipped []*Task
+		for _, t := range w.Tasks {
+			sp := int(t.Spent(now).Minutes())
+			given, spent = given+t.Minutes, spent+sp
+			switch {
+			case t.Done:
+				done++
+				if sp > 0 {
+					if _, ok := runs[t.Mission]; !ok {
+						order = append(order, t.Mission)
+					}
+					runs[t.Mission] = append(runs[t.Mission], run{t, sp})
+				}
+			default:
+				if !t.Started() {
+					never++
+				}
+				slipped = append(slipped, t)
+			}
+			if t.TimeOn && t.Started() {
+				at := t.Segs[0].From.In(loc)
+				if d := at.Hour()*60 + at.Minute() - t.TimeAt; d > 60 || d < -60 {
+					late++
+				}
+			}
+		}
+		rp := reviewPerson{Name: p.Name}
+		rp.Lines = append(rp.Lines, fmt.Sprintf("Given %s, logged %s.", fmtMin(given), fmtMin(spent)))
+		rp.Lines = append(rp.Lines, fmt.Sprintf("%d of %d missions finished%s.", done, len(w.Tasks), map[bool]string{true: fmt.Sprintf(", %d never started", never), false: ""}[never > 0]))
+		if late > 0 {
+			rp.Lines = append(rp.Lines, fmt.Sprintf("%d time-sensitive mission(s) started more than an hour off their time.", late))
+		}
+		rv.People = append(rv.People, rp)
+
+		next := s.st.week(p.ID, weekAfter(week))
+		for _, t := range slipped {
+			dup := false
+			for _, o := range next.Tasks {
+				dup = dup || (o.Mission == t.Mission && o.Event == t.Event)
+			}
+			if dup {
+				continue
+			}
+			state := "was started but not finished"
+			if !t.Started() {
+				state = "was never started"
+			}
+			c := copyTask(t)
+			c.Segs, c.Done, c.DoneAt, c.DoneNote, c.DoneLink = nil, false, time.Time{}, "", ""
+			add(&reviewItem{Kind: "slip", Key: "slip|" + t.Mission, Mission: t.Mission, Event: t.Event, Person: p.ID, Task: c,
+				Text: fmt.Sprintf("Put \"%s\" back on %s's next week", taskName(t), p.Name), Why: "It " + state + " (" + dayNames[t.Day] + ")."})
+		}
+
+		// What Mark wrote or corrected on a repeating mission goes on its next copies.
+		seen := map[string]bool{}
+		for i := len(w.Tasks) - 1; i >= 0; i-- {
+			t := w.Tasks[i]
+			m, ok := s.mission(t.Mission)
+			key := t.Mission + "|" + t.Event
+			if !ok || m.Repeat == "" || seen[key] {
+				continue
+			}
+			seen[key] = true
+			c := carry{Note: t.Note, Where: t.Where}
+			if len(t.Links) > 0 && t.Links[0].Label == "Link" { // typed on the strip, not the catalogue's
+				c.Link = t.Links[0].URL
+			}
+			if c == (carry{}) || c == s.learned.Carry[key] {
+				continue
+			}
+			var parts []string
+			if c.Note != "" {
+				parts = append(parts, "note \""+c.Note+"\"")
+			}
+			if c.Where != "" {
+				parts = append(parts, "where: "+c.Where)
+			}
+			if c.Link != "" {
+				parts = append(parts, "link "+linkText(c.Link))
+			}
+			add(&reviewItem{Kind: "carry", Key: "carry|" + t.Mission, Mission: t.Mission, Event: t.Event, Note: c.Note, Where: c.Where, Link: c.Link,
+				Text: fmt.Sprintf("New \"%s\" missions start with: %s", taskName(t), strings.Join(parts, "; ")), Why: "Taken from " + p.Name + "'s " + dayNames[t.Day] + "."})
+		}
+	}
+	if !any {
+		return nil
+	}
+
+	for _, id := range order {
+		rs := runs[id]
+		m, ok := s.mission(id)
+		if !ok || len(rs) < 2 {
+			continue
+		}
+		spent, given, qty, qspent := 0, 0, 0, 0
+		var each []string
+		for _, r := range rs {
+			spent, given = spent+r.spent, given+r.t.Minutes
+			each = append(each, fmtMin(r.spent))
+			if r.t.DoneQty > 0 {
+				qty, qspent = qty+r.t.DoneQty, qspent+r.spent
+			}
+		}
+		// The length a new one lands with: the usual time it took, in half hours.
+		avg := (spent/len(rs) + 15) / 30 * 30
+		avg = max(30, min(480, avg))
+		if avg != m.Minutes {
+			add(&reviewItem{Kind: "minutes", Key: "minutes|" + id, Mission: id, Minutes: avg,
+				Text: fmt.Sprintf("\"%s\" lands as %s instead of %s", m.short(), fmtMin(avg), fmtMin(m.Minutes)),
+				Why:  fmt.Sprintf("%d finished runs took %s.", len(rs), strings.Join(each, ", "))})
+		}
+		// How many fit in half an hour, from what the workers counted.
+		if qty > 0 && qspent > 0 {
+			rate := float64(qty) * 30 / float64(qspent)
+			cur := s.st.rates[id]
+			if cur == 0 {
+				cur = m.Per30
+			}
+			if cur == 0 || rate < cur*.85 || rate > cur*1.15 {
+				unit := m.Unit
+				if unit == "" {
+					unit = "done"
+				}
+				add(&reviewItem{Kind: "rate", Key: "rate|" + id, Mission: id, Rate: rate,
+					Text: fmt.Sprintf("\"%s\" asks for %.0f %s per half hour instead of %.0f", m.short(), rate, unit, cur),
+					Why:  fmt.Sprintf("%d %s were reported in %s of work.", qty, unit, fmtMin(qspent))})
+			}
+		}
+	}
+	return rv
+}
+
+func weekAfter(week string) string {
+	mon, _ := mondayOf(week)
+	return weekID(mon.AddDate(0, 0, 7))
+}
+
+// applyReview does what is still ticked and counts what was turned down.
+func (s *Server) applyReview(rv *Review, now time.Time) {
+	if !rv.Applied.IsZero() {
+		return
+	}
+	for _, it := range rv.Items {
+		if !it.On {
+			if it.Kind != "slip" {
+				s.learned.Declined[it.Key]++
+			}
+			continue
+		}
+		switch it.Kind {
+		case "minutes":
+			s.learned.Minutes[it.Mission] = it.Minutes
+		case "rate":
+			s.st.rates[it.Mission] = it.Rate
+			s.st.saveRates()
+		case "carry":
+			s.learned.Carry[it.Mission+"|"+it.Event] = carry{it.Note, it.Where, it.Link}
+		case "slip":
+			p, ok := s.st.person(it.Person)
+			if !ok || it.Task == nil {
+				continue
+			}
+			wid := weekAfter(rv.Week)
+			w := s.st.week(p.ID, wid)
+			for d := 0; d < 5; d++ {
+				if s.frozen(p, w, d, now) {
+					continue
+				}
+				at, length, ok := w.fit(d, 0, it.Task.Minutes, nil, s.st.dayCap(p.ID, wid))
+				if !ok || length < it.Task.Minutes {
+					continue
+				}
+				c := copyTask(it.Task)
+				c.ID, c.Day, c.Start, c.Minutes = newID(), d, at, length
+				w.Tasks = append(w.Tasks, c)
+				s.st.saveWeek(w)
+				break
+			}
+		}
+	}
+	rv.Applied = now
+	s.saveLearned()
+	s.saveReview(rv)
+}
+
+// dueReviews: last week's review is written once the week is over, and
+// applied on Monday from 06:00 UTC.
+func (s *Server) dueReviews(now time.Time) {
+	u := now.UTC()
+	if rv := s.review(weekID(u), now); rv != nil {
+		return // this week is over: its review waits for Monday
+	}
+	if u.Weekday() == time.Monday && u.Hour() < 6 {
+		return
+	}
+	if rv := s.review(weekID(u.AddDate(0, 0, -7)), now); rv != nil && rv.Applied.IsZero() {
+		s.applyReview(rv, now)
+	}
+}
+
+type reviewView struct {
+	Base, Version string
+	W, Label      string
+	Prev, Next    string
+	R             *Review
+	Pending       bool   // the week isn't over yet
+	When          string // when it will be applied, or when it was
+}
+
+func (s *Server) reviewWeek(r *http.Request, now time.Time) string {
+	if _, ok := mondayOf(r.FormValue("w")); ok {
+		return r.FormValue("w")
+	}
+	wid := weekID(now.UTC())
+	if !weekOver(wid, now) {
+		wid = weekID(now.UTC().AddDate(0, 0, -7))
+	}
+	return wid
+}
+
+func (s *Server) handleReview(rw http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	wid := s.reviewWeek(r, now)
+	mon, _ := mondayOf(wid)
+	v := reviewView{Base: s.cfg.Base, Version: s.cfg.Version, W: wid, Label: weekLabel(mon),
+		Prev: weekID(mon.AddDate(0, 0, -7)), Next: weekID(mon.AddDate(0, 0, 7)), Pending: !weekOver(wid, now)}
+	v.R = s.review(wid, now)
+	if v.R != nil {
+		if v.R.Applied.IsZero() {
+			v.When = "Applied on " + mon.AddDate(0, 0, 7).Format("Monday 2 January") + ", 06:00 UTC"
+		} else {
+			v.When = "Applied " + v.R.Applied.In(s.tz).Format("Mon 2 Jan, 15:04")
+		}
+	}
+	if r.PathValue("txt") != "" || strings.HasSuffix(r.URL.Path, ".txt") {
+		rw.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		rw.Header().Set("Content-Disposition", "attachment; filename=\"snitch-review-"+wid+".txt\"")
+		rw.Write([]byte(reviewText(v)))
+		return
+	}
+	s.render(rw, "review.html", "review.html", v)
+}
+
+func reviewText(v reviewView) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Snitch weekly review, %s (%s)\n\n", v.Label, v.W)
+	if v.R == nil {
+		b.WriteString("Nothing to review for this week.\n")
+		return b.String()
+	}
+	b.WriteString("WHAT HAPPENED\n")
+	for _, p := range v.R.People {
+		fmt.Fprintf(&b, "%s: %s\n", p.Name, strings.Join(p.Lines, " "))
+	}
+	b.WriteString("\nWHAT CHANGES FOR THE NEXT WEEKS\n")
+	if len(v.R.Items) == 0 {
+		b.WriteString("Nothing: the week went as planned.\n")
+	}
+	items := append([]*reviewItem(nil), v.R.Items...)
+	sort.SliceStable(items, func(i, j int) bool { return items[i].On && !items[j].On })
+	for _, it := range items {
+		mark := "[x]"
+		if !it.On {
+			mark = "[ ] stays as it was:"
+		}
+		fmt.Fprintf(&b, "%s %s. %s\n", mark, it.Text, it.Why)
+	}
+	fmt.Fprintf(&b, "\n%s. Untick a line on the Review page to keep it as it was.\n", v.When)
+	return b.String()
+}

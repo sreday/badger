@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -284,6 +285,9 @@ func (s *Server) handleMeAct(rw http.ResponseWriter, r *http.Request) {
 			t.Segs[len(t.Segs)-1].To = now
 		}
 		t.Done, t.DoneAt, t.DoneNote, t.DoneLink = true, now, note, link
+		if n, err := strconv.Atoi(strings.TrimSpace(r.FormValue("qty"))); err == nil && n >= 0 && n < 100000 {
+			t.DoneQty = n
+		}
 		s.st.appendLog(p.ID, Entry{T: now, Kind: "finish", Task: t.ID, Name: taskName(t), Note: note, Link: link})
 	}
 	s.lastClick[p.ID] = now

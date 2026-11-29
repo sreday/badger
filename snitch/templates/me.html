@@ -85,6 +85,7 @@
             </div>
             {{if .CanFinish}}<form class="finform" hidden>
                 <textarea name="note" required minlength="3" maxlength="1000" placeholder="What was done? e.g. 12 speakers contacted, 3 replied"></textarea>
+                {{if .Qty}}<input type="number" name="qty" min="0" inputmode="numeric" placeholder="How many{{with .Unit}} {{.}}{{end}}? (asked: {{.Qty}})">{{end}}
                 <input type="url" name="link" placeholder="Link, if there is one (optional)">
                 <button class="open go">Finish mission</button>
             </form>{{end}}
@@ -141,7 +142,7 @@
         const f = e.target.closest('.finform');
         if (!f) return;
         e.preventDefault();
-        send('finish', { task: f.closest('.card').dataset.task, note: f.elements.note.value, link: f.elements.link.value });
+        send('finish', { task: f.closest('.card').dataset.task, note: f.elements.note.value, link: f.elements.link.value, qty: f.elements.qty ? f.elements.qty.value : '' });
     });
 })();
 </script>

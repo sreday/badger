@@ -1210,3 +1210,84 @@ func TestPurgeOnceAndTestTab(t *testing.T) {
 		t.Fatal("no undo on the Test tab")
 	}
 }
+
+func TestWeeklyReview(t *testing.T) {
+	s, h, now := testServer(t) // Wednesday 18 Nov 2026, week 47
+	do := func(action string, kv ...string) reply {
+		f := url.Values{"p": {"anya"}, "w": {"2026-W47"}}
+		for i := 0; i+1 < len(kv); i += 2 {
+			f.Set(kv[i], kv[i+1])
+		}
+		return call(t, h, "POST", "/admin/"+action, f, admin)
+	}
+	do("place", "mission", "g-follow-llmday", "day", "2", "start", "0")
+	do("place", "mission", "g-follow-llmday", "day", "3", "start", "0")
+	do("place", "mission", "g-newsletter", "day", "4", "start", "0")
+	w := s.st.week("anya", "2026-W47")
+	a, b, c := w.Tasks[0], w.Tasks[1], w.Tasks[2]
+	do("note", "task", b.ID, "note", "Engineers first")
+	do("where", "task", b.ID, "where", "Personal LinkedIn")
+	// Not over yet: no review.
+	if s.review("2026-W47", *now) != nil {
+		t.Fatal("a review before the week is over")
+	}
+	// Both invite runs took about an hour and reached 60 people each.
+	for i, x := range []*Task{a, b} {
+		from := time.Date(2026, 11, 18+i, 10, 0, 0, 0, time.UTC)
+		x.Segs = []Seg{{From: from, To: from.Add(58 * time.Minute)}}
+		x.Done, x.DoneAt, x.DoneQty = true, from.Add(time.Hour), 60
+	}
+	*now = time.Date(2026, 11, 20, 19, 0, 0, 0, time.UTC) // Friday evening
+	rv := s.review("2026-W47", *now)
+	if rv == nil {
+		t.Fatal("no review after Friday 18:00")
+	}
+	kinds := map[string]*reviewItem{}
+	for _, it := range rv.Items {
+		kinds[it.Kind] = it
+	}
+	if it := kinds["minutes"]; it == nil || it.Minutes != 60 {
+		t.Fatalf("length: %+v", it)
+	}
+	if it := kinds["rate"]; it == nil || int(it.Rate+.5) != 31 {
+		t.Fatalf("rate: %+v", it)
+	}
+	if it := kinds["carry"]; it == nil || it.Note != "Engineers first" || it.Where != "Personal LinkedIn" {
+		t.Fatalf("carry: %+v", it)
+	}
+	if it := kinds["slip"]; it == nil || it.Task.Mission != c.Mission {
+		t.Fatalf("slip: %+v", it)
+	}
+	// Mark keeps the length as it was; the rest goes through on Monday.
+	if r := call(t, h, "POST", "/admin/review-tick", url.Values{"rw": {"2026-W47"}, "id": {kinds["minutes"].ID}, "on": {"0"}}, admin); r.code != 204 {
+		t.Fatalf("tick: %d", r.code)
+	}
+	r := call(t, h, "GET", "/review.txt?w=2026-W47", nil, admin)
+	if !strings.Contains(r.body, "WHAT CHANGES") || !strings.Contains(r.body, "stays as it was") {
+		t.Fatalf("download: %s", r.body)
+	}
+	if r := call(t, h, "GET", "/review?w=2026-W47", nil, admin); r.code != 200 || !strings.Contains(r.body, "Apply now") {
+		t.Fatalf("page: %d", r.code)
+	}
+	*now = time.Date(2026, 11, 23, 7, 0, 0, 0, time.UTC) // Monday morning
+	s.dueReviews(*now)
+	if m, _ := s.mission("g-follow-llmday"); m.Minutes != 30 || s.learned.Declined["minutes|g-follow-llmday"] != 1 {
+		t.Fatalf("the length changed anyway: %d", m.Minutes)
+	}
+	if int(s.st.rates["g-follow-llmday"]+.5) != 31 {
+		t.Fatalf("rate not applied: %v", s.st.rates)
+	}
+	next := s.st.week("anya", "2026-W48")
+	if len(next.Tasks) != 1 || next.Tasks[0].Mission != "g-newsletter" || next.Tasks[0].Done {
+		t.Fatalf("the slipped one isn't on next week: %+v", next.Tasks)
+	}
+	nt, _ := s.newTask("g-follow-llmday", "", *now)
+	if nt.Note != "Engineers first" || nt.Where != "Personal LinkedIn" {
+		t.Fatalf("not carried: %+v", nt)
+	}
+	// Applied once.
+	s.dueReviews(*now)
+	if len(s.st.week("anya", "2026-W48").Tasks) != 1 {
+		t.Fatal("applied twice")
+	}
+}

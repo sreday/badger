@@ -79,6 +79,7 @@ type Server struct {
 	claude    claudeSetup
 	fireBase  string
 	clip      []*Task // the board's copied missions (Copy, Cut), for Paste
+	learned   Learned // what the weekly reviews changed for good
 }
 
 func New(cfg Config) (*Server, error) {
@@ -98,7 +99,7 @@ func New(cfg Config) (*Server, error) {
 		},
 	}
 	tmpls := map[string]*template.Template{}
-	for _, page := range []string{"admin.html", "me.html", "pin.html", "humans.html"} {
+	for _, page := range []string{"admin.html", "me.html", "pin.html", "humans.html", "review.html"} {
 		t, err := template.New(page).Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/"+page)
 		if err == nil {
 			t, err = ui.Parse(t)
@@ -132,6 +133,8 @@ func New(cfg Config) (*Server, error) {
 	readJSON(filepath.Join(dir, "jobs.json"), &s.jobs)
 	readJSON(filepath.Join(dir, "lessons.json"), &s.lessons)
 	readJSON(filepath.Join(dir, "claude.json"), &s.claude)
+	readJSON(filepath.Join(dir, "learned.json"), &s.learned)
+	s.learned.init()
 	return s, nil
 }
 
@@ -176,6 +179,7 @@ func (s *Server) tick() {
 	now := s.now()
 	s.closeOldClocks(now)
 	s.dueJobs(now)
+	s.dueReviews(now)
 }
 
 func (s *Server) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
@@ -220,6 +224,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /admin/{action}", s.requireAdmin(s.handleAction))
 	mux.HandleFunc("GET /admin/jobs", s.requireAdmin(s.handleJobs))
 	mux.HandleFunc("GET /humans", s.requireAdmin(s.handleHumans))
+	mux.HandleFunc("GET /review", s.requireAdmin(s.handleReview))
+	mux.HandleFunc("GET /review.txt", s.requireAdmin(s.handleReview))
 	mux.HandleFunc("GET /static/llama.webp", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "image/webp")
 		w.Header().Set("Cache-Control", "public, max-age=86400")

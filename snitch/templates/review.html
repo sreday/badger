@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+{{template "head"}}
+<title>Review · Snitch by Badger</title>
+<style>
+    {{template "css"}}
+    main { max-width: 860px; margin: 0 auto; padding: 26px 20px 70px; }
+    .rhead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+    .rhead h1 { font-weight: 800; font-size: 1.3rem; letter-spacing: -.01em; margin-right: auto; }
+    .rhead a.nav, .rhead a.dl { padding: 8px 14px; border-radius: 999px; font-weight: 700; font-size: .84rem; color: var(--ink); background: rgba(255,255,255,.7); border: 1px solid rgba(20,28,37,.12); text-decoration: none; }
+    .rhead a.nav:hover, .rhead a.dl:hover { background: #fff; }
+    .who { display: grid; grid-template-columns: 90px 1fr; gap: 6px 14px; font-size: .92rem; }
+    .who b { font-weight: 800; }
+    .items { display: grid; gap: 8px; }
+    .it { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; align-items: start; padding: 11px 14px; border-radius: 14px; background: rgba(255,255,255,.7); border: 1px solid rgba(20,28,37,.08); cursor: pointer; }
+    .it input { appearance: none; grid-row: 1 / 3; width: 20px; height: 20px; margin-top: 1px; border-radius: 6px; border: 2px solid #9aa7b6; background: #fff; display: grid; place-content: center; cursor: pointer; }
+    .it input:checked { background: var(--accent); border-color: var(--accent); }
+    .it input:checked::after { content: ""; width: 9px; height: 5px; border: solid #fff; border-width: 0 0 2.5px 2.5px; transform: rotate(-45deg) translate(1px, -1px); }
+    .it input:disabled { cursor: default; opacity: .7; }
+    .it .t { font-weight: 700; font-size: .93rem; }
+    .it .w { font-size: .82rem; color: var(--muted); }
+    .it:has(input:not(:checked)) .t { color: var(--muted); text-decoration: line-through; text-decoration-thickness: 1px; }
+    .it:has(input:not(:checked)) .w::after { content: " Stays as it was."; font-weight: 700; }
+    .foot { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
+    .foot button { padding: 10px 18px; border-radius: 14px; font-weight: 700; font-size: .86rem; color: #fff; background: var(--accent); }
+</style>
+</head>
+<body>
+<div class="sweep"></div>
+<header class="top glass">
+    {{template "brandmenu" (tool "snitch" "by badger")}}
+    <div class="mid">
+        <nav class="viewseg kinds">
+            <a href="{{.Base}}/">Schedule</a>
+            <a href="{{.Base}}/?view=log">Log</a>
+            <a href="{{.Base}}/humans">Humans</a>
+            <a class="on" href="{{.Base}}/review">Review</a>
+        </nav>
+    </div>
+</header>
+<main>
+    <div class="rhead">
+        <h1>Week of {{.Label}}</h1>
+        <a class="nav" href="{{.Base}}/review?w={{.Prev}}" aria-label="The week before">‹</a>
+        <a class="nav" href="{{.Base}}/review?w={{.Next}}" aria-label="The week after">›</a>
+        {{if .R}}<a class="dl" href="{{.Base}}/review.txt?w={{.W}}">Download</a>{{end}}
+    </div>
+    {{if not .R}}
+    <section class="panel glass blank">{{if .Pending}}This week isn't over yet: its review is written on Friday at 18:00 UTC.{{else}}Nothing was planned that week, so there is nothing to review.{{end}}</section>
+    {{else}}
+    <section class="panel glass">
+        <h2>What happened</h2>
+        <div class="who">{{range .R.People}}<b>{{.Name}}</b><span>{{range .Lines}}{{.}} {{end}}</span>{{end}}</div>
+    </section>
+    <section class="panel glass">
+        <h2>What changes for the next weeks</h2>
+        {{if .R.Items}}
+        <div class="sub" style="margin-bottom:12px">Untick anything that should stay as it was. A change turned down twice isn't offered again.</div>
+        <div class="items">{{range .R.Items}}<label class="it"><input type="checkbox" data-item="{{.ID}}"{{if .On}} checked{{end}}{{if not $.R.Applied.IsZero}} disabled{{end}}><span class="t">{{.Text}}</span><span class="w">{{.Why}}</span></label>{{end}}</div>
+        {{else}}<div class="sub">Nothing: the week went as planned.</div>{{end}}
+        <div class="foot"><span class="sub">{{.When}}</span>{{if and .R.Items .R.Applied.IsZero}}<button id="applynow">Apply now</button>{{end}}</div>
+    </section>
+    {{end}}
+</main>
+<script>
+(() => {
+    const B = {{.Base}}, W = {{.W}};
+    const post = (name, data) => fetch(B + '/admin/' + name, { method: 'POST', headers: { 'X-Requested-With': 'fetch' }, body: new URLSearchParams(Object.assign({ rw: W }, data)) });
+    document.addEventListener('change', async e => {
+        const box = e.target.closest('input[data-item]');
+        if (!box) return;
+        const r = await post('review-tick', { id: box.dataset.item, on: box.checked ? '1' : '0' });
+        if (!r.ok) box.checked = !box.checked;
+    });
+    const go = document.getElementById('applynow');
+    if (go) go.addEventListener('click', async () => { go.disabled = true; await post('review-apply', {}); location.reload(); });
+})();
+</script>
+</body>
+</html>

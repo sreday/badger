@@ -72,6 +72,7 @@ type Task struct {
 	DoneAt   time.Time
 	DoneNote string
 	DoneLink string
+	DoneQty  int `json:",omitempty"` // how many the worker counted, where the mission asks for a number
 }
 
 func (t *Task) Running() bool { return len(t.Segs) > 0 && t.Segs[len(t.Segs)-1].To.IsZero() }
@@ -380,7 +381,7 @@ func purgeOnce(dir string) {
 }
 
 func OpenStore(dir string) (*Store, error) {
-	for _, d := range []string{dir, filepath.Join(dir, "weeks"), filepath.Join(dir, "log"), filepath.Join(dir, "summaries")} {
+	for _, d := range []string{dir, filepath.Join(dir, "weeks"), filepath.Join(dir, "log"), filepath.Join(dir, "summaries"), filepath.Join(dir, "reviews")} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			return nil, err
 		}
