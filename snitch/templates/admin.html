@@ -14,7 +14,12 @@
     .dot.ok { background: #16a34a; }
     .drop .menu { position: absolute; left: 50%; transform: translateX(-50%); top: calc(100% + 10px); z-index: 30; width: 440px; padding: 20px 22px; display: grid; gap: 10px; background: rgba(255,255,255,.98); }
     .drop .menu h2 { font-weight: 800; font-size: 1.1rem; }
-    .who { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; padding: 8px 0; border-top: 1px solid rgba(20,28,37,.08); }
+    /* A name and its PIN; Copy link and Copy PIN drop down under the name while the pointer is on the row (Marek 2026-11-29). */
+    .who { display: grid; grid-template-columns: 1fr auto; column-gap: 8px; align-items: center; padding: 8px 0; border-top: 1px solid rgba(20,28,37,.08); }
+    .who .acts { grid-column: 1 / -1; display: flex; gap: 6px; max-height: 0; opacity: 0; overflow: hidden; transition: max-height .18s ease-out, opacity .15s, margin-top .18s ease-out; }
+    .who:hover .acts, .who:focus-within .acts { max-height: 40px; opacity: 1; margin-top: 8px; }
+    @media (hover: none) { .who .acts { max-height: 40px; opacity: 1; margin-top: 8px; } }
+    @media (prefers-reduced-motion: reduce) { .who .acts { transition: none; } }
     .who .pin { font-weight: 800; letter-spacing: .12em; font-variant-numeric: tabular-nums; }
     .who .ghost { padding: 6px 10px; font-size: .74rem; }
     .lessons { font-size: .82rem; padding-left: 18px; display: grid; gap: 3px; max-height: 220px; overflow: auto; }
@@ -378,7 +383,7 @@
             <summary class="pillbtn">Links &amp; PINs</summary>
             <div class="menu glass">
                 <h2>Links &amp; PINs</h2>
-                {{range .Links}}<div class="who"><b>{{.Name}}</b><span class="pin">{{.PIN}}</span><span><button class="ghost" data-copy="{{.URL}}">Copy link</button> <button class="ghost" data-copy="{{.PIN}}">Copy PIN</button></span></div>{{end}}
+                {{range .Links}}<div class="who"><b>{{.Name}}</b><span class="pin">{{.PIN}}</span><span class="acts"><button class="ghost" data-copy="{{.URL}}">Copy link</button><button class="ghost" data-copy="{{.PIN}}">Copy PIN</button></span></div>{{end}}
             </div>
         </details>
         <details class="drop">
