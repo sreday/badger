@@ -347,7 +347,8 @@
     .chip.dragging { opacity: .35; }
     .chip.st-later, .chip.st-done { opacity: .4; }
     .chip.st-done { text-decoration: line-through; }
-    .addm { display: inline-flex; gap: 6px; align-items: center; } /* in the events row, above the tasks (Marek 2026-11-29) */
+    .addm { display: inline-flex; gap: 6px; align-items: center; }
+    .evs .addm { order: -1; margin-right: 6px; } /* first in the row, before the conferences */ /* in the events row, above the tasks (Marek 2026-11-29) */
     .addm input { padding: 6px 10px; font-size: .76rem; width: 150px; border-radius: 8px; }
     .addm .ghost { padding: 6px 10px; font-size: .74rem; border-radius: 8px; }
 
