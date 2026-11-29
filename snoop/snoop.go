@@ -213,6 +213,9 @@ func (s *Server) render(w http.ResponseWriter, name string, data map[string]any)
 	s.statMu.Unlock()
 	data["Connected"] = s.google.Connected()
 	data["CanAuth"] = s.cfg.ClientID != "" && s.cfg.ClientSecret != ""
+	if data["CanAuth"] == true {
+		data["NeedGoogle"] = s.google.NeedsReconnect()
+	}
 	data["Devices"] = s.store.Devices()
 	data["Version"] = s.cfg.Version
 	// Render in full first: a template error is a 500, never half a page.

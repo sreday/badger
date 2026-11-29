@@ -56,6 +56,11 @@
     .pillbtn { padding: 10px 16px; border-radius: 999px; font-weight: 700; font-size: .85rem; color: var(--ink); text-decoration: none;
                background: rgba(255,255,255,.55); border: 1px solid rgba(255,255,255,.85); box-shadow: 0 4px 14px -6px rgba(20,28,37,.25); }
     .pillbtn:hover { background: rgba(255,255,255,.85); }
+    /* A pill that needs Marek: Google has to be connected again. Red, with a slow glow. */
+    .pillbtn.needs { color: #b42318; border-color: rgba(239,68,68,.9); box-shadow: 0 0 0 1px rgba(239,68,68,.55), 0 0 16px 2px rgba(239,68,68,.6); animation: needglow 2.4s ease-in-out infinite; }
+    .pillbtn.needs .dot { background: #ef4444; }
+    @keyframes needglow { 50% { box-shadow: 0 0 0 1px rgba(239,68,68,.35), 0 0 6px 1px rgba(239,68,68,.28); } }
+    .needline { color: #b42318; font-weight: 700; font-size: .85rem; margin: 8px 0; }
     .pillbtn.dark { background: var(--ink); color: #fff; border-color: var(--ink); }
     /* Sync: the same dark navbar pill, as a circle with the icon only. */
     .pillbtn.round { padding: 0; width: 40px; height: 40px; }
@@ -307,12 +312,13 @@
     {{template "brandmenu" (tool "snoop" "by badger")}}
     <div class="mid">
         <details class="drop">
-            <summary class="pillbtn"><span class="dot{{if .Connected}} ok{{end}}"></span>Google</summary>
+            <summary class="pillbtn{{if .NeedGoogle}} needs{{end}}"><span class="dot{{if .Connected}} ok{{end}}"></span>Google</summary>
             <div class="menu glass">
                 <h2>Google</h2>
                 <div class="sub">{{if .Connected}}Connected as <b>{{.Connected}}</b>{{else}}<b>Not connected.</b> Calls appear from the calendar once it is.{{end}}</div>
                 <div class="sub">{{if .LastSync.IsZero}}Not synced yet{{else}}Last sync {{fmtTime .LastSync .TZ}}{{end}} · every 5 min · snoop {{.Version}}</div>
-                {{if .CanAuth}}<a class="{{if .Connected}}ghost{{else}}open{{end}} btn" href="{{$.Base}}/admin/google/connect">{{if .Connected}}Reconnect{{else}}Connect Google{{end}}</a>{{end}}
+                {{if .NeedGoogle}}<div class="needline">{{.NeedGoogle}} Click {{if .Connected}}Reconnect{{else}}Connect Google{{end}} and tick every box.</div>{{end}}
+                {{if .CanAuth}}<a class="{{if and .Connected (not .NeedGoogle)}}ghost{{else}}open{{end}} btn" href="{{$.Base}}/admin/google/connect">{{if .Connected}}Reconnect{{else}}Connect Google{{end}}</a>{{end}}
             </div>
         </details>
         <details class="drop">

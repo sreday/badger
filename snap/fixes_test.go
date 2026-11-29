@@ -403,3 +403,20 @@ func TestFindTab(t *testing.T) {
 		t.Fatal("no tab: refuse")
 	}
 }
+
+func TestGmailPillGlowsWhenAReconnectIsNeeded(t *testing.T) {
+	r := newFixRig(t, "Ann Lee <ann@mail.test>")
+	r.s.google.ClientID, r.s.google.ClientSecret = "id", "secret"
+	page := func() string { return call(t, r.s.Handler(), "GET", "/", "pw", "").Body.String() }
+	if strings.Contains(page(), `class="pillbtn needs"`) {
+		t.Fatal("all is allowed: no glow")
+	}
+	r.s.google.tok.Scope = "openid"
+	if p := page(); !strings.Contains(p, `class="pillbtn needs"`) || !strings.Contains(p, "tick every box") {
+		t.Fatal("permissions are missing: the Gmail pill glows and says what to do")
+	}
+	r.s.google.tok = googleToken{}
+	if !strings.Contains(page(), `class="pillbtn needs"`) {
+		t.Fatal("not connected: the Gmail pill glows")
+	}
+}

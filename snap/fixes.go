@@ -116,6 +116,14 @@ func (s *Server) fixNeed() string {
 	return ""
 }
 
+// needGoogle is why the Gmail pill glows red, "" when Google is fine.
+func (s *Server) needGoogle() string {
+	if !s.google.CanConnect() {
+		return ""
+	}
+	return s.google.NeedsReconnect(scopeModify, scopeSheets)
+}
+
 // CanFix: everything is in place and Mark has not paused it.
 func (s *Server) CanFix() bool {
 	s.mu.Lock()

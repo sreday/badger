@@ -84,6 +84,7 @@ type Google struct {
 	tok     googleToken
 	access  string
 	expires time.Time
+	revoked bool // Google refused the saved connection: only a reconnect helps
 }
 
 func NewGoogle(clientID, clientSecret, dataDir string) (*Google, error) {
@@ -111,6 +112,20 @@ func (g *Google) Connected() string {
 		return ""
 	}
 	return g.tok.Email
+}
+
+// NeedsReconnect says why Marek has to click Connect or Reconnect, "" when
+// he doesn't.
+func (g *Google) NeedsReconnect() string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	switch {
+	case g.tok.RefreshToken == "":
+		return "Google is not connected."
+	case g.revoked:
+		return "Google no longer accepts Snoop's connection."
+	}
+	return ""
 }
 
 // AuthURL is where "Connect Google" sends the browser.
@@ -191,6 +206,7 @@ func (g *Google) Exchange(code, redirect, want string) (string, error) {
 		folder = "" // another account's Drive
 	}
 	g.tok = googleToken{RefreshToken: tr.RefreshToken, Email: who.Email, Connected: time.Now().UTC(), FolderID: folder}
+	g.revoked = false
 	g.access, g.expires = tr.AccessToken, time.Now().Add(time.Duration(tr.ExpiresIn)*time.Second-time.Minute)
 	return who.Email, g.saveLocked()
 }
@@ -216,6 +232,7 @@ func (g *Google) accessToken() (string, error) {
 		"refresh_token": {g.tok.RefreshToken},
 		"grant_type":    {"refresh_token"},
 	})
+	g.revoked = err != nil && tr.Error == "invalid_grant"
 	if err != nil {
 		return "", fmt.Errorf("refreshing Google access (connect again on /admin if this keeps failing): %w", err)
 	}

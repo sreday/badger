@@ -1225,6 +1225,7 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		"Log":        s.logRows(now),
 		"Fixes":      s.fixRows(),
 		"FixNeed":    s.fixNeed(),
+		"NeedGoogle": s.needGoogle(),
 		"FixOff":     s.fixOff(),
 	})
 }

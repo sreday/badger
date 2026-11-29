@@ -70,6 +70,11 @@
     .pillbtn { padding: 10px 16px; border-radius: 999px; font-weight: 700; font-size: .85rem; color: var(--ink); text-decoration: none;
                background: rgba(255,255,255,.55); border: 1px solid rgba(255,255,255,.85); box-shadow: 0 4px 14px -6px rgba(20,28,37,.25); }
     .pillbtn:hover { background: rgba(255,255,255,.85); }
+    /* A pill that needs Mark: Google has to be connected again. Red, with a slow glow. */
+    .pillbtn.needs { color: #b42318; border-color: rgba(239,68,68,.9); box-shadow: 0 0 0 1px rgba(239,68,68,.55), 0 0 16px 2px rgba(239,68,68,.6); animation: needglow 2.4s ease-in-out infinite; }
+    .pillbtn.needs .dot { background: #ef4444; }
+    @keyframes needglow { 50% { box-shadow: 0 0 0 1px rgba(239,68,68,.35), 0 0 6px 1px rgba(239,68,68,.28); } }
+    .needline { color: #b42318; font-weight: 700; font-size: .85rem; margin: 8px 0; }
     .pillbtn.dark { background: var(--ink); color: #fff; border-color: var(--ink); }
     /* Sync: the same dark navbar pill, as a circle with the icon only. */
     .pillbtn.round { padding: 0; width: 40px; height: 40px; }
@@ -541,6 +546,10 @@
     @media (prefers-reduced-motion: reduce) { .wheel.busy .ring { animation: none; } }
     @media (max-width: 640px) { .wheel.busy { grid-template-areas: "ring"; } }
     @media (prefers-reduced-motion: reduce) { .wheel .ring, .wheel .opt, .wheel .core { animation: none; opacity: 1; } .wheel .wave { display: none; } }
+    /* A refresh of the page Mark is already on redraws the card: the wheel must not make its entrance again. */
+    #results.still .wheel .ring { animation: none; }
+    #results.still .wheel.busy .ring { animation: ring-spin 1.6s linear infinite; }
+    #results.still .wheel .opt { animation: none; opacity: 1; }
     @media (max-width: 640px) {
         .wheel { grid-template-columns: 1fr; grid-template-areas: "ring" "o0" "o1" "o2" "o3"; gap: 10px; }
         .wheel .ring { width: 110px; height: 110px; justify-self: center; }
@@ -714,10 +723,10 @@
     {{template "brandmenu" (tool "snap" "by badger")}}
     <div class="mid">
         <details class="drop">
-            <summary class="pillbtn"><span class="dot{{if and (not .Last.Start.IsZero) (not .Last.Error)}} ok{{end}}"></span>Gmail</summary>
+            <summary class="pillbtn{{if .NeedGoogle}} needs{{end}}"><span class="dot{{if and (not .Last.Start.IsZero) (not .Last.Error)}} ok{{end}}"></span>Gmail</summary>
             <div class="menu glass">
-                <h2>Gmail, read by Snout</h2>
-                <div class="sub">Snout reads mark@sreday.com for free: the newest mail every minute, the whole year of the Primary tab every {{.Every}}. Robots, newsletters and threads nobody answered are dropped by rules; what's left and changed waits for Claude.</div>
+                <h2>Gmail, read by Snap</h2>
+                <div class="sub">Snap reads mark@sreday.com for free: the newest mail every minute, the whole year of the Primary tab every {{.Every}}. Robots, newsletters and threads nobody answered are dropped by rules; what's left and changed waits for Claude.</div>
                 <dl class="stat">
                     <dt>Account</dt><dd>{{if .Google}}{{.Google}}{{else}}not connected{{end}}</dd>
                     <dt>Last read</dt><dd>{{if .Running}}running now{{else}}{{when .Last.Start}}{{with .Last.Took}} · {{.}}{{end}}{{end}}</dd>
@@ -725,7 +734,8 @@
                     <dt>Threads</dt><dd>{{.Last.Listed}} in Gmail · {{.Last.Changed}} changed</dd>
                 </dl>
                 {{with .Last.Error}}<div class="sub err-text">{{.}}</div>{{end}}
-                {{if .CanConnect}}<a class="{{if .Google}}ghost{{else}}open{{end}} btn" href="{{.Base}}/admin/google/connect">{{if .Google}}Reconnect{{else}}Connect Google{{end}}</a>{{end}}
+                {{if .NeedGoogle}}<div class="needline">{{.NeedGoogle}} Click {{if .Google}}Reconnect{{else}}Connect Google{{end}} and tick every box.</div>{{end}}
+                {{if .CanConnect}}<a class="{{if and .Google (not .NeedGoogle)}}ghost{{else}}open{{end}} btn" href="{{.Base}}/admin/google/connect">{{if .Google}}Reconnect{{else}}Connect Google{{end}}</a>{{end}}
             </div>
         </details>
         <details class="drop claude">
@@ -775,7 +785,7 @@
                 <div class="cj {{.State}}">
                     <span class="dot"></span>
                     <div class="cjt"><span class="brief">{{.Title}}</span>
-                    {{if .After}}<span class="chg">{{if .Before}}<s>{{.Before}}</s> &rarr; {{end}}{{.After}}</span>{{else if and .Removed .Before}}<span class="chg"><s>{{.Before}}</s></span>{{end}}
+                    {{if .After}}<span class="chg">{{if and .Before (ne .Before .After)}}<s>{{.Before}}</s> &rarr; {{end}}{{.After}}</span>{{else if and .Removed .Before}}<span class="chg"><s>{{.Before}}</s></span>{{end}}
                     <span class="res">{{when .At}} · {{.Steps}}{{if .SiteURL}} · <a href="{{.SiteURL}}" target="_blank" rel="noopener">The change</a>{{end}} · <a href="{{.Gmail}}" target="_blank" rel="noopener">Open in Gmail</a></span>
                     {{if .Note}}<span class="res">{{.Note}}</span>{{end}}</div>
                 </div>{{end}}</div>{{else}}<div class="sub">Nothing yet. What Snap fixes by itself is listed here, with what it changed.</div>{{end}}
@@ -812,6 +822,8 @@ document.addEventListener('click', function (e) {
 // The picked thread: its row lit on the left, its card on the right.
 function pick(id) {
     document.querySelectorAll('.th').forEach(function (a) { a.classList.toggle('on', a.dataset.id === id); });
+    var res = document.getElementById('results');
+    if (res) res.classList.remove('still'); // another card: its wheel comes in as usual
     document.querySelectorAll('.detail').forEach(function (d) { d.hidden = d.dataset.id !== id; });
     var u = new URL(location.href);
     u.searchParams.set('t', id);
@@ -1014,7 +1026,16 @@ function load(url, push, quiet) {
         .then(function (html) {
             var d = new DOMParser().parseFromString(html, 'text/html');
             if (quiet && typing()) { settle(); return; }
-            results.innerHTML = d.getElementById('results').innerHTML;
+            // The same page again (the minute's refresh, or after a button): nothing
+            // makes an entrance, and a list that did not change is left alone.
+            var fresh = d.getElementById('results').innerHTML;
+            var same = url === location.pathname + location.search;
+            var swapped = !(quiet && same && fresh === window.snapLast);
+            if (swapped) {
+                results.classList.toggle('still', same);
+                results.innerHTML = fresh;
+            }
+            window.snapLast = fresh;
             results.dataset.hot = d.getElementById('results').dataset.hot || '0';
             hotTitle();
             var nb = d.querySelector('form.bar');
@@ -1029,7 +1050,7 @@ function load(url, push, quiet) {
             var fm = document.querySelector('.drop.fixed .menu'), fn = d.querySelector('.drop.fixed .menu');
             if (fm && fn) fm.innerHTML = fn.innerHTML;
             settle();
-            bind(results);
+            if (swapped) bind(results);
             history[push ? 'pushState' : 'replaceState'](null, '', url);
         })
         .catch(function (e) {

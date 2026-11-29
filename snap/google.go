@@ -62,6 +62,7 @@ type Google struct {
 	tok     googleToken
 	access  string
 	expires time.Time
+	revoked bool // Google refused the saved connection: only a reconnect helps
 }
 
 func NewGoogle(clientID, clientSecret, dir string) (*Google, error) {
@@ -115,6 +116,31 @@ func (g *Google) Allowed(scope string) bool {
 		}
 	}
 	return false
+}
+
+// NeedsReconnect says why Mark has to click Connect or Reconnect, "" when
+// he doesn't: never connected, the connection was taken away, or it lacks
+// something Snap asks for since (want).
+func (g *Google) NeedsReconnect(want ...string) string {
+	g.mu.Lock()
+	tok, revoked := g.tok, g.revoked
+	g.mu.Unlock()
+	switch {
+	case tok.RefreshToken == "":
+		return "Google is not connected."
+	case revoked:
+		return "Google no longer accepts Snap's connection."
+	}
+	have := map[string]bool{}
+	for _, s := range strings.Fields(tok.Scope) {
+		have[s] = true
+	}
+	for _, s := range want {
+		if !have[s] {
+			return "Snap needs permissions it did not have when you connected."
+		}
+	}
+	return ""
 }
 
 // State is the signed, 15-minute OAuth state.
@@ -205,6 +231,7 @@ func (g *Google) Exchange(code, redirect, want string) (string, error) {
 	defer g.mu.Unlock()
 	g.tok = googleToken{RefreshToken: tr.RefreshToken, Email: who.Email, Connected: time.Now().UTC(), Scope: tr.Scope}
 	g.access, g.expires = tr.AccessToken, time.Now().Add(time.Duration(tr.ExpiresIn)*time.Second-time.Minute)
+	g.revoked = false
 	data, _ := json.Marshal(g.tok)
 	return who.Email, os.WriteFile(g.path, data, 0o600)
 }
@@ -220,6 +247,7 @@ func (g *Google) AccessToken() (string, error) {
 		return g.access, nil
 	}
 	tr, err := g.postToken(url.Values{"refresh_token": {g.tok.RefreshToken}, "grant_type": {"refresh_token"}})
+	g.revoked = err != nil && tr.Error == "invalid_grant"
 	if err != nil {
 		return "", fmt.Errorf("refreshing Google access (click Reconnect in Snap's Gmail menu if this keeps failing): %w", err)
 	}
