@@ -292,10 +292,10 @@
     /* Claude at work: a pill in the top bar, between the buttons and the calendar. */
     .wleft { position: relative; }
     /* A worker's own link and PIN drop down from the name while the pointer is on it. */
-    .whopop { position: absolute; z-index: 30; top: 100%; left: 0; margin-top: 8px; padding: 8px 10px; border-radius: 14px; display: flex; align-items: center; gap: 8px; white-space: nowrap; background: rgba(255,255,255,.98); }
+    .whopop { position: absolute; z-index: 30; top: 100%; left: 0; margin-top: 6px; padding: 4px; border-radius: 999px; display: flex; align-items: center; gap: 4px; white-space: nowrap; background: rgba(255,255,255,.98); }
     .whopop::before { content: ""; position: absolute; left: 0; right: 0; top: -10px; height: 10px; } /* the pointer's way down from the name */
     .whopop .pin { font-weight: 800; letter-spacing: .12em; font-variant-numeric: tabular-nums; padding: 0 4px; }
-    .whopop .ghost { padding: 6px 10px; font-size: .74rem; }
+    .whopop .ghost { padding: 5px 11px; font-size: .72rem; border-radius: 999px; min-width: 60px; } /* wide enough for "Copied" */
     .busy { position: absolute; left: calc(100% + 12px); top: 50%; transform: translateY(-50%); z-index: 3; display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; font-weight: 800; font-size: .82rem; white-space: nowrap; color: #9a4a2c; background: #fbe9e1; border: 1px solid #f3c9b8; animation: calin .2s ease-out; } /* floats in the gap: it never pushes the bar */
     .busy i { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 3px solid rgba(217,119,87,.3); border-top-color: var(--claude); animation: spin .8s linear infinite; }
     @keyframes spin { to { transform: rotate(360deg); } }
@@ -1170,9 +1170,8 @@
         if (a) {
             clearTimeout(whoT);
             const b = pop.querySelectorAll('button');
-            pop.querySelector('.pin').textContent = a.dataset.pin;
             b[0].dataset.copy = a.dataset.link; b[1].dataset.copy = a.dataset.pin;
-            b[0].textContent = 'Copy link'; b[1].textContent = 'Copy PIN';
+            b[0].textContent = 'Link'; b[1].textContent = 'PIN';
             pop.hidden = false;
             pop.style.left = Math.max(0, a.parentNode.offsetLeft + a.offsetLeft + a.offsetWidth / 2 - pop.offsetWidth / 2) + 'px';
         } else if (e.target.closest && e.target.closest('.whopop')) clearTimeout(whoT);
@@ -1195,7 +1194,7 @@
 {{define "wbar"}}
     <div class="wbar">
         <div class="wleft">
-        <nav class="viewseg people" aria-label="Team"><span class="slide" aria-hidden="true"></span>{{range .People}}<a class="{{if .On}}on{{end}}" href="{{$.Base}}/?p={{.ID}}&w={{$.W}}&view={{$.View}}" data-link="{{.URL}}" data-pin="{{.PIN}}">{{.Name}}</a>{{end}}</nav><div class="whopop glass" hidden><b class="pin"></b><button class="ghost" data-copy="">Copy link</button><button class="ghost" data-copy="">Copy PIN</button></div>
+        <nav class="viewseg people" aria-label="Team"><span class="slide" aria-hidden="true"></span>{{range .People}}<a class="{{if .On}}on{{end}}" href="{{$.Base}}/?p={{.ID}}&w={{$.W}}&view={{$.View}}" data-link="{{.URL}}" data-pin="{{.PIN}}">{{.Name}}</a>{{end}}</nav><div class="whopop glass" hidden><button class="ghost" data-copy="" title="Copy the link to their page">Link</button><button class="ghost" data-copy="" title="Copy their PIN">PIN</button></div>
             {{if eq .View "schedule"}}<nav class="viewseg modes" aria-label="Mode"><span class="slide" aria-hidden="true"></span><a data-mode="planning" class="on" role="button">Planning</a><a data-mode="notes" role="button">Notes</a></nav><label class="testtick{{if .Test}} on{{end}}" title="Test mode: change anything, on any day. Untick it and everything goes back to how it was."><input type="checkbox" role="switch" aria-label="Test mode"{{if .Test}} checked{{end}}>Test</label>
 {{end}}
             {{if .Busy}}<div class="busy"{{if not .ClaudeReady}} title="Claude is not connected: this waits for its next scheduled run"{{end}}><i></i>{{range $i, $b := .Busy}}<span>{{if $i}} · {{end}}{{$b}}</span>{{end}}</div>{{end}}
