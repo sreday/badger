@@ -479,3 +479,22 @@ func TestFixUnsettledMailStaysUnread(t *testing.T) {
 		t.Fatalf("a failed fix: back to unread, got %v", r.mail.unread)
 	}
 }
+
+// Sponsors are Mark's: nothing happens by itself in a sponsor thread.
+func TestFixNothingInASponsorThread(t *testing.T) {
+	r := newFixRig(t, "Ann Lee <ann@mail.test>")
+	r.s.store.Update("th1", func(x *Thread) { x.Category = "sponsors" })
+	before, _ := json.Marshal(r.sheet.tabs)
+	r.s.runFixes(fixJob{thread: "th1", all: true, asks: []FixAsk{{Kind: "edit", Event: "conf42/topic2026", Speaker: "Ann Lee", Field: "company", Value: "Newco"}}})
+	after, _ := json.Marshal(r.sheet.tabs)
+	l := r.log()
+	if string(before) != string(after) || len(l) != 1 || l[0].Sheet != "failed" || !strings.Contains(l[0].Note, "sponsor thread") {
+		t.Fatalf("log %+v", l)
+	}
+	if len(r.mail.sent) != 0 || len(r.site.pushes) != 0 {
+		t.Fatal("nothing may go out")
+	}
+	if !strings.Contains(r.s.fixBlock(), "Speakers only") {
+		t.Fatal("the instructions must say speakers only")
+	}
+}

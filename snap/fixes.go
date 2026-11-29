@@ -28,6 +28,10 @@ import (
 // Two kinds for now: one cell of a speaker's own row, and a speaker taken
 // off a lineup. Anything else stays a card for Mark.
 //
+// Speakers only (Marek 2026-11-29): sponsors stay with Mark, so that no
+// automation ever hands leads or lists to somebody who asks. Snap's fixes
+// only write to a lineup sheet and send a heart; they send no data at all.
+//
 // What keeps it safe: Claude only proposes; this file decides. The asker
 // must be the speaker (or the team), the event one Snort lists, the field
 // one of a short list, the value plain text. The website changes only when
@@ -162,6 +166,7 @@ SIMPLE FIXES SNAP DOES ITSELF. Snap can make two kinds of small changes to a lin
 - remove: the speaker themself (or Mark's team) says clearly that they withdraw from one upcoming event below. "I might not make it" or a question about dates is not a withdrawal. Still set speaker_cancelled as before.
 - Only the latest ask counts, and only when nobody on Mark's side has answered it since. A reaction from Mark (a thumbs-up, a heart) on an EARLIER message does not cover a later ask.
 - Slam dunks only (Mark: "fix the easy slam dunks, leave ambiguous to me"). Propose a fix only when the mail leaves no doubt about who, which event, which field and the exact new text. Anything you have to interpret, choose between, shorten, merge or guess (two possible events, "something like", a title they are still deciding on, a withdrawal with a condition or a question attached) is NOT a fix: leave it out and flag the thread for Mark as usual.
+- Speakers only. Snap acts by itself only on a speaker's own lineup entry. Never propose a fix in a sponsor's thread (category sponsors), or for anything about leads, attendee or registration lists, tickets, badges, invoices or contracts: Snap never sends or changes any of that, those are Mark's, whoever asks.
 - Not a fix (answer as before, no "fixes"): a name spelling, a photo, a new co-speaker, a slot or date change, a talk swapped for another, anything about money or tickets, an event that is not in the list, a request from someone who is neither the speaker nor Mark's team.
 - "fixes_cover_all": true only when these fixes are everything this thread still needs from Mark: no question to answer, no other request. An optional extra Snap has no field for ("here is a new bio if you want it" on Conf42) does not count against it. When unsure, false.
 - Fill in the rest of the answer as usual, as if Mark had to do it by hand (loose_end, label, actions). Snap closes the card itself when the fixes are done and cover everything; if a fix can't be done, the card is what Mark sees.
@@ -218,6 +223,10 @@ func (s *Server) runFixes(j fixJob) {
 		}
 		ev, known := events[e.EventID]
 		switch {
+		case t.Category == "sponsors" || t.MovedTo == "sponsors":
+			// Speakers only (Marek 2026-11-29): nothing is done by itself in a
+			// sponsor's thread, whatever it asks for.
+			e.Sheet, e.Note = "failed", "A sponsor thread: Snap acts by itself for speakers only, so this one is for you."
 		case i >= fixPerMail:
 			e.Sheet, e.Note = "failed", "Too many changes in one mail for Snap: this one is for you."
 		case !known:
