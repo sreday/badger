@@ -282,7 +282,7 @@
     .pri { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #cbd5e1; }
     .pri.high { background: #ef4444; box-shadow: 0 0 0 3px rgba(239,68,68,.18); }
     .pri.medium { background: #f59e0b; }
-    .detail { position: sticky; top: calc(var(--navh, 64px) + var(--barh, 0px) + 12px); padding: 24px 26px; max-height: calc(100vh - var(--navh, 64px) - var(--barh, 0px) - 30px); overflow-y: auto; }
+    .detail { position: sticky; top: calc(var(--navh, 64px) + var(--barh, 0px) + 12px); padding: 24px 26px; max-height: calc(100vh - var(--navh, 64px) - var(--barh, 0px) - 30px); overflow-y: auto; scrollbar-gutter: stable; }
     .detail[hidden] { display: none; }
     /* The card scrolls inside itself, so the glass rim (an overlay the size of the visible card) would scroll away with the content and leave its bottom edge as a line across the card. The card keeps its plain border instead. */
     .detail.glass::after { display: none; }

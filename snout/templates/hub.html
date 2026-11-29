@@ -13,6 +13,9 @@
     /* The Badger hub: the logo, and one button per tool. Each tool asks for
        its own login. */
     * { box-sizing: border-box; margin: 0; padding: 0; }
+    /* Room for the scrollbar is always kept: when a
+       tab or a box makes the page longer or shorter, nothing jumps sideways. */
+    html { scrollbar-gutter: stable; }
     :root { --ink: #111; --orange: #ec7a2c; }
     body { min-height: 100vh; color: var(--ink); font-family: 'Fredoka', sans-serif;
            background: linear-gradient(160deg, #f8f9fb 0%, #ece7f0 100%);

@@ -56,7 +56,10 @@
            stands in; in an older browser the sweep and glass edges simply
            drop out, the page still works. */
         * { box-sizing: border-box; margin: 0; padding: 0; }
-        :root { --ink: #141c25; --muted: #4b5a6b; --accent: #5a3f75; --accent-rgb: 90, 63, 117; }
+        /* Room for the scrollbar is always kept: when a
+       tab or a box makes the page longer or shorter, nothing jumps sideways. */
+    html { scrollbar-gutter: stable; }
+    :root { --ink: #141c25; --muted: #4b5a6b; --accent: #5a3f75; --accent-rgb: 90, 63, 117; }
         body { font-family: 'Montserrat', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
                color: var(--ink); min-height: 100vh; background: #f0f6fa; line-height: 1.5; }
         .sweep { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: -1; pointer-events: none; background:
