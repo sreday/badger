@@ -1150,7 +1150,8 @@
 
     // The board's row goes up into the top bar after every draw.
     // In test mode the page reports its own errors to the sandbox log.
-    function testErr(msg) { if (document.querySelector('.week.test')) post('testlog', { error: String(msg).slice(0, 190), at: location.search }); }
+    let testErrs = 0; // at most 20 a page, and never its own failures: a dead connection would loop
+    function testErr(msg) { if (testErrs < 20 && document.querySelector('.week.test') && !/fetch|NetworkError|Load failed/i.test(String(msg))) { testErrs++; post('testlog', { error: String(msg).slice(0, 190), at: location.search }).catch(() => {}); } }
     addEventListener('error', e => testErr((e.message || 'error') + ' @' + (e.lineno || 0)));
     addEventListener('unhandledrejection', e => testErr('promise: ' + (e.reason && e.reason.message || e.reason)));
     // The Test tick: a cookie says the board is in test mode; the server

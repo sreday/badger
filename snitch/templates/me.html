@@ -135,7 +135,8 @@
         const box = document.getElementById('tzask');
         if (!box) return;
         const saved = box.dataset.tz, here = Intl.DateTimeFormat().resolvedOptions().timeZone;
-        const clock = tz => { try { return new Date().toLocaleString('en-GB', { timeZone: tz }); } catch (e) { return ''; } };
+        const at = new Date(); // one moment for both clocks
+        const clock = tz => { try { return at.toLocaleString('en-GB', { timeZone: tz }); } catch (e) { return ''; } };
         if (!here || !clock(here) || clock(here) === clock(saved) || sessionStorage.getItem('snitch-tz') === here + '|' + saved) return;
         const city = tz => tz.split('/').pop().replace(/_/g, ' ');
         box.querySelector('span').textContent = 'Your computer is on ' + city(here) + ' time, but this page shows times for ' + city(saved) + '. Are you in ' + city(here) + ' time now?';

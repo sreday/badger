@@ -1383,3 +1383,45 @@ func TestTestModeInTheNormalLog(t *testing.T) {
 		t.Fatal("the Log view doesn't show the tagged line")
 	}
 }
+
+func TestProofreadFixes(t *testing.T) {
+	s, h, now := testServer(t) // Wednesday 18 Nov 2026
+	ticked := func(r *http.Request) {
+		admin(r)
+		r.AddCookie(&http.Cookie{Name: testCookie, Value: "1"})
+	}
+	do := func(as func(*http.Request), action string, kv ...string) reply {
+		f := url.Values{"p": {"anya"}, "w": {"2026-W47"}}
+		for i := 0; i+1 < len(kv); i += 2 {
+			f.Set(kv[i], kv[i+1])
+		}
+		return call(t, h, "POST", "/admin/"+action, f, as)
+	}
+	// What is copied in test mode can't be pasted on the real board.
+	do(ticked, "place", "mission", "g-newsletter", "day", "3", "start", "0")
+	do(ticked, "copy", "tasks", s.shadow.st.week("anya", "2026-W47").Tasks[0].ID)
+	if len(s.clip) != 0 || len(s.shadow.clip) != 1 {
+		t.Fatalf("the copy left the sandbox: %d real, %d test", len(s.clip), len(s.shadow.clip))
+	}
+	// Claude's connection is real: not changed from the sandbox.
+	if r := do(ticked, "claude", "routine", "trig_x"); r.code != 409 || s.claude.Routine == "trig_x" {
+		t.Fatalf("claude setup in test mode: %d", r.code)
+	}
+	// A task finished after its week's review was written is not put back.
+	do(admin, "place", "mission", "g-newsletter", "day", "4", "start", "0")
+	w := s.st.week("anya", "2026-W47")
+	a := w.Tasks[0]
+	*now = time.Date(2026, 11, 20, 19, 0, 0, 0, time.UTC)
+	if rv := s.review("2026-W47", *now); rv == nil || len(rv.Items) != 1 || rv.Items[0].Kind != "slip" || rv.Items[0].Orig != a.ID {
+		t.Fatalf("review: %+v", rv)
+	}
+	a.Done, a.DoneAt = true, *now
+	*now = time.Date(2026, 11, 23, 7, 0, 0, 0, time.UTC)
+	s.dueReviews(*now)
+	if n := len(s.st.week("anya", "2026-W48").Tasks); n != 0 {
+		t.Fatalf("a finished task was put back: %d", n)
+	}
+	if c := copyTask(&Task{Done: true, DoneQty: 40}); c.DoneQty != 0 || c.Done {
+		t.Fatal("a copy kept what its original had done")
+	}
+}

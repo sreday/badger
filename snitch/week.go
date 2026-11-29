@@ -472,6 +472,10 @@ func (s *Server) handleAction(rw http.ResponseWriter, r *http.Request) {
 		fail(http.StatusNotFound, "That line is gone")
 		return
 	case "claude":
+		if s.testing {
+			fail(http.StatusConflict, "Claude's connection is real, not part of the sandbox. Switch Test off to change it")
+			return
+		}
 		s.claude.Routine = strings.TrimSpace(r.FormValue("routine"))
 		if t := strings.TrimSpace(r.FormValue("token")); t != "" {
 			s.claude.Token = t

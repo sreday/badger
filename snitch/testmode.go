@@ -29,6 +29,7 @@ type shadowState struct {
 	learned Learned
 	reviews map[string]*Review  // week -> the review as changed in test mode
 	sums    map[string]*Summary // person/week -> Claude's summary of a test week
+	clip    []*Task             // what was copied in test mode: never pasted on the real board
 }
 
 // clone copies the store deeply; the copy never writes to disk.
@@ -61,11 +62,11 @@ func (s *Server) swapTest() func() {
 		s.shadow = &shadowState{st: s.st.clone(), learned: s.learned.clone(), reviews: map[string]*Review{}, sums: map[string]*Summary{}}
 	}
 	sh := s.shadow
-	realSt, realLearned := s.st, s.learned
-	s.st, s.learned, s.testing = sh.st, sh.learned, true
+	realSt, realLearned, realClip := s.st, s.learned, s.clip
+	s.st, s.learned, s.clip, s.testing = sh.st, sh.learned, sh.clip, true
 	return func() {
-		sh.learned = s.learned
-		s.st, s.learned, s.testing = realSt, realLearned, false
+		sh.learned, sh.clip = s.learned, s.clip
+		s.st, s.learned, s.clip, s.testing = realSt, realLearned, realClip, false
 	}
 }
 

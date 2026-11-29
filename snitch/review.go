@@ -47,7 +47,8 @@ type reviewItem struct {
 	Note    string
 	Where   string
 	Link    string
-	Task    *Task // slip: the mission to put back
+	Task    *Task  // slip: the task to put back
+	Orig    string // slip: the unfinished task's own id
 }
 
 // carry is what a mission's next copies start with.
@@ -221,7 +222,7 @@ func (s *Server) buildReview(week string, now time.Time) *Review {
 			}
 			c := copyTask(t)
 			c.Segs, c.Done, c.DoneAt, c.DoneNote, c.DoneLink = nil, false, time.Time{}, "", ""
-			add(&reviewItem{Kind: "slip", Key: "slip|" + t.Mission, Mission: t.Mission, Event: t.Event, Person: p.ID, Task: c,
+			add(&reviewItem{Kind: "slip", Key: "slip|" + t.Mission, Mission: t.Mission, Event: t.Event, Person: p.ID, Task: c, Orig: t.ID,
 				Text: fmt.Sprintf("Put \"%s\" back on %s's next week", s.gist(t), p.Name), Why: "It " + state + " (" + dayNames[t.Day] + ")."})
 		}
 
@@ -301,7 +302,7 @@ func (s *Server) buildReview(week string, now time.Time) *Review {
 					unit = "done"
 				}
 				add(&reviewItem{Kind: "rate", Key: "rate|" + id, Mission: id, Rate: rate,
-					Text: fmt.Sprintf("\"%s\" asks for %.0f %s per half hour instead of %.0f", m.short(), rate, unit, cur),
+					Text: rateText(m.short(), rate, cur, unit),
 					Why:  fmt.Sprintf("%d %s were reported in %s of work.", qty, unit, fmtMin(qspent))})
 			}
 		}
@@ -337,6 +338,10 @@ func (s *Server) applyReview(rv *Review, now time.Time) {
 		case "slip":
 			p, ok := s.st.person(it.Person)
 			if !ok || it.Task == nil {
+				continue
+			}
+			// Finished after the review was written (a late Friday): nothing to put back.
+			if o := s.st.week(p.ID, rv.Week).task(it.Orig); o != nil && o.Done {
 				continue
 			}
 			wid := weekAfter(rv.Week)
@@ -519,4 +524,12 @@ func (s *Server) gist(t *Task) string {
 		return v.Pill + " (" + v.Full + ")"
 	}
 	return v.Pill
+}
+
+// rateText words a new quantity per half hour; a task that had none yet has nothing to compare with.
+func rateText(name string, rate, was float64, unit string) string {
+	if was == 0 {
+		return fmt.Sprintf("\"%s\" asks for %.0f %s per half hour from now on", name, rate, unit)
+	}
+	return fmt.Sprintf("\"%s\" asks for %.0f %s per half hour instead of %.0f", name, rate, unit, was)
 }

@@ -552,7 +552,7 @@ func cloneTasks(ts []*Task) []*Task {
 func copyTask(o *Task) *Task {
 	c := *o
 	c.ID = newID()
-	c.Segs, c.Done, c.DoneAt, c.DoneNote, c.DoneLink = nil, false, time.Time{}, "", ""
+	c.Segs, c.Done, c.DoneAt, c.DoneNote, c.DoneLink, c.DoneQty = nil, false, time.Time{}, "", "", 0
 	c.Links = append([]Link(nil), o.Links...)
 	return &c
 }
