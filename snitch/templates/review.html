@@ -8,8 +8,15 @@
     main { max-width: 860px; margin: 0 auto; padding: 26px 20px 70px; }
     .rhead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
     .rhead h1 { font-weight: 800; font-size: 1.3rem; letter-spacing: -.01em; margin-right: auto; }
-    .rhead a.nav, .rhead a.dl { padding: 8px 14px; border-radius: 999px; font-weight: 700; font-size: .84rem; color: var(--ink); background: rgba(255,255,255,.7); border: 1px solid rgba(20,28,37,.12); text-decoration: none; }
-    .rhead a.nav:hover, .rhead a.dl:hover { background: #fff; }
+    .rhead a.nav, .rhead .dl { padding: 8px 14px; border-radius: 999px; font-weight: 700; font-size: .84rem; color: var(--ink); background: rgba(255,255,255,.7); border: 1px solid rgba(20,28,37,.12); text-decoration: none; }
+    .rhead a.nav:hover, .rhead .dl:hover { background: #fff; }
+    .dlmenu { position: relative; }
+    .dlmenu summary { list-style: none; cursor: pointer; user-select: none; }
+    .dlmenu summary::-webkit-details-marker { display: none; }
+    .dlmenu summary::after { content: " \25BE"; }
+    .dlmenu > div { position: absolute; z-index: 5; right: 0; top: calc(100% + 6px); min-width: 190px; padding: 6px; border-radius: 14px; background: rgba(255,255,255,.96); display: grid; }
+    .dlmenu > div a { padding: 8px 12px; border-radius: 9px; font-weight: 700; font-size: .84rem; color: var(--ink); text-decoration: none; white-space: nowrap; }
+    .dlmenu > div a:hover { background: rgba(var(--accent-rgb), .1); }
     .who { display: grid; grid-template-columns: 90px 1fr; gap: 6px 14px; font-size: .92rem; }
     .who b { font-weight: 800; }
     .items { display: grid; gap: 8px; }
@@ -44,7 +51,7 @@
         <h1>Week of {{.Label}}</h1>
         <a class="nav" href="{{.Base}}/review?w={{.Prev}}" aria-label="The week before">‹</a>
         <a class="nav" href="{{.Base}}/review?w={{.Next}}" aria-label="The week after">›</a>
-        {{if .R}}<a class="dl" href="{{.Base}}/review.txt?w={{.W}}">Download</a>{{end}}
+        <details class="dlmenu"><summary class="dl">Download</summary><div class="glass">{{if .R}}<a href="{{.Base}}/review.pdf?w={{.W}}">This week (PDF)</a>{{end}}<a href="{{.Base}}/review.pdf">Latest week (PDF)</a><a href="{{.Base}}/review.pdf?all=1">All weeks (PDF)</a>{{if .R}}<a href="{{.Base}}/review.txt?w={{.W}}">This week (text)</a>{{end}}</div></details>
     </div>
     {{if not .R}}
     <section class="panel glass blank">{{if .Pending}}This week isn't over yet: its review is written on Friday at 18:00 UTC.{{else}}Nothing was planned that week, so there is nothing to review.{{end}}</section>

@@ -22,6 +22,9 @@ type Review struct {
 	Applied time.Time
 	People  []reviewPerson
 	Items   []*reviewItem
+	// Notes: what was noticed but is left alone (one run only, a time
+	// missed, a change already turned down twice).
+	Notes []string
 }
 
 type reviewPerson struct {
@@ -113,6 +116,7 @@ func (s *Server) buildReview(week string, now time.Time) *Review {
 	var order []string
 	add := func(it *reviewItem) {
 		if s.learned.Declined[it.Key] >= 2 {
+			rv.Notes = append(rv.Notes, "Not offered again, turned down twice: "+strings.ToLower(it.Text[:1])+it.Text[1:]+".")
 			return
 		}
 		it.ID, it.On = newID(), true
@@ -127,13 +131,24 @@ func (s *Server) buildReview(week string, now time.Time) *Review {
 		any = true
 		loc := s.personTZ(p)
 		given, spent, done, never, late := 0, 0, 0, 0, 0
+		asked, counted := 0, 0
 		var slipped []*Task
+		var over, quick []string
 		for _, t := range w.Tasks {
 			sp := int(t.Spent(now).Minutes())
 			given, spent = given+t.Minutes, spent+sp
+			if m, ok := s.mission(t.Mission); ok && t.Done && t.DoneQty > 0 {
+				asked, counted = asked+s.quantity(t, m), counted+t.DoneQty
+			}
 			switch {
 			case t.Done:
 				done++
+				switch {
+				case sp > t.Minutes+t.Minutes/4 && sp-t.Minutes >= 10:
+					over = append(over, fmt.Sprintf("%s (%s against %s)", s.gist(t), fmtMin(sp), fmtMin(t.Minutes)))
+				case sp > 0 && sp < t.Minutes/2:
+					quick = append(quick, fmt.Sprintf("%s (%s against %s)", s.gist(t), fmtMin(sp), fmtMin(t.Minutes)))
+				}
 				if sp > 0 {
 					if _, ok := runs[t.Mission]; !ok {
 						order = append(order, t.Mission)
@@ -158,6 +173,23 @@ func (s *Server) buildReview(week string, now time.Time) *Review {
 		rp.Lines = append(rp.Lines, fmt.Sprintf("%d of %d missions finished%s.", done, len(w.Tasks), map[bool]string{true: fmt.Sprintf(", %d never started", never), false: ""}[never > 0]))
 		if late > 0 {
 			rp.Lines = append(rp.Lines, fmt.Sprintf("%d time-sensitive mission(s) started more than an hour off their time.", late))
+			rv.Notes = append(rv.Notes, fmt.Sprintf("%s started %d time-sensitive mission(s) more than an hour off their time. The times stay as they are.", p.Name, late))
+		}
+		if len(over) > 0 {
+			rp.Lines = append(rp.Lines, "Took longer than given: "+strings.Join(over, ", ")+".")
+		}
+		if len(quick) > 0 {
+			rp.Lines = append(rp.Lines, "Done in under half the time: "+strings.Join(quick, ", ")+".")
+		}
+		if asked > 0 {
+			rp.Lines = append(rp.Lines, fmt.Sprintf("Counted %d where %d were asked for.", counted, asked))
+		}
+		if len(slipped) > 0 {
+			var names []string
+			for _, t := range slipped {
+				names = append(names, s.gist(t))
+			}
+			rp.Lines = append(rp.Lines, "Not finished: "+strings.Join(names, ", ")+".")
 		}
 		rv.People = append(rv.People, rp)
 
@@ -177,7 +209,7 @@ func (s *Server) buildReview(week string, now time.Time) *Review {
 			c := copyTask(t)
 			c.Segs, c.Done, c.DoneAt, c.DoneNote, c.DoneLink = nil, false, time.Time{}, "", ""
 			add(&reviewItem{Kind: "slip", Key: "slip|" + t.Mission, Mission: t.Mission, Event: t.Event, Person: p.ID, Task: c,
-				Text: fmt.Sprintf("Put \"%s\" back on %s's next week", taskName(t), p.Name), Why: "It " + state + " (" + dayNames[t.Day] + ")."})
+				Text: fmt.Sprintf("Put \"%s\" back on %s's next week", s.gist(t), p.Name), Why: "It " + state + " (" + dayNames[t.Day] + ")."})
 		}
 
 		// What Mark wrote or corrected on a repeating mission goes on its next copies.
@@ -208,7 +240,7 @@ func (s *Server) buildReview(week string, now time.Time) *Review {
 				parts = append(parts, "link "+linkText(c.Link))
 			}
 			add(&reviewItem{Kind: "carry", Key: "carry|" + t.Mission, Mission: t.Mission, Event: t.Event, Note: c.Note, Where: c.Where, Link: c.Link,
-				Text: fmt.Sprintf("New \"%s\" missions start with: %s", taskName(t), strings.Join(parts, "; ")), Why: "Taken from " + p.Name + "'s " + dayNames[t.Day] + "."})
+				Text: fmt.Sprintf("New \"%s\" missions start with: %s", s.gist(t), strings.Join(parts, "; ")), Why: "Taken from " + p.Name + "'s " + dayNames[t.Day] + "."})
 		}
 	}
 	if !any {
@@ -218,6 +250,11 @@ func (s *Server) buildReview(week string, now time.Time) *Review {
 	for _, id := range order {
 		rs := runs[id]
 		m, ok := s.mission(id)
+		if ok && len(rs) == 1 {
+			if r := rs[0]; r.spent >= r.t.Minutes*3/2 || r.spent <= r.t.Minutes/2 {
+				rv.Notes = append(rv.Notes, fmt.Sprintf("\"%s\" took %s against %s given. One run isn't enough to change its length.", m.short(), fmtMin(r.spent), fmtMin(r.t.Minutes)))
+			}
+		}
 		if !ok || len(rs) < 2 {
 			continue
 		}
@@ -363,39 +400,109 @@ func (s *Server) handleReview(rw http.ResponseWriter, r *http.Request) {
 			v.When = "Applied " + v.R.Applied.In(s.tz).Format("Mon 2 Jan, 15:04")
 		}
 	}
-	if r.PathValue("txt") != "" || strings.HasSuffix(r.URL.Path, ".txt") {
+	switch {
+	case strings.HasSuffix(r.URL.Path, ".txt"):
 		rw.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		rw.Header().Set("Content-Disposition", "attachment; filename=\"snitch-review-"+wid+".txt\"")
-		rw.Write([]byte(reviewText(v)))
+		rw.Write([]byte(docText(reviewDoc(wid, v.R, v.When))))
+		return
+	case strings.HasSuffix(r.URL.Path, ".pdf"):
+		name, lines := "snitch-review-"+wid, reviewDoc(wid, v.R, v.When)
+		if r.FormValue("all") == "1" {
+			name, lines = "snitch-reviews-all", nil
+			files, _ := filepath.Glob(filepath.Join(s.dir, "reviews", "*.json"))
+			sort.Sort(sort.Reverse(sort.StringSlice(files))) // the newest week first
+			for _, f := range files {
+				var rv Review
+				if !readJSON(f, &rv) || rv.Week == "" {
+					continue
+				}
+				when := "Not applied yet"
+				if !rv.Applied.IsZero() {
+					when = "Applied " + rv.Applied.In(s.tz).Format("Mon 2 Jan, 15:04")
+				}
+				doc := reviewDoc(rv.Week, &rv, when)
+				doc[0].Break = true
+				lines = append(lines, doc...)
+			}
+			if len(lines) == 0 {
+				lines = []pdfLine{{Text: "Snitch weekly reviews", Style: 1}, {Text: "No week has been reviewed yet."}}
+			}
+		}
+		rw.Header().Set("Content-Type", "application/pdf")
+		rw.Header().Set("Content-Disposition", "attachment; filename=\""+name+".pdf\"")
+		rw.Write(textPDF(lines))
 		return
 	}
 	s.render(rw, "review.html", "review.html", v)
 }
 
-func reviewText(v reviewView) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "Snitch weekly review, %s (%s)\n\n", v.Label, v.W)
-	if v.R == nil {
-		b.WriteString("Nothing to review for this week.\n")
-		return b.String()
+// reviewDoc is the week's write-up (Marek 2026-11-29): the three main
+// things that change, three things noticed and left alone, then how each
+// worker did.
+func reviewDoc(week string, rv *Review, when string) []pdfLine {
+	mon, _ := mondayOf(week)
+	n := week
+	if i := strings.Index(week, "-W"); i > 0 {
+		n = strings.TrimLeft(week[i+2:], "0")
 	}
-	b.WriteString("WHAT HAPPENED\n")
-	for _, p := range v.R.People {
-		fmt.Fprintf(&b, "%s: %s\n", p.Name, strings.Join(p.Lines, " "))
+	out := []pdfLine{{Text: "Week " + n, Style: 1}, {Text: weekLabel(mon) + " · Snitch weekly review", Style: 3}}
+	if rv == nil {
+		return append(out, pdfLine{Text: "Nothing was planned that week, so there is nothing to review."})
 	}
-	b.WriteString("\nWHAT CHANGES FOR THE NEXT WEEKS\n")
-	if len(v.R.Items) == 0 {
-		b.WriteString("Nothing: the week went as planned.\n")
-	}
-	items := append([]*reviewItem(nil), v.R.Items...)
-	sort.SliceStable(items, func(i, j int) bool { return items[i].On && !items[j].On })
-	for _, it := range items {
-		mark := "[x]"
-		if !it.On {
-			mark = "[ ] stays as it was:"
+	var change, kept []string
+	for _, it := range rv.Items {
+		line := it.Text + ". " + it.Why
+		if it.On {
+			change = append(change, line)
+		} else {
+			kept = append(kept, "Kept as it was: "+strings.ToLower(it.Text[:1])+it.Text[1:]+". "+it.Why)
 		}
-		fmt.Fprintf(&b, "%s %s. %s\n", mark, it.Text, it.Why)
 	}
-	fmt.Fprintf(&b, "\n%s. Untick a line on the Review page to keep it as it was.\n", v.When)
+	kept = append(kept, rv.Notes...)
+	list := func(title string, lines []string, none string) {
+		out = append(out, pdfLine{Text: title, Style: 2})
+		if len(lines) == 0 {
+			out = append(out, pdfLine{Text: none})
+		}
+		for i, l := range lines {
+			if i == 3 {
+				out = append(out, pdfLine{Text: fmt.Sprintf("Plus %d smaller one(s) on the Review page.", len(lines)-3), Style: 3})
+				break
+			}
+			out = append(out, pdfLine{Text: fmt.Sprintf("%d. %s", i+1, l)})
+		}
+	}
+	list("3 main things I change for the next week", change, "Nothing: the week went as planned.")
+	list("3 other considerations, not changed", kept, "None this week.")
+	out = append(out, pdfLine{Text: "Notes on workers' performance", Style: 2})
+	for _, p := range rv.People {
+		out = append(out, pdfLine{Text: p.Name + ": " + strings.Join(p.Lines, " ")})
+	}
+	return append(out, pdfLine{Text: when + ".", Style: 3})
+}
+
+func docText(lines []pdfLine) string {
+	var b strings.Builder
+	for _, l := range lines {
+		switch l.Style {
+		case 1:
+			b.WriteString(strings.ToUpper(l.Text) + "\n")
+		case 2:
+			b.WriteString("\n" + l.Text + "\n")
+		default:
+			b.WriteString(l.Text + "\n")
+		}
+	}
 	return b.String()
+}
+
+// gist names a mission the way its pill does, with the event or the brand.
+func (s *Server) gist(t *Task) string {
+	v := taskView{Task: t, Full: t.EventName}
+	s.dress(&v)
+	if v.Full != "" {
+		return v.Pill + " (" + v.Full + ")"
+	}
+	return v.Pill
 }

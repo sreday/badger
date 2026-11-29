@@ -1263,8 +1263,19 @@ func TestWeeklyReview(t *testing.T) {
 		t.Fatalf("tick: %d", r.code)
 	}
 	r := call(t, h, "GET", "/review.txt?w=2026-W47", nil, admin)
-	if !strings.Contains(r.body, "WHAT CHANGES") || !strings.Contains(r.body, "stays as it was") {
-		t.Fatalf("download: %s", r.body)
+	for _, want := range []string{"WEEK 47", "3 main things I change for the next week", "3 other considerations, not changed", "Kept as it was", "Notes on workers' performance", "Not finished: Newsletter"} {
+		if !strings.Contains(r.body, want) {
+			t.Fatalf("the write-up misses %q:\n%s", want, r.body)
+		}
+	}
+	for _, q := range []string{"w=2026-W47", "all=1"} {
+		pdf := call(t, h, "GET", "/review.pdf?"+q, nil, admin)
+		if !strings.HasPrefix(pdf.body, "%PDF-1.4") || !strings.Contains(pdf.body, "(Week 47)") || !strings.HasSuffix(pdf.body, "%%EOF\n") {
+			t.Fatalf("pdf %s: %.80q", q, pdf.body)
+		}
+		if out := os.Getenv("SNITCH_PDF_OUT"); out != "" && q == "all=1" {
+			os.WriteFile(out, []byte(pdf.body), 0o600)
+		}
 	}
 	if r := call(t, h, "GET", "/review?w=2026-W47", nil, admin); r.code != 200 || !strings.Contains(r.body, "Apply now") {
 		t.Fatalf("page: %d", r.code)
