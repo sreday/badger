@@ -142,3 +142,46 @@ func timeNote(t *Task) string {
 	}
 	return clockText(t.TimeAt)
 }
+
+// short is the mission's gist for the pill; one added by hand has only its name.
+func (m Mission) short() string {
+	if m.Short != "" {
+		return m.Short
+	}
+	return m.Name
+}
+
+// dress fills what the pill and the note tab show beyond the task itself:
+// the gist, where the work happens and how many, scaled to the length.
+func (s *Server) dress(v *taskView) {
+	t := v.Task
+	v.Pill = t.Name
+	m, ok := s.mission(t.Mission)
+	if ok {
+		v.Pill, v.Where, v.Unit, v.Max = m.short(), m.Where, m.Unit, m.Max
+		if v.Full == "" && m.Brand != "" {
+			v.Full = brandNames[m.Brand] // "LinkedIn follow invites" says whose page underneath
+		}
+	}
+	if t.Where != "" {
+		v.Where = t.Where
+	}
+	v.Qty = s.quantity(t, m)
+}
+
+// quantity: the task's own rate, else the one the operator last set for
+// the mission, else the catalogue's; times the length, up to the limit.
+func (s *Server) quantity(t *Task, m Mission) int {
+	rate := t.QtyRate
+	if rate == 0 {
+		rate = s.st.rates[t.Mission]
+	}
+	if rate == 0 {
+		rate = m.Per30
+	}
+	n := int(rate*float64(t.Minutes)/30 + .5)
+	if m.Max > 0 && n > m.Max {
+		n = m.Max
+	}
+	return n
+}

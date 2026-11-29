@@ -69,6 +69,7 @@
                 <div><div class="pn">{{.Name}}</div>{{if .Full}}<div class="pe">{{.Full}}</div>{{end}}</div>
                 <div class="clock"><span class="t" data-sec="{{.SpentSec}}" data-given="{{.Minutes}}"{{if eq .State "running"}} data-run="1"{{end}}>0:00</span><span class="sub">of {{.Time}}</span></div>
             </div>
+            {{if or .Where .Qty}}<div class="musts">{{with .Where}}<span class="must">Where: {{.}}</span>{{end}}{{if .Qty}}<span class="must">Quantity: {{.Qty}}{{with .Unit}} {{.}}{{end}}{{if .Max}} (limit {{.Max}}){{end}}</span>{{end}}</div>{{end}}
             {{if or .DaySensitive .TimeOn}}<div class="musts">{{if .DaySensitive}}<span class="must">Has to be completed today</span>{{end}}{{if .TimeOn}}<span class="must">Time-sensitive: {{.Clock}}{{with .TimeWhy}} ({{.}}){{end}}</span>{{with .Cal}}<a class="must cal" href="{{.}}" target="_blank" rel="noopener">Add to calendar</a>{{end}}{{end}}</div>{{end}}
             {{if .Note}}<div class="mnote"><b>Note</b>{{.Note}}</div>{{end}}
             {{if .How}}<details class="how"><summary>How to</summary><p>{{.How}}</p></details>{{end}}

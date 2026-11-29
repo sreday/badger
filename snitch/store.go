@@ -59,6 +59,11 @@ type Task struct {
 	TimeOn  bool   `json:",omitempty"`
 	TimeAt  int    `json:",omitempty"`
 	TimeWhy string `json:",omitempty"`
+	// Where: typed on the note tab; empty = the mission's own.
+	Where string `json:",omitempty"`
+	// QtyRate: how many per half hour, typed on the note tab (as a
+	// quantity); 0 = the mission's rate. The quantity follows the length.
+	QtyRate float64 `json:",omitempty"`
 	How     string
 	Links   []Link
 
@@ -340,6 +345,9 @@ type Store struct {
 	people []Person
 	weeks  map[string]*Week // person/weekID
 	custom []Mission
+	// rates: a mission's quantity per half hour as the operator last set
+	// it on the board; it replaces the catalogue's from then on.
+	rates map[string]float64
 }
 
 func OpenStore(dir string) (*Store, error) {
@@ -379,6 +387,8 @@ func OpenStore(dir string) (*Store, error) {
 		}
 	}
 	readJSON(filepath.Join(dir, "missions.json"), &st.custom)
+	st.rates = map[string]float64{}
+	readJSON(filepath.Join(dir, "rates.json"), &st.rates)
 	files, _ := filepath.Glob(filepath.Join(dir, "weeks", "*", "*.json"))
 	for _, f := range files {
 		var w Week
@@ -551,6 +561,10 @@ func (st *Store) setWeekly(w *Week, hours float64) error {
 	}
 	w.Weekly = hours
 	return st.saveWeek(w)
+}
+
+func (st *Store) saveRates() error {
+	return writeJSON(filepath.Join(st.dir, "rates.json"), st.rates)
 }
 
 func (st *Store) saveCustom() error {

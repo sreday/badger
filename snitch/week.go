@@ -28,6 +28,11 @@ type taskView struct {
 	Cal      string // time-sensitive: an Add to calendar link
 	Clock    string // time-sensitive: the time, "15:00"
 	Link     string // the first link, as the note tab's strip shows it
+	Pill     string // the gist, on the pill
+	Where    string // where the work happens
+	Qty      int    // how many, for this length
+	Unit     string
+	Max      int
 }
 
 type dayView struct {
@@ -203,6 +208,7 @@ func (s *Server) days(p Person, w *Week, mon, now time.Time) []dayView {
 		for _, t := range w.Tasks {
 			if t.Day == d {
 				tv := taskViewOf(t, now)
+				s.dress(&tv)
 				tv.Cal = calendarURL(t, date, s.personTZ(p))
 				tv.Rows, tv.Slot, tv.Short = strconv.FormatFloat(float64(t.Minutes)/30, 'f', -1, 64), t.Start/30, shortEvent(t.Brand, t.EventName)
 				tv.End = (t.Start + t.Minutes + 29) / 30
@@ -680,6 +686,41 @@ func (s *Server) handleAction(rw http.ResponseWriter, r *http.Request) {
 				t.Links = []Link{{"Link", u}}
 			} else if t.Links[0].URL != u {
 				t.Links[0] = Link{"Link", u}
+			}
+		}
+	case "where":
+		if !needTask() {
+			return
+		}
+		v := strings.TrimSpace(r.FormValue("where"))
+		if len(v) > 60 {
+			v = v[:60]
+		}
+		t.Where = v
+	case "qty":
+		// A quantity typed on the note tab is a rate for that length: the
+		// task keeps it as it grows or shrinks, and the mission's default
+		// shifts to it, for every task that has no rate of its own.
+		if !needTask() {
+			return
+		}
+		n, err := strconv.Atoi(strings.TrimSpace(r.FormValue("qty")))
+		if raw := strings.TrimSpace(r.FormValue("qty")); raw == "" {
+			t.QtyRate = 0
+			break
+		} else if err != nil || n < 0 || n > 100000 {
+			fail(http.StatusBadRequest, "Quantity: a whole number")
+			return
+		}
+		if m, ok := s.mission(t.Mission); ok && m.Max > 0 && n > m.Max {
+			n = m.Max
+		}
+		t.QtyRate = float64(n) * 30 / float64(max(t.Minutes, 1))
+		if n > 0 {
+			s.st.rates[t.Mission] = t.QtyRate
+			if err := s.st.saveRates(); err != nil {
+				fail(http.StatusInternalServerError, "Couldn't save: "+err.Error())
+				return
 			}
 		}
 	case "timesens":

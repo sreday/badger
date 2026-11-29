@@ -1128,3 +1128,46 @@ func TestAddedMissionsOnTop(t *testing.T) {
 		t.Fatal("no Add box on the SREday tab")
 	}
 }
+
+func TestPillGistWhereAndQuantity(t *testing.T) {
+	s, h, _ := testServer(t) // Wednesday
+	do := func(action string, kv ...string) reply {
+		f := url.Values{"p": {"anya"}, "w": {"2026-W47"}}
+		for i := 0; i+1 < len(kv); i += 2 {
+			f.Set(kv[i], kv[i+1])
+		}
+		return call(t, h, "POST", "/admin/"+action, f, admin)
+	}
+	do("place", "mission", "g-follow-llmday", "day", "2", "start", "0")
+	do("place", "mission", "g-follow-llmday", "day", "3", "start", "0")
+	w := s.st.week("anya", "2026-W47")
+	a, b := w.Tasks[0], w.Tasks[1]
+	view := func(x *Task) taskView { v := taskView{Task: x}; s.dress(&v); return v }
+	if v := view(a); v.Pill != "LinkedIn follow invites" || v.Full != "LLMday" || v.Where != "Company LinkedIn" || v.Qty != 50 {
+		t.Fatalf("half an hour: %q %q %q %d", v.Pill, v.Full, v.Where, v.Qty)
+	}
+	// The quantity follows the length, up to the page's limit.
+	do("resize", "task", a.ID, "minutes", "60")
+	if v := view(a); v.Qty != 100 {
+		t.Fatalf("an hour: %d", v.Qty)
+	}
+	do("resize", "task", a.ID, "minutes", "120")
+	if v := view(a); v.Qty != 100 {
+		t.Fatalf("two hours, limit 100: %d", v.Qty)
+	}
+	// A typed quantity is a rate: it shifts the default for the other one too.
+	do("resize", "task", a.ID, "minutes", "60")
+	if r := do("qty", "task", a.ID, "qty", "60"); r.code != 204 {
+		t.Fatalf("qty: %d", r.code)
+	}
+	if va, vb := view(a), view(b); va.Qty != 60 || vb.Qty != 30 {
+		t.Fatalf("after 60 an hour: %d and %d", va.Qty, vb.Qty)
+	}
+	if r := do("where", "task", b.ID, "where", "Personal LinkedIn"); r.code != 204 || view(b).Where != "Personal LinkedIn" || view(a).Where != "Company LinkedIn" {
+		t.Fatalf("where: %d", r.code)
+	}
+	r := call(t, h, "GET", "/?p=anya&w=2026-W47", nil, admin)
+	if !strings.Contains(r.body, `<span class="pn">LinkedIn follow invites</span>`) || !strings.Contains(r.body, `value="Personal LinkedIn"`) {
+		t.Fatal("the board doesn't show the gist or the place")
+	}
+}
