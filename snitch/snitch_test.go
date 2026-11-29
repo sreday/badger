@@ -1171,3 +1171,42 @@ func TestPillGistWhereAndQuantity(t *testing.T) {
 		t.Fatal("the board doesn't show the gist or the place")
 	}
 }
+
+func TestPurgeOnceAndTestTab(t *testing.T) {
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "weeks", "anya"), 0o700)
+	old := filepath.Join(dir, "weeks", "anya", "2026-W40.json")
+	os.WriteFile(old, []byte(`{"Person":"anya","ID":"2026-W40"}`), 0o600)
+	os.WriteFile(filepath.Join(dir, "lessons.json"), []byte(`{}`), 0o600)
+	st, err := OpenStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(old); err == nil || len(st.weeks) != 0 {
+		t.Fatal("the try-out weeks are still there")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "people.json")); err != nil {
+		t.Fatal("the people are gone")
+	}
+	// Once only: what is planned from now on stays.
+	w := st.week("anya", "2026-W50")
+	w.Tasks = []*Task{{ID: "a", Name: "x", Minutes: 30}}
+	st.saveWeek(w)
+	if st, _ = OpenStore(dir); len(st.weeks) != 1 {
+		t.Fatalf("%d weeks after a second start, want 1", len(st.weeks))
+	}
+	// The Test tab writes nothing.
+	tw := st.week(sandboxID, "2026-W50")
+	tw.Tasks = []*Task{{ID: "b", Name: "y", Minutes: 30}}
+	st.saveWeek(tw)
+	st.remember(sandboxID, "2026-W50", nil)
+	st.appendLog(sandboxID, Entry{Kind: "open"})
+	for _, f := range []string{"weeks/sandbox", "history/sandbox", "log/sandbox.jsonl"} {
+		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(f))); err == nil {
+			t.Fatalf("the Test tab wrote %s", f)
+		}
+	}
+	if len(st.history(sandboxID, "2026-W50").Undo) != 1 {
+		t.Fatal("no undo on the Test tab")
+	}
+}

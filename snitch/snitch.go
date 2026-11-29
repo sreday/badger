@@ -262,5 +262,8 @@ func (s *Server) frozen(p Person, w *Week, day int, now time.Time) bool {
 	if !ok {
 		return true
 	}
+	if p.ID == sandboxID {
+		return false // the Test tab: every day stays open
+	}
 	return mon.AddDate(0, 0, day).Before(dateOf(now, s.personTZ(p))) || w.dayStarted(day)
 }

@@ -348,6 +348,35 @@ type Store struct {
 	// rates: a mission's quantity per half hour as the operator last set
 	// it on the board; it replaces the catalogue's from then on.
 	rates map[string]float64
+	// mem: the Test tab's undo history. Nothing of that tab is written.
+	mem map[string]History
+}
+
+// sandboxID is the Test tab (Marek 2026-11-29): a board to try things on.
+// It is no one's week: nothing on it is saved, logged or read by Claude,
+// its days never close, and it is gone at the next restart.
+const sandboxID = "sandbox"
+
+// purgeMark: everything planned and logged before 2026-11-29 was Marek
+// trying the tool out. It is cleared once, at the first start after that;
+// the people, their links and PINs, and Claude's setup stay.
+const purgeMark = "purged-2026-11-29"
+
+func purgeOnce(dir string) {
+	mark := filepath.Join(dir, purgeMark)
+	if _, err := os.Stat(mark); err == nil {
+		return
+	}
+	for _, pat := range []string{"weeks/*/*.json", "history/*/*.json", "summaries/*/*.json", "log/*.jsonl"} {
+		files, _ := filepath.Glob(filepath.Join(dir, filepath.FromSlash(pat)))
+		for _, f := range files {
+			os.Remove(f)
+		}
+	}
+	for _, f := range []string{"missions.json", "rates.json", "lessons.json", "jobs.json"} {
+		os.Remove(filepath.Join(dir, f))
+	}
+	os.WriteFile(mark, []byte("cleared\n"), 0o600)
 }
 
 func OpenStore(dir string) (*Store, error) {
@@ -356,7 +385,8 @@ func OpenStore(dir string) (*Store, error) {
 			return nil, err
 		}
 	}
-	st := &Store{dir: dir, weeks: map[string]*Week{}}
+	purgeOnce(dir)
+	st := &Store{dir: dir, weeks: map[string]*Week{}, mem: map[string]History{}}
 	if !readJSON(filepath.Join(dir, "people.json"), &st.people) || len(st.people) == 0 {
 		for _, name := range []string{"Anya", "Magda", "Petras"} {
 			p, err := newPerson(name)
@@ -422,6 +452,9 @@ func newPIN() (string, error) {
 }
 
 func (st *Store) person(id string) (Person, bool) {
+	if id == sandboxID {
+		return Person{ID: sandboxID, Name: "Test"}, true
+	}
 	for _, p := range st.people {
 		if p.ID == id {
 			return p, true
@@ -462,6 +495,9 @@ func (st *Store) historyPath(person, week string) string {
 }
 
 func (st *Store) history(person, week string) History {
+	if person == sandboxID {
+		return st.mem[week]
+	}
 	var h History
 	readJSON(st.historyPath(person, week), &h)
 	return h
@@ -473,6 +509,10 @@ func (st *Store) saveHistory(person, week string, h History) error {
 	}
 	if len(h.Redo) > historyMax {
 		h.Redo = h.Redo[len(h.Redo)-historyMax:]
+	}
+	if person == sandboxID {
+		st.mem[week] = h
+		return nil
 	}
 	if err := os.MkdirAll(filepath.Dir(st.historyPath(person, week)), 0o700); err != nil {
 		return err
@@ -519,6 +559,9 @@ func (st *Store) saveWeek(w *Week) error {
 		return w.Tasks[i].Start < w.Tasks[j].Start
 	})
 	st.weeks[w.Person+"/"+w.ID] = w
+	if w.Person == sandboxID {
+		return nil
+	}
 	dir := filepath.Join(st.dir, "weeks", w.Person)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
@@ -573,6 +616,9 @@ func (st *Store) saveCustom() error {
 
 // appendLog adds one line to the person's log; lines are never rewritten.
 func (st *Store) appendLog(person string, e Entry) {
+	if person == sandboxID {
+		return
+	}
 	data, _ := json.Marshal(e)
 	f, err := os.OpenFile(filepath.Join(st.dir, "log", person+".jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {

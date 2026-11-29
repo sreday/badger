@@ -60,6 +60,7 @@ type logLine struct{ At, Text, Kind string }
 type adminView struct {
 	Base, Version string
 	People        []personTab
+	Test          bool // the Test tab: nothing is saved
 	P             Person
 	W             string
 	Label         string
@@ -295,6 +296,8 @@ func (s *Server) handleAdmin(rw http.ResponseWriter, r *http.Request) {
 		v.People = append(v.People, personTab{q.ID, q.Name, q.ID == p.ID})
 		v.Links = append(v.Links, personLink{q.Name, web_base(s.cfg.PublicURL, r) + s.cfg.Base + "/" + q.Token, q.PIN})
 	}
+	v.Test = p.ID == sandboxID
+	v.People = append(v.People, personTab{sandboxID, "Test", v.Test})
 	if v.View == "schedule" {
 		v.Shelf = s.shelf(mon, now)
 		v.Hints = s.hintLines(w, mon, now)
@@ -415,7 +418,15 @@ func (s *Server) handleAction(rw http.ResponseWriter, r *http.Request) {
 	fail := func(code int, msg string) { http.Error(rw, msg, code) }
 	done := func() { rw.WriteHeader(http.StatusNoContent) }
 
+	test := r.FormValue("p") == sandboxID
 	switch action { // the ones that aren't about a week
+	case "mission", "forget", "summarise", "ask", "autofill":
+		if test {
+			fail(http.StatusConflict, "Not on the Test tab: this one would change the real thing")
+			return
+		}
+	}
+	switch action {
 	case "claude":
 		s.claude.Routine = strings.TrimSpace(r.FormValue("routine"))
 		if t := strings.TrimSpace(r.FormValue("token")); t != "" {
@@ -716,7 +727,7 @@ func (s *Server) handleAction(rw http.ResponseWriter, r *http.Request) {
 			n = m.Max
 		}
 		t.QtyRate = float64(n) * 30 / float64(max(t.Minutes, 1))
-		if n > 0 {
+		if n > 0 && !test {
 			s.st.rates[t.Mission] = t.QtyRate
 			if err := s.st.saveRates(); err != nil {
 				fail(http.StatusInternalServerError, "Couldn't save: "+err.Error())

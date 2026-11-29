@@ -284,6 +284,10 @@
     .busy i { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 3px solid rgba(217,119,87,.3); border-top-color: var(--claude); animation: spin .8s linear infinite; }
     @keyframes spin { to { transform: rotate(360deg); } }
 
+    /* The Test tab: a chessboard behind everything says nothing here is real or kept. */
+    body:has(.week.test) .sweep { background: repeating-conic-gradient(rgba(20,28,37,.13) 0% 25%, rgba(255,255,255,.5) 0% 50%) 0 0 / 96px 96px, #e9edf3; }
+    .week.test .testnote { margin: 0 0 10px; padding: 7px 14px; border-radius: 10px; background: #141c25; color: #fff; font-size: .8rem; font-weight: 700; }
+    .viewseg.people a:last-child:not(.on) { color: var(--muted); font-weight: 600; }
     /* The shelf, in the same panel: brand tabs, the brand's events, missions. */
     .shelf { margin-top: 14px; padding: 4px; border-radius: 12px; }
     /* A mission held outside the schedule: letting go takes it off the week. */
@@ -1134,8 +1138,9 @@
 
 {{define "board"}}
 {{if eq .View "schedule"}}
-<section class="week glass">
+<section class="week glass{{if .Test}} test{{end}}">
     {{template "wbar" .}}
+    {{if .Test}}<div class="testnote">Test mode: try anything. Nothing on this tab is saved, logged or shown to anyone, and it is wiped at the next update.</div>{{end}}
     <div class="tl" style="--slots:{{.Slots}}" data-cap="{{.Cap}}">
         <div class="ruler"><label class="hd" title="{{.P.Name}}'s hours a week, spread evenly over the five days. A new value counts from this week on.">Weekly hours <input type="text" inputmode="decimal" value="{{.Weekly}}" aria-label="Weekly hours"></label><div class="ticks">{{range .Scale}}<span style="flex-grow:{{.Part}}">{{.Label}}</span>{{end}}</div></div>
         {{range $d := .Days}}
@@ -1175,8 +1180,9 @@
     </div>
 </section>
 {{else}}
-<section class="week glass">
+<section class="week glass{{if .Test}} test{{end}}">
     {{template "wbar" .}}
+    {{if .Test}}<div class="testnote">Test mode: try anything. Nothing on this tab is saved, logged or shown to anyone, and it is wiped at the next update.</div>{{end}}
     <h2>Given {{.Given}}, logged {{.Spent}}</h2>
     <table class="tbl">
         <tr><th>Mission</th><th>Planned</th><th>Given</th><th>Logged</th><th>State</th><th>What was done</th></tr>
