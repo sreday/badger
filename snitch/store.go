@@ -333,7 +333,7 @@ func (w *Week) dayStarted(day int) bool {
 // Entry is one line of a person's log.
 type Entry struct {
 	T    time.Time
-	Kind string // open pin_ok pin_fail start resume pause finish away back auto_pause lock unlock edit
+	Kind string // open pin_ok pin_fail start resume pause finish away back auto_pause lock unlock edit test
 	Task string `json:",omitempty"`
 	Name string `json:",omitempty"`
 	Note string `json:",omitempty"`
@@ -620,6 +620,12 @@ func (st *Store) appendLog(person string, e Entry) {
 	if st.shadow {
 		return
 	}
+	st.writeLog(person, e)
+}
+
+// writeLog writes the line whatever the store: test mode's own entries
+// (Kind "test") go into the person's real log, tagged.
+func (st *Store) writeLog(person string, e Entry) {
 	data, _ := json.Marshal(e)
 	f, err := os.OpenFile(filepath.Join(st.dir, "log", person+".jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {

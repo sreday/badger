@@ -169,7 +169,24 @@ func (s *Server) logAction(r *http.Request, action string, rc *recorder, now tim
 		}
 		form[k] = val
 	}
-	s.testLog(testEntry{T: now, Action: action, Form: form, Code: rc.code, Msg: strings.TrimSpace(string(rc.msg))})
+	msg := strings.TrimSpace(string(rc.msg))
+	s.testLog(testEntry{T: now, Action: action, Form: form, Code: rc.code, Msg: msg})
+	// The same line in the normal log of the person whose board it was
+	// tried on, tagged as test (Marek 2026-11-29).
+	if p, ok := s.st.person(form["p"]); ok {
+		var kv []string
+		for k, v := range form {
+			if k != "p" && k != "w" {
+				kv = append(kv, k+"="+v)
+			}
+		}
+		sort.Strings(kv)
+		note := strings.Join(kv, " ")
+		if rc.code >= 400 {
+			note = strings.TrimSpace(note + fmt.Sprintf(" -> refused (%d): %s", rc.code, msg))
+		}
+		s.st.writeLog(p.ID, Entry{T: now, Kind: "test", Name: action, Note: note})
+	}
 }
 
 // handleTestLog: GET /sandbox.txt, the sandbox log as text, newest last.

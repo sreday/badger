@@ -1352,3 +1352,21 @@ func TestSandboxLog(t *testing.T) {
 		t.Fatalf("sandbox log:\n%s", r.body)
 	}
 }
+
+func TestTestModeInTheNormalLog(t *testing.T) {
+	s, h, now := testServer(t)
+	ticked := func(r *http.Request) {
+		admin(r)
+		r.AddCookie(&http.Cookie{Name: testCookie, Value: "1"})
+	}
+	f := url.Values{"p": {"anya"}, "w": {"2026-W47"}, "mission": {"g-newsletter"}, "day": {"1"}, "start": {"0"}}
+	call(t, h, "POST", "/admin/place", f, ticked)
+	es := s.st.readLog("anya", now.Add(-time.Hour), now.Add(time.Hour))
+	if len(es) != 1 || es[0].Kind != "test" || es[0].Name != "place" || !strings.Contains(es[0].Note, "mission=g-newsletter") {
+		t.Fatalf("anya's log: %+v", es)
+	}
+	r := call(t, h, "GET", "/?p=anya&w=2026-W47&view=log", nil, admin)
+	if !strings.Contains(r.body, `class="k-test"`) || !strings.Contains(r.body, "[test mode] place") {
+		t.Fatal("the Log view doesn't show the tagged line")
+	}
+}

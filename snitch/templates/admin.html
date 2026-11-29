@@ -378,6 +378,9 @@
     .tline li { font-size: .88rem; display: flex; gap: 12px; }
     .tline .at { flex: none; width: 46px; font-weight: 800; font-variant-numeric: tabular-nums; }
     .tline .k-away, .tline .k-pin_fail, .tline .k-auto_pause { color: #b42318; font-weight: 700; }
+    .tline .k-test { color: var(--muted); } /* tried in test mode: in the log, tagged, never the worker's doing */
+    .tline .k-test .at::after { content: "TEST"; margin-left: 8px; padding: 1px 7px; border-radius: 999px; font-size: .62rem; letter-spacing: .08em; color: var(--ink); background: linear-gradient(100deg, #ffc2d1, #ffd9a8, #fff3a6, #bdeec4, #b5dcff, #d5c4ff); }
+    .tline .k-test .at { width: auto; }
     .tline .k-open, .tline .k-pin_ok, .tline .k-back { color: var(--muted); }
     .askf { display: flex; gap: 8px; margin-bottom: 12px; }
     .qa { padding: 10px 0; border-top: 1px solid rgba(20,28,37,.08); font-size: .9rem; }
@@ -1063,10 +1066,29 @@
     // Copy, cut, paste, duplicate, remove, undo, redo: keys and the right-click menu.
     const K = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+';
     const pickedIds = () => [...picked].join(',');
-    async function copyPicked() { const n = picked.size; if (!n) return; keepShape(); if (await post('copy', { tasks: pickedIds() })) toast(n === 1 ? 'Copied' : n + ' tasks copied'); else clipShape = null; }
-    function cutPicked() { if (!picked.size) return; keepShape(); const tasks = pickedIds(); clearPicked(); act('cut', { tasks }); }
+    async function copyPicked() { const n = picked.size; if (!n) return; keepShape(); copyOff = false; if (await post('copy', { tasks: pickedIds() })) toast(n === 1 ? 'Copied' : n + ' tasks copied'); else clipShape = null; }
+    function cutPicked() { if (!picked.size) return; keepShape(); copyOff = false; const tasks = pickedIds(); clearPicked(); act('cut', { tasks }); }
     function removePicked() { if (!picked.size) return; const tasks = pickedIds(); clearPicked(); act('removegroup', { tasks }); }
+    // With something copied: a double click on an open day pastes it there,
+    // a single click on the board lets go of the copy (Marek 2026-11-29).
+    let copyOff = false, dropT = null;
+    function dropCopy() { if (!clipShape) return; clipShape = null; copyOff = true; hidePaste(); toast('Copy cancelled'); }
+    document.addEventListener('click', e => {
+        if (!clipShape || e.button || mode === 'notes' || !e.target.closest('.tl')) return;
+        clearTimeout(dropT);
+        dropT = setTimeout(dropCopy, 280); // unless a second click makes it a double click
+    });
+    document.addEventListener('dblclick', e => {
+        if (!clipShape || mode === 'notes') return;
+        const lane = e.target.closest('.track.edit .lane');
+        if (!lane) return;
+        clearTimeout(dropT);
+        e.preventDefault();
+        if (getSelection) getSelection().removeAllRanges();
+        pasteAt(hover);
+    });
     function pasteAt(at) {
+        if (copyOff) { toast('Nothing copied'); return; }
         let where = at || hover;
         if (!where) {
             // nothing under the pointer: right after the last picked task
@@ -1091,7 +1113,7 @@
         else if (mod && k === 'd' && picked.size) { e.preventDefault(); act('copyright', { tasks: pickedIds() }); }
         else if (mod && k === 'a') { e.preventDefault(); picked.clear(); board.querySelectorAll('.track.edit .clip').forEach(c => picked.add(c.dataset.task)); showPicked(); }
         else if ((k === 'delete' || k === 'backspace') && picked.size) { e.preventDefault(); removePicked(); }
-        else if (k === 'escape') { closeCtx(); clipShape = null; hidePaste(); }
+        else if (k === 'escape') { closeCtx(); dropCopy(); }
     });
     const ctx = document.getElementById('ctx');
     function closeCtx() { ctx.hidden = true; }

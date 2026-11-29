@@ -407,6 +407,12 @@ func entryText(e Entry) string {
 		return "schedule locked (" + e.Note + ")" // weeks from before the lock was dropped
 	case "unlock":
 		return "schedule unlocked (" + e.Note + ")"
+	case "test":
+		t := "[test mode] " + e.Name
+		if e.Note != "" {
+			t += ": " + e.Note
+		}
+		return t
 	}
 	return e.Kind
 }
