@@ -139,6 +139,7 @@
     /* Where Paste will put the copied tasks: the drop outline, dashed. */
     .landing.paste { z-index: 2; background: rgba(var(--accent-rgb), .1); box-shadow: none; outline: 2px dashed rgba(var(--accent-rgb), .6); outline-offset: -2px; }
     .landing.paste[hidden] { display: none; }
+    .landing.paste .how { position: absolute; left: 0; bottom: calc(100% + 5px); padding: 4px 10px; border-radius: 999px; background: #141c25; color: #fff; font-size: .68rem; font-weight: 700; white-space: nowrap; box-shadow: 0 6px 14px -8px rgba(20,28,37,.7); }
     /* The right edge stretches a clip; the corner shows it. */
     .grip { position: absolute; z-index: 2; top: 2px; bottom: 2px; right: 1px; width: 10px; cursor: ew-resize; border-radius: 0 7px 7px 0; }
     .grip::after { content: ""; position: absolute; right: 4px; bottom: 6px; width: 6px; height: 6px; border-right: 2px solid #fff; border-bottom: 2px solid #fff; border-radius: 0 0 4px 0; opacity: .6; }
@@ -1037,7 +1038,7 @@
             let g = pasteGhosts[i];
             if (!f || f.len <= 0) { if (g) g.hidden = true; return; }
             b.push({ s: f.at, e: f.at + f.len }); // the next copied one lands around it, as on the server
-            if (!g) g = pasteGhosts[i] = Object.assign(document.createElement('div'), { className: 'landing paste' });
+            if (!g) { g = pasteGhosts[i] = Object.assign(document.createElement('div'), { className: 'landing paste' }); if (!i) g.innerHTML = '<span class="how">Double click to paste, right click to cancel</span>'; }
             g.hidden = false;
             g.style.setProperty('--s', f.at / 30); g.style.setProperty('--r', f.len / 30);
             if (g.parentNode !== lane) lane.appendChild(g);
@@ -1070,19 +1071,14 @@
     function cutPicked() { if (!picked.size) return; keepShape(); copyOff = false; const tasks = pickedIds(); clearPicked(); act('cut', { tasks }); }
     function removePicked() { if (!picked.size) return; const tasks = pickedIds(); clearPicked(); act('removegroup', { tasks }); }
     // With something copied: a double click on an open day pastes it there,
-    // a single click on the board lets go of the copy (Marek 2026-11-29).
-    let copyOff = false, dropT = null;
+    // a right click on the board lets go of the copy (Marek 2026-11-29). The
+    // outline under the pointer says so.
+    let copyOff = false;
     function dropCopy() { if (!clipShape) return; clipShape = null; copyOff = true; hidePaste(); toast('Copy cancelled'); }
-    document.addEventListener('click', e => {
-        if (!clipShape || e.button || mode === 'notes' || !e.target.closest('.tl')) return;
-        clearTimeout(dropT);
-        dropT = setTimeout(dropCopy, 280); // unless a second click makes it a double click
-    });
     document.addEventListener('dblclick', e => {
         if (!clipShape || mode === 'notes') return;
         const lane = e.target.closest('.track.edit .lane');
         if (!lane) return;
-        clearTimeout(dropT);
         e.preventDefault();
         if (getSelection) getSelection().removeAllRanges();
         pasteAt(hover);
@@ -1119,6 +1115,7 @@
     function closeCtx() { ctx.hidden = true; }
     document.addEventListener('contextmenu', e => {
         if (mode === 'notes' || !board.querySelector('.tl')) return;
+        if (clipShape && e.target.closest('.tl')) { e.preventDefault(); dropCopy(); return; }
         const c = e.target.closest('.clip'), lane = e.target.closest('.track.edit .lane');
         if (!c && !lane) return;
         e.preventDefault();
