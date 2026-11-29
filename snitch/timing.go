@@ -3,6 +3,7 @@ package snitch
 import (
 	"fmt"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 )
@@ -240,4 +241,49 @@ func (s *Server) quantity(t *Task, m Mission) int {
 		n = m.Max
 	}
 	return n
+}
+
+// placeOpt is one city in the note tab's "whose clock" list.
+type placeOpt struct {
+	Name string
+	On   bool
+}
+
+// eventCities: the cities we run events in (from the events listed now),
+// with NYC and London, which the online ones go by. A to Z.
+func (s *Server) eventCities(now time.Time) []string {
+	seen := map[string]bool{"NYC": true, "London": true}
+	for _, ev := range s.events.Get(now) {
+		if ev.Brand == "conf42" {
+			continue
+		}
+		if _, place := audience(&Task{Brand: ev.Brand, EventName: ev.Name}); place != "" {
+			seen[place] = true
+		}
+	}
+	out := make([]string, 0, len(seen))
+	for c := range seen {
+		out = append(out, c)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// placeOpts: the list for one task, with its own place picked: the one it
+// was given, or the one its audience is in when it has none yet.
+func placeOpts(t *Task, cities []string) []placeOpt {
+	own := t.TimePlace
+	if own == "" {
+		_, own = audience(t)
+	}
+	out := make([]placeOpt, 0, len(cities)+1)
+	found := false
+	for _, c := range cities {
+		out = append(out, placeOpt{c, c == own})
+		found = found || c == own
+	}
+	if !found {
+		out = append([]placeOpt{{own, true}}, out...)
+	}
+	return out
 }

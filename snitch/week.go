@@ -25,13 +25,14 @@ type taskView struct {
 	Short    string // the event without its brand
 	Full     string // the event's whole name: SREday Campinas 2026 Q4
 	Tip      string
-	Cal      string // time-sensitive: an Add to calendar link
-	Clock    string // time-sensitive: the time on its own clock, "09:00"
-	Local    string // the same moment on the worker's clock, "14:00"
-	Link     string // the first link, as the note tab's strip shows it
-	Pill     string // the gist, on the pill
-	Where    string // where the work happens
-	Qty      int    // how many, for this length
+	Cal      string     // time-sensitive: an Add to calendar link
+	Clock    string     // time-sensitive: the time on its own clock, "09:00"
+	Local    string     // the same moment on the worker's clock, "14:00"
+	Places   []placeOpt // whose clock: the cities we run events in, this task's own picked
+	Link     string     // the first link, as the note tab's strip shows it
+	Pill     string     // the gist, on the pill
+	Where    string     // where the work happens
+	Qty      int        // how many, for this length
 	Unit     string
 	Max      int
 }
@@ -194,6 +195,7 @@ func weekLabel(mon time.Time) string {
 }
 
 func (s *Server) days(p Person, w *Week, mon, now time.Time) []dayView {
+	cities := s.eventCities(now)
 	today := dateOf(now, s.personTZ(p))
 	perDay := s.st.perDay(p.ID, w.ID)
 	out := make([]dayView, 5)
@@ -214,6 +216,7 @@ func (s *Server) days(p Person, w *Week, mon, now time.Time) []dayView {
 				s.dress(&tv)
 				tv.Cal = calendarURL(t, date, s.personTZ(p))
 				tv.Local = localClock(t, date, s.personTZ(p))
+				tv.Places = placeOpts(t, cities)
 				tv.Rows, tv.Slot, tv.Short = strconv.FormatFloat(float64(t.Minutes)/30, 'f', -1, 64), t.Start/30, shortEvent(t.Brand, t.EventName)
 				tv.End = (t.Start + t.Minutes + 29) / 30
 				tv.Tip = t.Name + ", " + tv.Time
