@@ -227,6 +227,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /admin/jobs", s.requireAdmin(s.handleJobs))
 	mux.HandleFunc("GET /humans", s.requireAdmin(s.handleHumans))
 	mux.HandleFunc("GET /review", s.requireAdmin(s.handleReview))
+	mux.HandleFunc("GET /sandbox.txt", s.requireAdmin(s.handleTestLog))
 	mux.HandleFunc("GET /review.txt", s.requireAdmin(s.handleReview))
 	mux.HandleFunc("GET /review.pdf", s.requireAdmin(s.handleReview))
 	mux.HandleFunc("GET /static/llama.webp", func(w http.ResponseWriter, r *http.Request) {

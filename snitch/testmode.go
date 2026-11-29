@@ -1,8 +1,15 @@
 package snitch
 
 import (
+	"bufio"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
 )
 
 // Test mode (Marek 2026-11-29): a tick on the board. While it is on,
@@ -101,4 +108,102 @@ func (s *Server) testSummary(person, week string) *Summary {
 		return nil
 	}
 	return s.shadow.sums[person+"/"+week]
+}
+
+// The sandbox log: what was tried in test mode and what came back, one
+// line each, so a bug met while playing can be traced afterwards. It is
+// the one thing test mode keeps.
+
+type testEntry struct {
+	T      time.Time
+	Action string
+	Form   map[string]string `json:",omitempty"`
+	Code   int               `json:",omitempty"`
+	Msg    string            `json:",omitempty"`
+}
+
+func (s *Server) testLogPath() string { return filepath.Join(s.dir, "log", "sandbox.jsonl") }
+
+func (s *Server) testLog(e testEntry) {
+	data, _ := json.Marshal(e)
+	f, err := os.OpenFile(s.testLogPath(), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	f.Write(append(data, '\n'))
+	f.Close()
+}
+
+// recorder keeps what an action answered, for the sandbox log.
+type recorder struct {
+	http.ResponseWriter
+	code int
+	msg  []byte
+}
+
+func (rc *recorder) WriteHeader(code int) {
+	rc.code = code
+	rc.ResponseWriter.WriteHeader(code)
+}
+
+func (rc *recorder) Write(b []byte) (int, error) {
+	if rc.code == 0 {
+		rc.code = http.StatusOK
+	}
+	if rc.code >= 400 && len(rc.msg) < 300 {
+		rc.msg = append(rc.msg, b...)
+	}
+	return rc.ResponseWriter.Write(b)
+}
+
+// logAction records one test-mode action once it has answered.
+func (s *Server) logAction(r *http.Request, action string, rc *recorder, now time.Time) {
+	form := map[string]string{}
+	for k, v := range r.Form {
+		if k == "token" || k == "routine" || len(v) == 0 {
+			continue // never a secret in the log
+		}
+		val := v[0]
+		if len(val) > 200 {
+			val = val[:200]
+		}
+		form[k] = val
+	}
+	s.testLog(testEntry{T: now, Action: action, Form: form, Code: rc.code, Msg: strings.TrimSpace(string(rc.msg))})
+}
+
+// handleTestLog: GET /sandbox.txt, the sandbox log as text, newest last.
+func (s *Server) handleTestLog(rw http.ResponseWriter, r *http.Request) {
+	rw.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	rw.Header().Set("Cache-Control", "no-store")
+	f, err := os.Open(s.testLogPath())
+	if err != nil {
+		rw.Write([]byte("Nothing has been tried in test mode yet.\n"))
+		return
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
+	for sc.Scan() {
+		var e testEntry
+		if json.Unmarshal(sc.Bytes(), &e) != nil {
+			continue
+		}
+		var kv []string
+		for k, v := range e.Form {
+			kv = append(kv, k+"="+v)
+		}
+		sort.Strings(kv)
+		line := e.T.In(s.tz).Format("Mon 2 Jan 15:04:05") + "  " + e.Action
+		if e.Code != 0 {
+			line += fmt.Sprintf("  -> %d", e.Code)
+		}
+		if e.Msg != "" {
+			line += " " + e.Msg
+		}
+		if len(kv) > 0 {
+			line += "  [" + strings.Join(kv, " ") + "]"
+		}
+		rw.Write([]byte(line + "\n"))
+	}
 }

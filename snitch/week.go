@@ -421,7 +421,22 @@ func (s *Server) handleAction(rw http.ResponseWriter, r *http.Request) {
 	done := func() { rw.WriteHeader(http.StatusNoContent) }
 
 	defer s.testMode(r)()
+	if s.testing {
+		// the sandbox log: what was tried and what came back
+		rc := &recorder{ResponseWriter: rw}
+		rw = rc
+		r.ParseForm()
+		defer func() { s.logAction(r, action, rc, now) }()
+	}
 	switch action { // the ones that aren't about a week
+	case "testlog":
+		// the page reports its own errors while in test mode
+		if !s.testing {
+			done()
+			return
+		}
+		rw.WriteHeader(http.StatusNoContent)
+		return
 	case "review-tick", "review-apply":
 		// The weekly review: a line ticked or unticked, or applied now
 		// instead of on Monday.

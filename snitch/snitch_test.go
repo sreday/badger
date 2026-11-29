@@ -1336,3 +1336,19 @@ func TestTestMode(t *testing.T) {
 		t.Fatalf("a past day outside test mode: %d", r.code)
 	}
 }
+
+func TestSandboxLog(t *testing.T) {
+	_, h, _ := testServer(t)
+	ticked := func(r *http.Request) {
+		admin(r)
+		r.AddCookie(&http.Cookie{Name: testCookie, Value: "1"})
+	}
+	f := url.Values{"p": {"anya"}, "w": {"2026-W47"}, "mission": {"g-newsletter"}, "day": {"1"}, "start": {"0"}}
+	call(t, h, "POST", "/admin/place", f, ticked)
+	call(t, h, "POST", "/admin/nonsense", f, ticked)
+	call(t, h, "POST", "/admin/place", f, admin) // real: not in the sandbox log
+	r := call(t, h, "GET", "/sandbox.txt", nil, admin)
+	if strings.Count(r.body, "\n") != 2 || !strings.Contains(r.body, "place  -> 204") || !strings.Contains(r.body, "nonsense  -> 404 Unknown action") || !strings.Contains(r.body, "mission=g-newsletter") {
+		t.Fatalf("sandbox log:\n%s", r.body)
+	}
+}
