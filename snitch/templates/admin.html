@@ -930,16 +930,34 @@
         clipShape = cs.map(c => ({ dd: c.day - cs[0].day, ds: c.s - cs[0].s, r: c.r }));
     }
     function hidePaste() { pasteGhosts.forEach(g => g.remove()); pasteGhosts = []; }
+    // The server's fit (store.go), in minutes: from start if that spot is
+    // free, else right after the mission lying there; trimmed to the next
+    // mission and the end of the day. null: no room from there on.
+    function fitIn(busy, start, minutes, cap) {
+        start = Math.floor(Math.max(0, start) / 30) * 30;
+        for (;;) {
+            if (start >= cap) return null;
+            let limit = cap, inside = false;
+            busy.forEach(b => {
+                if (b.s <= start && start < b.e) { start = Math.ceil(b.e / 30) * 30; inside = true; }
+                else if (b.s > start && b.s < limit) limit = b.s;
+            });
+            if (!inside) return { at: start, len: Math.min(minutes, limit - start) };
+        }
+    }
     function showPaste() {
         if (!clipShape || !hover || drag || mode === 'notes') { hidePaste(); return; }
-        const n = Math.ceil(slots());
+        const tl = board.querySelector('.tl'), cap = +(tl && tl.dataset.cap) || Math.round(slots() * 30), busy = {};
         clipShape.forEach((c, i) => {
-            const lane = board.querySelector('.track.edit[data-day="' + (+hover.day + c.dd) + '"] .lane'), s = hover.start / 30 + c.ds;
+            const d = +hover.day + c.dd, lane = board.querySelector('.track.edit[data-day="' + d + '"] .lane');
+            const b = lane && (busy[d] = busy[d] || [...lane.querySelectorAll('.clip')].map(x => ({ s: +x.dataset.s * 30, e: (+x.dataset.s + +x.dataset.r) * 30 })));
+            const f = lane && fitIn(b, hover.start + c.ds * 30, Math.round(c.r * 30), cap);
             let g = pasteGhosts[i];
-            if (!lane || s < 0 || s >= n) { if (g) g.hidden = true; return; }
+            if (!f || f.len <= 0) { if (g) g.hidden = true; return; }
+            b.push({ s: f.at, e: f.at + f.len }); // the next copied one lands around it, as on the server
             if (!g) g = pasteGhosts[i] = Object.assign(document.createElement('div'), { className: 'landing paste' });
             g.hidden = false;
-            g.style.setProperty('--s', s); g.style.setProperty('--r', Math.min(c.r, n - s));
+            g.style.setProperty('--s', f.at / 30); g.style.setProperty('--r', f.len / 30);
             if (g.parentNode !== lane) lane.appendChild(g);
         });
     }
@@ -1064,7 +1082,7 @@
 {{if eq .View "schedule"}}
 <section class="week glass">
     {{template "wbar" .}}
-    <div class="tl" style="--slots:{{.Slots}}">
+    <div class="tl" style="--slots:{{.Slots}}" data-cap="{{.Cap}}">
         <div class="ruler"><label class="hd" title="{{.P.Name}}'s hours a week, spread evenly over the five days. A new value counts from this week on.">Weekly hours <input type="text" inputmode="decimal" value="{{.Weekly}}" aria-label="Weekly hours"></label><div class="ticks">{{range .Scale}}<span style="flex-grow:{{.Part}}">{{.Label}}</span>{{end}}</div></div>
         {{range $d := .Days}}
         <div class="track{{if $d.Frozen}} frozen{{end}}{{if $d.Today}} today{{end}}{{if $d.Edit}} edit{{end}}" data-day="{{$d.I}}"{{if $d.Frozen}} data-why="{{$d.Why}}"{{end}}>

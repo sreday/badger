@@ -64,6 +64,7 @@ type adminView struct {
 	Shelf         []ShelfTab
 	Weekly        string // the worker's hours this week, spread evenly over the five days
 	Slots         string // a day in half hours (may be a fraction): the timeline's width
+	Cap           int    // a day in minutes: where every day ends (Paste's preview trims to it)
 	GridRows      int
 	Scale         []tick // the ruler: one tick an hour
 	Cal           []calWeek
@@ -283,6 +284,7 @@ func (s *Server) handleAdmin(rw http.ResponseWriter, r *http.Request) {
 		v.Hints = s.hintLines(w, mon, now)
 		v.Weekly = fmtHours(s.st.weekly(p.ID, wid))
 		slots := s.st.perDay(p.ID, wid) * 2
+		v.Cap = s.st.dayCap(p.ID, wid)
 		v.GridRows = 2
 		for i := range v.Days {
 			rows := 0
