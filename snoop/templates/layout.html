@@ -372,6 +372,24 @@
     </div>
     {{block "navbar" .}}{{end}}
 </header>
+<script>
+/* The top pills start where the tabs under them start (Marek 2026-11-30).
+   The tabs are centred, so their left edge moves with the window: line the
+   pills up on load and on every resize. Phones keep the plain layout. */
+(function () {
+    var mid = document.querySelector('.top .mid'), tabs = document.querySelector('.top .navbar .tabrow');
+    if (!mid || !tabs) return;
+    function align() {
+        mid.style.marginLeft = '';
+        if (matchMedia('(max-width: 760px)').matches) return;
+        var dx = tabs.getBoundingClientRect().left - mid.getBoundingClientRect().left;
+        if (dx > 0) mid.style.marginLeft = dx + 'px';
+    }
+    align();
+    addEventListener('resize', align);
+    if (document.fonts) document.fonts.ready.then(align);
+})();
+</script>
 <main>
     {{template "content" .}}
 </main>
