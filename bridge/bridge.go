@@ -97,6 +97,14 @@ type DraftRequest struct {
 	Company   string
 	Brief     string // what the email is for: the open step, or the missed-call follow-up
 	Notes     string // the call's summary and next steps, for the drafter
+	// Words: Mark's own message, proofread, when the guest never joined
+	// and he spoke to an empty call. The email carries what he said.
+	Words string
+	// AutoSend: when set, Snap sends the draft itself this long after it
+	// is ready, if Mark hasn't edited or deleted it meanwhile. Never in a
+	// sponsor's case (Sponsor, or Snap knows them as one).
+	AutoSend time.Duration
+	Sponsor  bool
 }
 
 // DraftState is where a requested draft stands.
@@ -107,6 +115,11 @@ type DraftState struct {
 	Gmail   string    `json:"gmail,omitempty"` // the draft (or the sent mail) in Gmail
 	Snap    string    `json:"snap,omitempty"`  // its place in Snap
 	At      time.Time `json:"at,omitempty"`
+	// SendAt: Snap sends the draft by itself then, unless Mark touches it.
+	// Hold: why a draft asked to go out by itself stays a draft
+	// ("sponsor", "edited", "deleted", ...).
+	SendAt time.Time `json:"send_at,omitempty"`
+	Hold   string    `json:"hold,omitempty"`
 }
 
 // Card is one of Snap's loose ends.

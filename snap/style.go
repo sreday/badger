@@ -162,6 +162,7 @@ func (s *Server) keepRecentDrafts() {
 // checkSends: which kept drafts went out, and what Mark actually sent.
 // Runs with every sync.
 func (s *Server) checkSends() {
+	s.autoSend() // drafts asked to go out by themselves (autosend.go)
 	s.mu.Lock()
 	var open []Send
 	for _, p := range s.sends {

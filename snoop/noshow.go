@@ -1,0 +1,165 @@
+package snoop
+
+import (
+	"fmt"
+	"log"
+	"strings"
+	"time"
+
+	"github.com/sreday/badger/bridge"
+)
+
+// A message left to an empty call (Marek 2026-11-30: "if the transcript
+// covers more than 1 minute of me speaking, we use it to send an automated
+// follow up email, based on what I say").
+//
+// When a guest from outside the team never joins a calendar call and Mark
+// talks to the empty Meet for over a minute, Snoop asks Snap, once Claude
+// has read (and proofread) the call, for the email that carries his words.
+// Snap saves it as a draft and sends it by itself 2 hours later if Mark
+// hasn't edited or deleted it; a sponsor's case always stays a draft
+// (snap/autosend.go). The tile on Needs attention shows where it stands.
+
+const (
+	noShowTalk   = time.Minute      // Mark must speak at least this long
+	noShowWindow = 24 * time.Hour   // asked only this soon after the call
+	noShowSend   = 2 * time.Hour    // the draft goes out by itself after this
+	noShowRetry  = 15 * time.Minute // a request Snap turned down is tried again after this
+	noShowKey    = "m"              // the call-level tile, as for a missed call
+)
+
+// talkPace: seconds per spoken word, to time the last line.
+const talkPace = 0.4
+
+// NoShowTalk: a calendar call with an outside guest who never spoke, where
+// only Mark's voice is in the transcript, for over a minute.
+func (c *Call) NoShowTalk(now time.Time, guests int) bool {
+	if c.EventID == "" || c.Cancelled || c.Declined || guests == 0 || now.Before(c.End) {
+		return false
+	}
+	lines := c.Lines()
+	if len(lines) == 0 {
+		return false
+	}
+	for _, l := range lines {
+		if !mineStep.MatchString(l.Speaker) {
+			return false // a second voice: the call happened
+		}
+	}
+	var first, last *Line
+	pl := c.ProofLines()
+	for i := range pl {
+		if len(strings.Fields(pl[i].Text)) < 4 {
+			continue // "mic check", "okay": waiting, not talking
+		}
+		if first == nil {
+			first = &pl[i]
+		}
+		last = &pl[i]
+	}
+	if first == nil {
+		return false
+	}
+	talk := last.At.Sub(first.At) + time.Duration(float64(len(strings.Fields(last.Text)))*talkPace*float64(time.Second))
+	return talk >= noShowTalk
+}
+
+// outsideGuests: the call's people from outside the team.
+func (s *Server) outsideGuests(c *Call) []bridge.Person {
+	var out []bridge.Person
+	for _, p := range s.people(c) {
+		team := false
+		for _, d := range teamDomains {
+			team = team || strings.HasSuffix(p.Email, "@"+d)
+		}
+		if !team {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// noShowCase: the call is a message left to an empty call.
+func (s *Server) noShowCase(c *Call, now time.Time) bool {
+	return c.NoShowTalk(now, len(s.outsideGuests(c)))
+}
+
+// sponsorCall: the guest came as a sponsor (their Calendly answer says so).
+// Snap also holds back anyone it knows from a sponsor thread.
+func sponsorCall(c *Call) bool {
+	for k, v := range c.CalendlyAnswers {
+		if strings.Contains(strings.ToLower(k), "sponsor") && strings.Contains(strings.ToLower(v), "sponsor") {
+			return true
+		}
+	}
+	return false
+}
+
+// noShowTick asks Snap for the follow-ups that are due. Runs with every sync.
+func (s *Server) noShowTick(now time.Time) {
+	if s.mail == nil {
+		return
+	}
+	for _, c := range s.store.All() {
+		if c.Resolved || c.DeadEnd || now.Sub(c.End) > noShowWindow || !c.MailedAt.IsZero() {
+			continue
+		}
+		if c.ClaudeRead == "" || !c.TranscriptDone && c.moreComing(now) {
+			continue // the words aren't proofread, or Meet still owes some
+		}
+		if traceFor(c, noShowKey) != nil || now.Sub(s.noShowTried[c.ID]) < noShowRetry {
+			continue
+		}
+		if !s.noShowCase(&c, now) {
+			continue
+		}
+		s.noShowTried[c.ID] = now
+		if err := s.askNoShow(&c, now); err != nil {
+			log.Printf("Snoop: no-show follow-up: %v", err)
+		}
+	}
+}
+
+const noShowBrief = "The guest didn't join this call. Mark waited and spoke to the empty call instead: turn what he said into a short, warm email from him. " +
+	"Open with no hard feelings about the missed call, give the gist of his message in his voice, and close by offering a new time (his booking link if his earlier emails have one). " +
+	"Use only what he said and facts from the earlier mail with them. Proofread: right names, plain grammar, no filler. A word or name the transcript may have misheard, that the mail doesn't confirm, is left out, never guessed. " +
+	"Leave out plans about other partners and anything internal he said aloud."
+
+// askNoShow sends the request to Snap and keeps its trace on the call.
+func (s *Server) askNoShow(c *Call, now time.Time) error {
+	sc := s.shown(*c, now)
+	var words strings.Builder
+	for _, l := range sc.ProofLines() {
+		if len(strings.Fields(l.Text)) < 4 {
+			continue // "mic check": waiting, not the message
+		}
+		fmt.Fprintf(&words, "[%s] %s\n", l.At.In(s.tz).Format("15:04"), l.Text)
+	}
+	var notes strings.Builder
+	if c.TLDR != "" {
+		notes.WriteString("Who they are: " + c.TLDR + "\n")
+	}
+	if c.Calendly {
+		notes.WriteString("Booked through Calendly: " + c.CalendlyEvent + "\n")
+		for k, v := range c.CalendlyAnswers {
+			notes.WriteString("  " + k + ": " + v + "\n")
+		}
+	}
+	if c.CompanyFacts != "" {
+		notes.WriteString("About their company: " + c.CompanyFacts + "\n")
+	}
+	v := s.view(c, now)
+	ref, err := s.mail.Draft(bridge.DraftRequest{CallID: c.ID, CallTitle: v.Title, CallURL: v.URL, CallAt: c.Start,
+		People: s.outsideGuests(c), Company: v.Company, Brief: noShowBrief, Notes: notes.String(), Words: words.String(),
+		AutoSend: noShowSend, Sponsor: sponsorCall(c)})
+	if err != nil {
+		return err
+	}
+	_, err = s.store.Update(c.ID, func(c *Call) {
+		c.Snap = append(c.Snap, SnapTrace{Key: noShowKey, Ref: ref, What: "The message you left them, as an email", At: now, Status: "working"})
+		if len(c.Snap) > snapTraces {
+			c.Snap = c.Snap[len(c.Snap)-snapTraces:]
+		}
+	})
+	return err
+}

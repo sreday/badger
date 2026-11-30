@@ -48,6 +48,8 @@ type SnapTrace struct {
 	Gmail   string    `json:"gmail,omitempty"`
 	Snap    string    `json:"snap,omitempty"`
 	DoneAt  time.Time `json:"done_at,omitempty"`
+	SendAt  time.Time `json:"send_at,omitempty"` // Snap sends it by itself then
+	Hold    string    `json:"hold,omitempty"`    // why it stays a draft
 }
 
 // Working: Snap is still drafting.
@@ -333,7 +335,7 @@ func (s *Server) snapTick() {
 				continue
 			}
 			st := s.mail.DraftState(t.Ref)
-			if st.Status == "" || (st.Status == t.Status && st.Subject == t.Subject) {
+			if st.Status == "" || (st.Status == t.Status && st.Subject == t.Subject && st.SendAt.Equal(t.SendAt) && st.Hold == t.Hold) {
 				continue
 			}
 			i, st, key := i, st, t.Key
@@ -342,7 +344,7 @@ func (s *Server) snapTick() {
 					return
 				}
 				tr := &c.Snap[i]
-				tr.Status, tr.Subject, tr.Gmail, tr.Snap = st.Status, st.Subject, st.Gmail, st.Snap
+				tr.Status, tr.Subject, tr.Gmail, tr.Snap, tr.SendAt, tr.Hold = st.Status, st.Subject, st.Gmail, st.Snap, st.SendAt, st.Hold
 				if st.Status != "sent" {
 					return
 				}

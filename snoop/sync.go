@@ -63,6 +63,7 @@ func (s *Server) syncOnce() error {
 	s.lastSync, s.lastErr = now, err
 	s.statMu.Unlock()
 	s.fireIfWaiting(now) // calls ready for Claude start its routine (claude.go)
+	s.noShowTick(now)    // a message left to an empty call becomes an email (noshow.go)
 	return err
 }
 

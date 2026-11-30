@@ -17,7 +17,8 @@ import (
 // The only things Snap ever changes in Gmail, all around a fix it made
 // itself (fixes.go): a heart on the asker's message and the thread marked
 // read when the fix is done, and the asker's message put back to unread
-// while it is not. Snap writes no words in Mark's name.
+// while it is not. Snap writes no words in Mark's name, with one exception:
+// a draft Snoop asked to go out by itself, untouched (autosend.go).
 
 // post is get for a write.
 func (g *Gmail) post(path string, in, out any) error {

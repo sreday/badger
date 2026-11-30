@@ -93,12 +93,25 @@ func (s *Server) Draft(req bridge.DraftRequest) (string, error) {
 		fmt.Fprintf(&b, " (%s)", req.Company)
 	}
 	b.WriteString(".\n\nWhat this email must settle: " + req.Brief + "\n")
+	if req.Words != "" {
+		b.WriteString("\nMark's message, as he said it to the empty call (proofread transcript; the guest never joined, so this is what the email carries):\n" + req.Words)
+	}
 	if req.Notes != "" {
 		b.WriteString("\nFrom the call (Snoop's notes; use them for facts, don't recap the call):\n" + req.Notes)
 	}
 	b.WriteString("\nFind the email conversation with these people about this matter and reply in it; if there is none, write a new email to them. One draft, addressed to the people from the call.")
+	if req.AutoSend > 0 {
+		fmt.Fprintf(&b, "\n\nThis draft may go out BY ITSELF %s after you save it, if Mark doesn't touch it. So it must be ready to send as it is: addressed only to the people from the call, no placeholders or brackets to fill in, no notes to Mark inside it, no promise, offer, price or date Mark didn't make. When in doubt about a word, leave it out.", req.AutoSend.Round(time.Minute))
+	}
+	var people []string
+	for _, p := range req.People {
+		people = append(people, strings.ToLower(p.Email))
+	}
 	c, err := s.startCompose(b.String(), "After the call with "+firstOf(req.Company, req.CallTitle)+": "+clip(req.Brief, 120),
-		&CallRef{ID: req.CallID, Title: req.CallTitle, URL: req.CallURL, At: req.CallAt, What: clip(req.Brief, 200)})
+		&CallRef{ID: req.CallID, Title: req.CallTitle, URL: req.CallURL, At: req.CallAt, What: clip(req.Brief, 200)},
+		func(c *Compose) {
+			c.AutoAfter, c.Sponsor, c.People, c.Company = req.AutoSend, req.Sponsor, people, req.Company
+		})
 	if err != nil {
 		return "", err
 	}
@@ -153,6 +166,9 @@ func (s *Server) DraftState(ref string) bridge.DraftState {
 		st.Status, st.At, st.Gmail = "sent", send.SentAt, s.gmailURL(c.Thread)
 	case send != nil && send.Gone:
 		st.Status = "missing" // the draft was thrown away
+	}
+	if st.Status == "ready" {
+		st.SendAt, st.Hold = c.SendAt, c.Hold
 	}
 	return st
 }

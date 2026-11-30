@@ -95,8 +95,10 @@ type Server struct {
 	tz     *time.Location
 	now    func() time.Time // the clock; tests move it
 
-	kick   chan struct{} // "Sync now"
-	syncMu sync.Mutex
+	kick chan struct{} // "Sync now"
+	// noShowTried: when Snap was last asked for a no-show follow-up (noshow.go).
+	noShowTried map[string]time.Time
+	syncMu      sync.Mutex
 
 	statMu   sync.Mutex
 	lastSync time.Time
@@ -176,17 +178,18 @@ func New(cfg Config) (*Server, error) {
 		return nil, fmt.Errorf("Claude token: %w", err)
 	}
 	return &Server{
-		cfg:      cfg,
-		tmpls:    tmpls,
-		store:    store,
-		google:   g,
-		secret:   secret,
-		tz:       tz,
-		claude:   cl,
-		fireBase: snoopFireURL,
-		dead:     loadDeadLuma(filepath.Join(cfg.DataDir, "snoop")),
-		now:      time.Now,
-		kick:     make(chan struct{}, 1),
+		cfg:         cfg,
+		tmpls:       tmpls,
+		store:       store,
+		google:      g,
+		secret:      secret,
+		tz:          tz,
+		claude:      cl,
+		fireBase:    snoopFireURL,
+		dead:        loadDeadLuma(filepath.Join(cfg.DataDir, "snoop")),
+		now:         time.Now,
+		kick:        make(chan struct{}, 1),
+		noShowTried: map[string]time.Time{},
 	}, nil
 }
 
@@ -663,6 +666,8 @@ func (s *Server) openActions(now time.Time) (open, done []action) {
 			text = "Missed call: apologise for the no-show and send the sponsorship info ASAP"
 		case c.WalkingAway(all):
 			text = "They declined and haven't rebooked: they are about to walk away, share the offer"
+		case s.noShowCase(&c, now) && (traceFor(c, noShowKey) != nil || c.Resolved):
+			text = "They didn't show: the message you left on the call goes to them as an email"
 		}
 		if text != "" {
 			a := action{Call: c, Text: text, Missed: true, Done: c.Resolved}

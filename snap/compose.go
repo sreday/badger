@@ -49,6 +49,16 @@ type Compose struct {
 	To      string    `json:"to,omitempty"`
 	Draft   string    `json:"draft,omitempty"` // the Gmail draft id, to tell when it went out
 	Call    *CallRef  `json:"call,omitempty"`  // the call this email settles ("Resolve in Snap", bridge.go)
+	// Sending by itself (autosend.go): asked for by Snoop for a call the
+	// guest never joined. Sponsor and People come with the request;
+	// SendAt is set once the draft is in, Hold when it stays a draft.
+	AutoAfter time.Duration `json:"auto_after,omitempty"`
+	Sponsor   bool          `json:"sponsor,omitempty"`
+	People    []string      `json:"people,omitempty"` // who it may go to
+	Company   string        `json:"company,omitempty"`
+	SendAt    time.Time     `json:"send_at,omitempty"`
+	Hold      string        `json:"hold,omitempty"`
+	AutoSent  time.Time     `json:"auto_sent,omitempty"`
 }
 
 // Working: Claude is on it and no draft showed up yet.
@@ -191,7 +201,7 @@ var (
 // startCompose fires a "draft something new" job: text is what Claude gets,
 // label is what the Log shows, call is the call it settles, if any
 // (bridge.go).
-func (s *Server) startCompose(text, label string, call *CallRef) (Compose, error) {
+func (s *Server) startCompose(text, label string, call *CallRef, auto ...func(*Compose)) (Compose, error) {
 	if !s.CanDraft() {
 		return Compose{}, errNoDrafting
 	}
@@ -210,6 +220,9 @@ func (s *Server) startCompose(text, label string, call *CallRef) (Compose, error
 	var rb [6]byte
 	rand.Read(rb[:])
 	c := Compose{ID: hex.EncodeToString(rb[:]), Brief: clip(label, 4000), Asked: s.now(), Before: before, Call: call}
+	for _, f := range auto {
+		f(&c)
+	}
 	s.mu.Lock()
 	s.composes = append(s.composes, c)
 	if len(s.composes) > composeKeep {
@@ -244,6 +257,9 @@ func (s *Server) watchCompose(c Compose) {
 			})
 			s.noteTook("compose", time.Since(c.Asked))
 			s.keepDraft(d.ID, d.Thread, "compose", c.Brief)
+			if c.AutoAfter > 0 {
+				s.scheduleSend(c.ID, d.Thread)
+			}
 			if c.Call != nil {
 				s.traceCall(d.Thread, *c.Call)
 			}
