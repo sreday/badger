@@ -220,6 +220,8 @@ func (s *Server) render(w http.ResponseWriter, name string, data map[string]any)
 		data["NeedGoogle"] = s.google.NeedsReconnect()
 	}
 	data["Devices"] = s.store.Devices()
+	data["AutoSends"] = s.autoSends() // the navbar's Automated sends menu (noshow.go)
+	data["Now"] = s.now()
 	data["Version"] = s.cfg.Version
 	// Render in full first: a template error is a 500, never half a page.
 	var buf bytes.Buffer

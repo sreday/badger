@@ -51,7 +51,7 @@
     .tabs a { padding: 9px 22px; border-radius: 999px; font-weight: 700; font-size: .92rem; color: var(--muted); }
     .tabs a.on { background: var(--ink); color: #fff; box-shadow: 0 6px 16px -6px rgba(20,28,37,.5); }
     .tabs .n { font-weight: 600; opacity: .65; }
-    .mid { justify-self: center; display: flex; align-items: center; gap: 8px; }
+    .mid { justify-self: start; display: flex; align-items: center; gap: 8px; } /* left, next to the head (Marek 2026-11-30) */
     .mid form { display: contents; }
     .pillbtn { padding: 10px 16px; border-radius: 999px; font-weight: 700; font-size: .85rem; color: var(--ink); text-decoration: none;
                background: rgba(255,255,255,.55); border: 1px solid rgba(255,255,255,.85); box-shadow: 0 4px 14px -6px rgba(20,28,37,.25); }
@@ -82,6 +82,14 @@
     .drop .menu h2 { font-weight: 800; font-size: 1.1rem; }
     .drop .menu .btn { justify-self: start; }
     .drop .menu form { display: flex; }
+    /* Automated sends: a wider menu with one line per email. */
+    .drop .menu.sends { width: 520px; left: 0; transform: none; max-height: 70vh; overflow-y: auto; }
+    .sends ul { list-style: none; display: grid; gap: 8px; }
+    .sends li { display: grid; gap: 2px; padding: 10px 12px; border-radius: 14px; background: rgba(255,255,255,.6); border: 1px solid rgba(255,255,255,.9); }
+    .sends li b a { color: var(--ink); }
+    .sends .st { font-size: .8rem; font-weight: 700; color: var(--muted); }
+    .sends .st.go { color: #b45309; }
+    .sends .st.ok { color: #16a34a; }
     @media (max-width: 760px) { .drop .menu { position: fixed; left: 12px; right: 12px; top: 70px; width: auto; transform: none; } }
     main { max-width: 1180px; margin: 0 auto; padding: 28px 24px 80px; }
     .note { padding: 14px 18px; margin-bottom: 18px; font-weight: 600; font-size: .92rem; }
@@ -337,6 +345,27 @@
                     <button class="ghost">Add device</button>
                 </form>
                 <div class="sub" style="margin-top:10px"><a href="{{.Base}}/admin/extension.zip">Download the extension</a>, unzip it, open <code>chrome://extensions</code>, switch on Developer mode and press Load unpacked. Then Add device here and paste the token into the extension.</div>
+            </div>
+        </details>
+        <details class="drop">
+            <summary class="pillbtn"><span class="dot{{range .AutoSends}}{{if and (eq .Trace.Status "ready") (not .Trace.Hold) (not .Trace.SendAt.IsZero)}} ok{{end}}{{end}}"></span>Automated sends</summary>
+            <div class="menu glass sends">
+                <h2>Automated sends</h2>
+                <div class="sub">Emails Claude wrote by itself from a message you left to an empty call. Each one goes out 2 hours after it is ready, unless you edit or delete the draft. A sponsor's stays a draft for you.</div>
+                <ul>
+                {{range .AutoSends}}{{$t := .Trace}}
+                    <li>
+                        <b><a href="{{$.Base}}/admin/call/{{.Call.ID}}">{{if $t.Subject}}{{$t.Subject}}{{else if .Call.Title}}{{.Call.Title}}{{else}}Meet {{.Call.MeetingCode}}{{end}}</a></b>
+                        <span class="sub">{{if .Call.Title}}{{.Call.Title}}{{end}}{{with .Call.Company}} · {{.}}{{end}} · call {{fmtTime .Call.Start $.TZ}}</span>
+                        {{if $t.Working $.Now}}<span class="st">Claude is writing it…</span>
+                        {{else if eq $t.Status "sent"}}<span class="st ok">Sent{{if not $t.DoneAt.IsZero}} {{fmtTime $t.DoneAt $.TZ}}{{end}}</span>
+                        {{else if eq $t.Status "ready"}}{{if eq $t.Hold "sponsor"}}<span class="st">Stays a draft: a sponsor, you send it</span>{{else if $t.Hold}}<span class="st">Stays a draft ({{$t.Hold}})</span>{{else if not $t.SendAt.IsZero}}<span class="st go">Sends itself at {{fmtTime $t.SendAt $.TZ}} unless you edit or delete it</span>{{else}}<span class="st">Draft ready</span>{{end}}
+                        {{else if eq $t.Status "missing"}}<span class="st">No draft: it never came, or was deleted</span>
+                        {{else}}<span class="st">Snap didn't finish this draft</span>{{end}}
+                        {{if $t.Gmail}}<a class="sub" href="{{$t.Gmail}}" target="_blank" rel="noopener">Open in Gmail ↗</a>{{end}}
+                    </li>
+                {{else}}<li class="sub">Nothing yet. One appears when a guest misses a call and you leave them a message on it.</li>{{end}}
+                </ul>
             </div>
         </details>
         <form method="post" action="{{$.Base}}/admin/sync" onsubmit="this.querySelector('button').classList.add('spin')"><button class="pillbtn dark round" aria-label="Sync now" title="Sync now: read the calendar and Meet instead of waiting up to 5 minutes"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 0 0 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/></svg></button></form>

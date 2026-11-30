@@ -50,6 +50,7 @@ type SnapTrace struct {
 	DoneAt  time.Time `json:"done_at,omitempty"`
 	SendAt  time.Time `json:"send_at,omitempty"` // Snap sends it by itself then
 	Hold    string    `json:"hold,omitempty"`    // why it stays a draft
+	Auto    bool      `json:"auto,omitempty"`    // asked by Snoop itself, to go out by itself (noshow.go)
 }
 
 // Working: Snap is still drafting.

@@ -3,6 +3,7 @@ package snoop
 import (
 	"fmt"
 	"log"
+	"sort"
 	"strings"
 	"time"
 
@@ -120,6 +121,34 @@ func (s *Server) noShowTick(now time.Time) {
 	}
 }
 
+const noShowWhat = "The message you left them, as an email"
+
+// IsAuto: a draft Snoop asked for by itself (the first ones predate Auto).
+func (t SnapTrace) IsAuto() bool { return t.Auto || t.What == noShowWhat }
+
+// AutoSend is one row of the "Automated sends" menu.
+type AutoSend struct {
+	Call  Call
+	Trace SnapTrace
+}
+
+// autoSends: every email Claude drafted to go out by itself, newest first.
+func (s *Server) autoSends() []AutoSend {
+	var out []AutoSend
+	for _, c := range s.store.All() {
+		for _, t := range c.Snap {
+			if t.IsAuto() {
+				out = append(out, AutoSend{Call: c, Trace: t})
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Trace.At.After(out[j].Trace.At) })
+	if len(out) > 40 {
+		out = out[:40]
+	}
+	return out
+}
+
 const noShowBrief = "The guest didn't join this call. Mark waited and spoke to the empty call instead: turn what he said into a short, warm email from him. " +
 	"Open with no hard feelings about the missed call, give the gist of his message in his voice, and close by offering a new time (his booking link if his earlier emails have one). " +
 	"Use only what he said and facts from the earlier mail with them. Proofread: right names, plain grammar, no filler. A word or name the transcript may have misheard, that the mail doesn't confirm, is left out, never guessed. " +
@@ -156,7 +185,7 @@ func (s *Server) askNoShow(c *Call, now time.Time) error {
 		return err
 	}
 	_, err = s.store.Update(c.ID, func(c *Call) {
-		c.Snap = append(c.Snap, SnapTrace{Key: noShowKey, Ref: ref, What: "The message you left them, as an email", At: now, Status: "working"})
+		c.Snap = append(c.Snap, SnapTrace{Key: noShowKey, Ref: ref, What: noShowWhat, At: now, Status: "working", Auto: true})
 		if len(c.Snap) > snapTraces {
 			c.Snap = c.Snap[len(c.Snap)-snapTraces:]
 		}

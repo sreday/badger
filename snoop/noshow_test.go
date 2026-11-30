@@ -103,6 +103,9 @@ func TestNoShowAsksSnapOnce(t *testing.T) {
 	req := httptest.NewRequest("GET", "/", nil)
 	req.SetBasicAuth("", "pw")
 	s.Handler().ServeHTTP(w, req)
+	if b := w.Body.String(); !strings.Contains(b, "Automated sends") || !strings.Contains(b, "Sorry we missed each other") {
+		t.Error("the Automated sends menu lists the email")
+	}
 	if !strings.Contains(w.Body.String(), "Sends itself at") {
 		t.Error("the tile says when it goes out")
 	}
