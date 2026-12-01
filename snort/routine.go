@@ -378,6 +378,9 @@ func (s *Server) handleShotVerdict(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.usePick(tid, i, req.Pick, name, brand); err != nil {
+		// Counted as a try: left in "checking", the job was handed out and
+		// fired for again every few minutes with no end.
+		s.shotFailed(tid, i, shortText("The pick could not be used: "+err.Error(), 400))
 		writeJSONResp(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}

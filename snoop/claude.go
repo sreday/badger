@@ -187,15 +187,18 @@ func (s *Server) claudeInput(c *Call) (input, hash string) {
 			fmt.Fprintf(&b, "#%d [%s] %s: %s\n", i+1, l.At.In(s.tz).Format("15:04"), l.Speaker, l.Text)
 		}
 	}
-	if known := s.knownFromSnap(c); known != "" {
-		fmt.Fprintf(&b, "Known about %s (from Mark's mail, via Snap): %s\n", c.Company(), known)
-	}
 	input = b.String()
 	if len(input) > maxInput {
 		input = input[:maxInput] + "\n[transcript cut here: the call was very long]\n"
 	}
 	sum := sha256.Sum256([]byte(claudeReadVersion + input))
 	hash = hex.EncodeToString(sum[:8])
+	// Outside the hash: Snap rewrites its facts on every answer, and the line
+	// goes away once the call has its own facts, so inside the hash it made
+	// the call due again after every read (and Snap re-read the threads).
+	if known := s.knownFromSnap(c); known != "" {
+		input += fmt.Sprintf("Known about %s (from Mark's mail, via Snap): %s\n", c.Company(), known)
+	}
 	if done := c.doneSteps(); len(done) > 0 {
 		input += "Already done (Mark ticked these off): " + strings.Join(done, "; ") + "\n"
 	}

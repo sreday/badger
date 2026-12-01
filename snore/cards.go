@@ -261,7 +261,7 @@ func normName(s string) string {
 func cardTalks(ts []Talk) []Talk {
 	cp := append([]Talk(nil), ts...)
 	sort.SliceStable(cp, func(i, j int) bool { return cp[i].Date > cp[j].Date })
-	var out []Talk
+	out := []Talk{}
 	seen := map[string]bool{}
 	for _, t := range cp {
 		t.Event = strings.TrimSpace(t.Event)

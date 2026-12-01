@@ -256,7 +256,7 @@ func (s *Server) handleReadToken(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(s.dir, "read.json", c)
 	s.mu.Lock()
-	s.lastFire, s.firedFor = time.Time{}, ""
+	s.lastFire, s.firedFor, s.firedN = time.Time{}, "", 0
 	s.mu.Unlock()
 	back(w, r)
 }
@@ -267,11 +267,13 @@ func (s *Server) handleReadToken(w http.ResponseWriter, r *http.Request) {
 // while it waits. Anything else starts the routine once per queue: when a
 // start changes nothing (it failed, or the run couldn't settle a thread),
 // the same queue waits for the hourly run instead of being fired at all day.
+const maxHotFires = 3
+
 func (s *Server) fireIfWaiting(now time.Time) {
 	all, hot, mark := s.waiting(now)
 	if all == 0 {
 		s.mu.Lock()
-		s.firedFor = ""
+		s.firedFor, s.firedN = "", 0
 		s.mu.Unlock()
 		return
 	}
@@ -284,8 +286,17 @@ func (s *Server) fireIfWaiting(now time.Time) {
 		gap, grace = readGap, readGap
 	}
 	s.mu.Lock()
-	busy := now.Sub(s.lastFire) < gap || now.Sub(s.claude.LastFetch) < grace || (hot == 0 && mark == s.firedFor)
+	// Fresh mail fires every few minutes until read, but a queue the runs
+	// can't settle (an answer dropped, a run that dies) stops after
+	// maxHotFires starts and waits for the hourly run like the rest.
+	same := mark == s.firedFor
+	busy := now.Sub(s.lastFire) < gap || now.Sub(s.claude.LastFetch) < grace || (same && (hot == 0 || s.firedN >= maxHotFires))
 	if !busy {
+		if same {
+			s.firedN++
+		} else {
+			s.firedN = 1
+		}
 		s.lastFire, s.firedFor = now, mark
 	}
 	s.mu.Unlock()

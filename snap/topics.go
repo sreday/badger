@@ -93,12 +93,20 @@ func (s *Server) relatedBlock(t Thread, all []Thread) string {
 // moved; a move after Claude's last read sends it back to Claude.
 func (s *Server) markRelated() {
 	all, now := s.store.All(), s.now()
+	// Skipped mail (newsletters, automated notices from the same domain) is
+	// no reason to read a loose end again; it still shows as context.
+	var live []Thread
+	for _, o := range all {
+		if o.Skip == "" {
+			live = append(live, o)
+		}
+	}
 	newest := map[string]time.Time{}
 	for _, t := range all {
 		if !t.Flagged() {
 			continue
 		}
-		if rel := s.related(t, all, 1); len(rel) > 0 {
+		if rel := s.related(t, live, 1); len(rel) > 0 {
 			newest[t.ID] = rel[0].LastAt
 		}
 		// A call with the same people whose notes are newer than Claude's

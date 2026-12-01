@@ -104,7 +104,7 @@ func (s *Server) contactData(now time.Time) (out []map[string]any, remaining int
 		c.Handed = now
 		out = append(out, map[string]any{"name": c.Name, "title": c.Title, "company": c.Company,
 			"city": c.Base.City, "country": c.Base.Country, "linkedin_url": c.LinkedIn, "email": c.Email,
-			"talks": cardTalks(c.Talks), "sources": c.Links})
+			"talks": cardTalks(c.Talks), "sources": append([]string{}, c.Links...)})
 	}
 	return out, remaining
 }

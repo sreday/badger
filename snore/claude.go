@@ -156,12 +156,12 @@ func (s *Server) jobData(j *Job, t Topic) map[string]any {
 		}
 		d["in_person_cities"] = ours
 	}
-	var cur []qCard
+	cur := []qCard{} // lists stay lists in the JSON, never null
 	for _, c := range s.st.Cards[t.ID] {
 		cur = append(cur, qCard{c.Name, c.Title, c.Company, c.Base, c.Match, c.Reach.LinkedIn, c.Reach.LinkedInSrc})
 	}
 	d["current_cards"] = cur
-	var on []string
+	on := []string{}
 	for id, cs := range s.st.Cards {
 		if !t.Online && strings.HasPrefix(id, "conf42-") {
 			continue // in person beats online: Conf42 speakers may move here
@@ -201,12 +201,12 @@ func (s *Server) jobData(j *Job, t Topic) map[string]any {
 		}
 		d["focus_cities"] = focus
 	}
-	var known []string
+	known := []string{}
 	for _, src := range s.sources {
 		known = append(known, src.kind()+":"+src.ID)
 	}
 	d["known_feeds"] = known
-	var never []string
+	never := []string{}
 	for k := range s.st.Rejected[t.ID] {
 		never = append(never, k)
 	}

@@ -202,7 +202,7 @@ type qWeek struct {
 func (s *Server) qWeek(p Person, wid string, now time.Time) qWeek {
 	mon, _ := mondayOf(wid)
 	w := s.st.week(p.ID, wid)
-	out := qWeek{Person: p.Name, Week: weekLabel(mon), Hours: s.st.perDay(p.ID, wid)}
+	out := qWeek{Person: p.Name, Week: weekLabel(mon), Hours: s.st.perDay(p.ID, wid), ByDay: []string{}, Missions: []qMission{}, Log: []string{}}
 	for _, t := range w.Tasks {
 		state := t.State()
 		if state == "" {
@@ -285,17 +285,17 @@ func (s *Server) jobData(j *Job, now time.Time) map[string]any {
 	case "summary":
 		d["week"] = s.qWeek(p, j.Week, now)
 	case "lessons":
-		var weeks []qWeek
+		weeks := []qWeek{} // lists stay lists in the JSON, never null
 		for _, q := range s.st.people {
 			if len(s.st.week(q.ID, j.Week).Tasks) > 0 {
 				weeks = append(weeks, s.qWeek(q, j.Week, now))
 			}
 		}
-		d["weeks"], d["lessons_so_far"] = weeks, s.lessons.Lines
+		d["weeks"], d["lessons_so_far"] = weeks, append([]string{}, s.lessons.Lines...)
 	case "tidy":
 		// The tasks typed by hand in that week, and how the others are named.
 		mon, _ := mondayOf(j.Week)
-		var typed []map[string]string
+		typed := []map[string]string{}
 		for _, m := range s.st.custom {
 			if !m.Added.Before(mon) && m.Added.Before(mon.AddDate(0, 0, 7)) {
 				typed = append(typed, map[string]string{"id": m.ID, "name": m.Name, "tab": m.Tab})
@@ -311,7 +311,7 @@ func (s *Server) jobData(j *Job, now time.Time) map[string]any {
 	case "ask":
 		d["question"] = j.Question
 		mon, _ := mondayOf(j.Week)
-		var weeks []qWeek
+		weeks := []qWeek{}
 		for i := 0; i < 4; i++ {
 			wid := weekID(mon.AddDate(0, 0, -7*i))
 			if i == 0 || len(s.st.week(p.ID, wid).Tasks) > 0 {

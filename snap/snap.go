@@ -182,6 +182,7 @@ type Server struct {
 	spDomsAt time.Time
 	lastFire time.Time    // when Snout last started the reading routine (hot.go)
 	firedFor string       // the queue it was last started for (hot.go)
+	firedN   int          // starts in a row for that same queue (hot.go: fresh mail gets maxHotFires)
 	pumpMu   sync.Mutex   // one pump of the draft queue at a time (draft.go)
 	calls    bridge.Calls // Snoop, through the bridge (bridge.go); nil when Snap runs alone
 	picks    []Pick       // what Marek chose on each card (tuning.go)

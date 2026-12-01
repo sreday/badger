@@ -404,7 +404,7 @@ func (s *Server) candidates(t Topic, now time.Time, near ...string) []map[string
 		}
 		return list[i].p.Name < list[j].p.Name
 	})
-	var out []map[string]any
+	out := []map[string]any{}
 	for i, c := range list {
 		if i >= candidatesMax {
 			break
