@@ -98,6 +98,8 @@ type Server struct {
 	sp speakers // the Speakers tab (speakers.go)
 
 	circlesMu sync.Mutex
+	redoMu    sync.Mutex
+	redoIdx   headshotIndex      // the sites' headshot names, for the redo list
 	circles   map[string]*circle // the sites' headshot circles, read once
 }
 

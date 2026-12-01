@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image/color"
 	"image/png"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -522,5 +523,81 @@ func TestHeadshotBeforeAdd(t *testing.T) {
 	s.runSteps()
 	if len(sheet.rows) != 2 {
 		t.Fatalf("no sheet row after Add: %v", sheet.rows)
+	}
+}
+
+// Redo: pick an existing headshot, upload a new photo; the routine makes it
+// again and it replaces the file on the sites; nothing goes to the sheet.
+func TestHeadshotRedo(t *testing.T) {
+	s, gh, _, sheet, _, _ := speakerWorld(t)
+	sre, _ := s.circleOf("sreday")
+	old, _ := composeHeadshot(sre, []*fimg{testPerson(700, 1000)})
+	var b bytes.Buffer
+	png.Encode(&b, old)
+	gh.put("sreday/sreday", "speakers/Cy Placeholder.png", b.Bytes())
+	before := append([]byte(nil), b.Bytes()...)
+
+	// The list has the name.
+	rec := do(t, s.Handler(), "GET", "/api/speakers/headshots", nil, "", true)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"Cy Placeholder"`) {
+		t.Fatalf("names: %d %s", rec.Code, rec.Body.String())
+	}
+	post := func(name string, photo []byte) *httptest.ResponseRecorder {
+		var body bytes.Buffer
+		mw := multipart.NewWriter(&body)
+		mw.WriteField("name", name)
+		if photo != nil {
+			fw, _ := mw.CreateFormFile("photo0", "new.jpg")
+			fw.Write(photo)
+		}
+		mw.Close()
+		return do(t, s.Handler(), "POST", "/admin/speakers/redo", &body, mw.FormDataContentType(), true)
+	}
+	if rec := post("Nobody Here", []byte("x")); rec.Code != 400 {
+		t.Fatalf("an unknown name was taken: %d", rec.Code)
+	}
+	if rec := post("Cy Placeholder", []byte("new photo bytes")); rec.Code != 200 {
+		t.Fatalf("redo: %d %s", rec.Code, rec.Body.String())
+	}
+	s.runSteps()
+
+	tok := s.routineToken()
+	call := func(method, path string, body any) map[string]any {
+		bb, _ := json.Marshal(body)
+		req := httptest.NewRequest(method, path, bytes.NewReader(bb))
+		req.Header.Set("Authorization", "Bearer "+tok)
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, req)
+		var out map[string]any
+		json.Unmarshal(rec.Body.Bytes(), &out)
+		return out
+	}
+	jobs, _ := call("GET", "/api/shots/queue", nil)["jobs"].([]any)
+	if len(jobs) != 1 {
+		t.Fatalf("no edit job for the redo: %v", jobs)
+	}
+	job := jobs[0].(map[string]any)["job"].(string)
+	cut := pngBytes(t, testPerson(900, 1100))
+	files := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(cut) }))
+	defer files.Close()
+	picClient = files.Client()
+	defer func() { picClient = &http.Client{Timeout: 90 * time.Second} }()
+	call("POST", "/api/shots/"+job+"/edit", map[string]any{"urls": []string{files.URL + "/1.png", files.URL + "/2.png"}})
+	call("POST", "/api/shots/"+job+"/verdict", map[string]any{"pick": 0, "reasons": "fine"})
+	s.runSteps()
+
+	after := gh.files["sreday/sreday"]["speakers/Cy Placeholder.png"]
+	if after == nil || bytes.Equal(after, before) {
+		t.Fatal("the headshot on SREday was not replaced")
+	}
+	if len(sheet.rows) != 1 {
+		t.Fatal("a redo wrote to the sheet")
+	}
+	s.sp.mu.Lock()
+	defer s.sp.mu.Unlock()
+	for _, tk := range s.sp.st.Talks {
+		if tk.Redo && tk.State != tDone {
+			t.Errorf("redo card: state %s note %q", tk.State, tk.Note)
+		}
 	}
 }

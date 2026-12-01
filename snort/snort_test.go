@@ -117,6 +117,16 @@ func (f *fakeGH) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		json.NewEncoder(w).Encode(list)
+	case r.Method == "GET" && rest == "git/trees/main": // the root: just the speakers folder
+		json.NewEncoder(w).Encode(map[string]any{"tree": []map[string]string{{"path": "speakers", "type": "tree", "sha": "speakers"}}})
+	case r.Method == "GET" && rest == "git/trees/speakers":
+		var list []map[string]string
+		for k := range f.files[repo] {
+			if name, ok := strings.CutPrefix(k, "speakers/"); ok && !strings.Contains(name, "/") {
+				list = append(list, map[string]string{"path": name, "type": "blob"})
+			}
+		}
+		json.NewEncoder(w).Encode(map[string]any{"tree": list})
 	case r.Method == "POST" && rest == "git/blobs":
 		var b struct{ Content string }
 		json.Unmarshal(body, &b)

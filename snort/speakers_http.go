@@ -28,6 +28,8 @@ func (s *Server) speakerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /admin/speakers/photo", s.requireAdmin(s.handleSpeakersPhoto))
 	mux.HandleFunc("POST /admin/speakers/refresh", s.requireAdmin(s.handleSpeakersRefresh))
 	mux.HandleFunc("POST /admin/speakers/routine", s.requireAdmin(s.handleSpeakersRoutine))
+	mux.HandleFunc("GET /api/speakers/headshots", s.requireAdmin(s.handleHeadshotNames))
+	mux.HandleFunc("POST /admin/speakers/redo", s.requireAdmin(s.handleHeadshotRedo))
 
 	mux.HandleFunc("GET /api/shots/queue", s.requireRoutine(s.handleShotQueue))
 	mux.HandleFunc("POST /api/shots/{job}/edit", s.requireRoutine(s.handleShotEdit))
@@ -47,6 +49,7 @@ type cardPerson struct {
 type card struct {
 	ID, Event, EventID, Brand, Source, Title, Gmail string
 	State, Step, Note                               string
+	Redo                                            bool
 	People                                          []cardPerson
 	Proposal                                        string
 	Steps                                           []stepPill
@@ -74,8 +77,8 @@ var stepNames = map[string]string{"headshot": "Headshot", "sheet": "Sheet", "pus
 var pillOrder = []string{"headshot", "sheet", "push", "onboarding", "read"}
 
 func (s *Server) cardOf(t *talk) card {
-	c := card{ID: t.ID, Event: t.EventName, EventID: t.EventID, Brand: t.Brand, Source: map[string]string{"fasttrack": "Fast track", "cfpninja": "cfp.ninja"}[t.Source],
-		Title: t.Title, State: t.State, Step: t.Step, Note: t.Note, At: t.At,
+	c := card{ID: t.ID, Event: t.EventName, EventID: t.EventID, Brand: t.Brand, Source: map[string]string{"fasttrack": "Fast track", "cfpninja": "cfp.ninja", "redo": "Headshot redo"}[t.Source],
+		Title: t.Title, State: t.State, Step: t.Step, Note: t.Note, At: t.At, Redo: t.Redo,
 		Gmail: "https://mail.google.com/mail/?authuser=mark@sreday.com#all/" + t.Thread}
 	for i, p := range t.People {
 		cp := cardPerson{Name: p.Name, Company: p.Company}

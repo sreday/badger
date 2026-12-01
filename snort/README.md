@@ -25,6 +25,8 @@ The second tab, at `/snort/speakers`. Speakers who send a site's fast-track form
 
 The headshot is made as soon as the mail lands, before anyone clicks: step 1 below runs on its own and the headshot goes to the sites' `speakers/` while the card still waits ("Headshot on the sites"). An unused photo in a repo is fine; when the speaker is added, only the sheet row and the rest are left. If the pictures need a decision, the card shows **Needs you** and goes back to waiting once a creation is picked or a photo dropped.
 
+**Redo a headshot**: type a speaker's name and pick it from the list (every headshot file on the four sites), upload a new photo (one per person for a duo), and the headshot is made again the same way (Seedream, the check, all four circles). It replaces the files on the sites (commit "Snort: 1 headshot redone"; the old ones stay in the history); nothing goes to the sheet.
+
 **Add to the website** (or **Add all to the website** for an event) runs the rest, per talk (from step 1 when the headshot is not ready yet):
 
 1. **Headshot.** An existing headshot is reused: the talk's own file on any of the four sites (SREday, LLMday, PLATFORMday, PEC), the speaker's raw cut-out on Drive, or, for a solo speaker, their own file. Otherwise the headshot routine edits the photo with ElevenLabs (Seedream 5.5, 1:1, 2K, transparent background, two creations, the prompt in `prompt.go`). Snort cleans the cut-outs' edges (`defringe.go`: no bright line around hair and shoulders) and puts each on the SREday circle; the routine looks at both and picks one, or says neither works (then one more pair, then **Needs you**: use creation 1 or 2, or skip). A photo that does not show a person, or a face too small to keep the likeness, goes straight to Needs you.

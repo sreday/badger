@@ -77,6 +77,7 @@ type talk struct {
 	// (Marek 2026-12-01: worst case an unused photo in the repo, best case
 	// Add only has to write the sheet row). HeadReady: it is on the sites.
 	Auto      bool      `json:"auto,omitempty"`
+	Redo      bool      `json:"redo,omitempty"` // a headshot made again from a new photo: replaces the files
 	HeadReady bool      `json:"head_ready,omitempty"`
 	Shots     []shotJob `json:"shots,omitempty"`     // one per person
 	Photo     string    `json:"photo,omitempty"`     // the headshot's file name, "A & B.png"
@@ -549,7 +550,7 @@ func (s *Server) addTalks(ids []string) int {
 	s.sp.mu.Lock()
 	for _, t := range s.sp.st.Talks {
 		for _, id := range ids {
-			if t.ID == id && (t.State == tWaiting || t.State == tNeeds && t.Step == "") {
+			if t.ID == id && !t.Redo && (t.State == tWaiting || t.State == tNeeds && t.Step == "") {
 				step := "headshot"
 				if t.HeadReady {
 					step = "sheet" // made when the mail landed
@@ -683,6 +684,8 @@ func (s *Server) earlyHeadshot(id string) {
 	switch {
 	case stuck:
 		t.State, t.Step, t.Note = tNeeds, "headshot", note
+	case next == "sheet" && t.Redo:
+		t.HeadReady, t.State, t.Step, t.Note = true, tDone, "", "New headshot on the sites."
 	case next == "sheet":
 		t.HeadReady, t.Step, t.Note = true, "", "Headshot on the sites."
 	default:
@@ -772,7 +775,7 @@ func (s *Server) stepHeadshot(t *talk) (next, note string, stuck bool) {
 	dir := s.talkDir(t.ID)
 
 	// 1. The talk's own file on any site: reuse and fill in the others.
-	if t.Shots == nil {
+	if t.Shots == nil && !t.Redo {
 		have, data, from := s.existingHeadshots(name)
 		if data != nil {
 			t.OnFile = have
@@ -781,6 +784,8 @@ func (s *Server) stepHeadshot(t *talk) (next, note string, stuck bool) {
 			}
 			return "sheet", "", false
 		}
+	}
+	if t.Shots == nil {
 		t.Shots = make([]shotJob, len(t.People))
 		for i := range t.Shots {
 			t.Shots[i].Pick = -1
@@ -794,7 +799,7 @@ func (s *Server) stepHeadshot(t *talk) (next, note string, stuck bool) {
 			continue
 		}
 		if j.State == "" {
-			if s.sp.raw != nil && s.sp.raw.RawReady() == "" {
+			if !t.Redo && s.sp.raw != nil && s.sp.raw.RawReady() == "" {
 				if data, ok, err := s.sp.raw.FindRaw(strings.TrimSpace(t.People[i].Name)); err == nil && ok {
 					os.WriteFile(filepath.Join(dir, fmt.Sprintf("raw-%d.png", i)), data, 0o600)
 					j.State = "raw"
@@ -802,7 +807,7 @@ func (s *Server) stepHeadshot(t *talk) (next, note string, stuck bool) {
 				}
 			}
 			// A solo speaker with a site headshot but no raw: recolour it.
-			if len(t.People) == 1 {
+			if len(t.People) == 1 && !t.Redo {
 				if have, data, from := s.existingHeadshots(strings.TrimSpace(t.People[i].Name) + ".png"); data != nil {
 					t.OnFile = have
 					if err := s.shipRecoloured(t, name, data, from, have); err != nil {
@@ -882,7 +887,7 @@ func (s *Server) shipComposed(t *talk, name string, cuts []*fimg) error {
 	have, _, _ := s.existingHeadshots(name)
 	files := map[string][]byte{}
 	for _, b := range headshotSites {
-		if contains(have, b) {
+		if contains(have, b) && !t.Redo { // a redo replaces them; otherwise never
 			continue
 		}
 		data, err := s.composeFor(t, b, cuts)
@@ -940,8 +945,12 @@ func (s *Server) shipFiles(t *talk, name string, files map[string][]byte) error 
 			}
 			return fmt.Errorf("Snort has no GitHub key for %s yet.", b)
 		}
-		sha, err := s.gh.commit(repo, "Snort: 1 headshot", map[string][]byte{"speakers/" + name: files[b]})
-		e := Entry{What: "headshots", Result: "added", Repo: repo, Commit: sha, Note: "1 headshot from the Speakers tab"}
+		msg, note, res := "Snort: 1 headshot", "1 headshot from the Speakers tab", "added"
+		if t.Redo {
+			msg, note, res = "Snort: 1 headshot redone", "1 headshot redone from a new photo", "redone"
+		}
+		sha, err := s.gh.commit(repo, msg, map[string][]byte{"speakers/" + name: files[b]})
+		e := Entry{What: "headshots", Result: res, Repo: repo, Commit: sha, Note: note}
 		if err != nil {
 			e.Result, e.Commit = "refused", ""
 			s.record(e)

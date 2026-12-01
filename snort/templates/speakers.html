@@ -38,10 +38,16 @@
     .needs figcaption { font-size: .7rem; font-weight: 700; color: var(--muted); }
     .added { width: 100%; border-collapse: collapse; font-size: .84rem; }
     .added td { padding: 8px 10px; border-top: 1px solid rgba(20,28,37,.08); }
+    form.redo { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-top: 10px; align-items: start; }
+    form.redo #redophotos { grid-column: 1 / -1; display: grid; gap: 6px; }
+    form.redo #redophotos:empty { display: none; }
+    form.redo label { display: grid; grid-template-columns: 150px 1fr; align-items: center; gap: 8px; font-size: .85rem; font-weight: 600; }
+    form.redo button { grid-row: 1; grid-column: 2; }
     details.setup summary { cursor: pointer; font-weight: 800; }
     details.setup code { font-size: .78rem; background: rgba(255,255,255,.8); padding: 2px 6px; border-radius: 6px; word-break: break-all; }
     details.setup form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; margin-top: 10px; }
-    @media (max-width: 700px) { .sp { grid-template-columns: 72px 1fr; } .acts { grid-column: 1 / -1; justify-content: flex-start; } details.setup form { grid-template-columns: 1fr; } }
+    @media (max-width: 700px) { form.redo, form.redo label { grid-template-columns: 1fr; } form.redo button { grid-row: auto; grid-column: auto; }
+        .sp { grid-template-columns: 72px 1fr; } .acts { grid-column: 1 / -1; justify-content: flex-start; } details.setup form { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -55,6 +61,16 @@
             <button type="button" class="ghost" id="refresh">Look for new mail</button>
         </div>
         <p class="lead">Fast-track forms and cfp.ninja confirmations land here within a minute. Add to the website makes the headshot (all four sites), puts the talk at the bottom of the event's tab, pushes the lineup, schedules the onboarding email an hour ahead (a Gmail draft: delete it to cancel), and marks the mail read once both went out.</p>
+    </section>
+    <section class="panel glass" id="redobox">
+        <div class="evhead"><div><h2>Redo a headshot</h2></div></div>
+        <p class="lead">Type a speaker's name and pick it from the list, then upload a new photo. The headshot is made again (Seedream, the check, all four circles) and replaces the files on the sites; the old ones stay in the repos' history.</p>
+        <form id="redoform" class="redo">
+            <input type="text" id="redoname" list="redonames" placeholder="Speaker's name, as on the sites" autocomplete="off">
+            <datalist id="redonames"></datalist>
+            <div id="redophotos"></div>
+            <button class="open" type="submit" id="redogo" disabled>Make it again</button>
+        </form>
     </section>
     <div id="events"></div>
     <section class="panel glass" id="addedbox" hidden>
@@ -82,7 +98,8 @@
         }).join('');
         var names = c.People.map(function (p) { return esc(p.Name) + (p.Company ? ' <span class="pe">· ' + esc(p.Company) + '</span>' : ''); }).join(' & ');
         var acts = '';
-        if (c.State === 'waiting') acts = '<button class="open" data-add="' + esc(c.ID) + '">Add to the website</button><button class="ghost" data-skip="' + esc(c.ID) + '">Skip</button>';
+        if (c.State === 'waiting' && c.Redo) acts = '<button class="ghost" data-skip="' + esc(c.ID) + '">Skip</button>';
+        else if (c.State === 'waiting') acts = '<button class="open" data-add="' + esc(c.ID) + '">Add to the website</button><button class="ghost" data-skip="' + esc(c.ID) + '">Skip</button>';
         else if (c.State === 'needs') acts = '<button class="ghost" data-retry="' + esc(c.ID) + '">Try again</button><button class="ghost" data-skip="' + esc(c.ID) + '">Skip</button>';
         var steps = c.State === 'waiting' ? '' : '<div class="steps">' + c.Steps.map(function (s) { return '<span class="' + s.State + '">' + esc(s.Name) + '</span>'; }).join('') + '</div>';
         var note = c.Note ? '<div class="note' + (c.State === 'needs' ? ' bad' : '') + '">' + esc(c.Note) + '</div>' : '';
@@ -99,7 +116,7 @@
         if (c.Proposal && c.State === 'needs') needs += '<div class="needs"><figure><img src="' + esc(c.Proposal) + '" alt=""><figcaption>Proposed headshot</figcaption><button class="ghost" data-proposal="' + esc(c.ID) + '">Use it</button></figure></div>';
         return '<div class="pill sp" data-card="' + esc(c.ID) + '"><div class="faces">' + faces + '</div><div>' +
             '<div class="pn">' + names + '</div><div class="t">' + esc(c.Title) + '</div>' +
-            '<div class="meta"><span class="src">' + esc(c.Source) + '</span><a class="src" href="' + esc(c.Gmail) + '" target="_blank" rel="noopener">Gmail ↗</a>' +
+            '<div class="meta"><span class="src">' + esc(c.Source) + '</span>' + (c.Redo ? '' : '<a class="src" href="' + esc(c.Gmail) + '" target="_blank" rel="noopener">Gmail ↗</a>') +
             '<span class="phase ' + (stateCls[c.State] || 'off') + '">' + esc(stateWords[c.State] || c.State) + '</span></div>' + steps + note + '</div>' +
             '<div class="acts">' + acts + '</div>' + needs + '</div>';
     }
@@ -154,6 +171,37 @@
         var fd = new FormData(); fd.append('id', photoFor.id); fd.append('person', photoFor.person); fd.append('photo', f);
         fetch('admin/speakers/photo', { method: 'POST', body: fd, credentials: 'same-origin' }).then(function () { toast('Photo in'); last = ''; load(); });
         this.value = '';
+    });
+    // Redo a headshot: the names come from the four sites' speakers/ folders.
+    var redoNames = null, redoName = document.getElementById('redoname'), redoPhotos = document.getElementById('redophotos'), redoGo = document.getElementById('redogo');
+    function splitNames(s) { return s.replace(/ and /g, ' & ').replace(/, /g, ' & ').split('&').map(function (x) { return x.trim(); }).filter(Boolean); }
+    function loadNames() {
+        if (redoNames) return;
+        redoNames = {};
+        fetch('api/speakers/headshots', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (list) {
+            var dl = document.getElementById('redonames'); dl.innerHTML = '';
+            list.forEach(function (h) { redoNames[h.name] = h.sites; var o = document.createElement('option'); o.value = h.name; o.label = h.sites.join(', '); dl.appendChild(o); });
+            pickName();
+        }).catch(function () { redoNames = null; toast('Could not read the headshot list, try again'); });
+    }
+    function pickName() {
+        var n = redoName.value.trim(), known = redoNames && redoNames[n];
+        if (!known) { redoPhotos.innerHTML = ''; redoGo.disabled = true; return; }
+        if (redoPhotos.dataset.name === n) return;
+        redoPhotos.dataset.name = n;
+        redoPhotos.innerHTML = splitNames(n).map(function (p, i) { return '<label>Photo of ' + esc(p) + '<input type="file" accept="image/*" name="photo' + i + '"></label>'; }).join('');
+        redoGo.disabled = false;
+    }
+    redoName.addEventListener('focus', loadNames);
+    redoName.addEventListener('input', pickName);
+    document.getElementById('redoform').addEventListener('submit', function (e) {
+        e.preventDefault();
+        var fd = new FormData(this); fd.append('name', redoName.value.trim());
+        redoGo.disabled = true;
+        fetch('admin/speakers/redo', { method: 'POST', body: fd, credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (j) {
+            if (j.error) { toast(j.error); redoGo.disabled = false; return; }
+            toast('Making the new headshot'); redoName.value = ''; redoPhotos.innerHTML = ''; delete redoPhotos.dataset.name; last = ''; load();
+        }).catch(function () { toast('That did not work, try again'); redoGo.disabled = false; });
     });
     document.getElementById('refresh').addEventListener('click', function () {
         post('admin/speakers/refresh', {}).then(function () { toast('Looking for new mail'); setTimeout(load, 8000); });
