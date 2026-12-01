@@ -98,8 +98,20 @@ func (s *Server) cfpIntake() {
 	}
 	list, err := cfpConfirmations(since)
 	if err != nil {
-		return // the mail still brings the confirmation
+		s.sp.mu.Lock()
+		quiet := s.now().Sub(s.sp.st.CFPFailLog) < time.Hour
+		if !quiet {
+			s.sp.st.CFPFailLog = s.now()
+		}
+		s.sp.mu.Unlock()
+		if !quiet {
+			log.Printf("snort: cfp.ninja: database not readable, the mail still brings confirmations")
+		}
+		return
 	}
+	s.sp.mu.Lock()
+	s.sp.st.CFPChecked = s.now()
+	s.sp.mu.Unlock()
 	added := 0
 	for _, c := range list {
 		id := cfpTalkID(c.ID)
