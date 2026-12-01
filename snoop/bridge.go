@@ -86,6 +86,12 @@ func (s *Server) view(c *Call, now time.Time) bridge.Call {
 	if v.Title == "" {
 		v.Title = "Meet " + c.MeetingCode
 	}
+	if v.Updated.After(now) {
+		// Not held yet (booked ahead, cancelled or declined): nothing on it is
+		// new. Its end time in the future made Snap re-read the same threads
+		// on every start, since "moved after Claude's read" stayed true.
+		v.Updated = time.Time{}
+	}
 	if c.ClaudeAt.After(v.Updated) {
 		v.Updated = c.ClaudeAt
 	}

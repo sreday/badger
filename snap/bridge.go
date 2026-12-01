@@ -390,7 +390,7 @@ func (s *Server) callsTick(now time.Time) {
 			continue
 		}
 		for _, t := range s.store.All() {
-			if t.Skip != "" || !t.ByClaude() || t.Done || t.DeadEnd || t.ClaudeHistory == "" || !t.AnalyzedAt.Before(c.Updated) || now.Sub(t.LastAt) > callsWindow {
+			if t.Skip != "" || !t.ByClaude() || t.Done || t.DeadEnd || t.ClaudeHistory == "" || !t.AnalyzedAt.Before(c.Updated) || c.Updated.After(now) || now.Sub(t.LastAt) > callsWindow {
 				continue
 			}
 			if m.Hit(emailsOf(t.People), t.Company) {

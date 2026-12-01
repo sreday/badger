@@ -92,7 +92,7 @@ func (s *Server) relatedBlock(t Thread, all []Thread) string {
 // markRelated notes, on every open loose end, when its related threads last
 // moved; a move after Claude's last read sends it back to Claude.
 func (s *Server) markRelated() {
-	all := s.store.All()
+	all, now := s.store.All(), s.now()
 	newest := map[string]time.Time{}
 	for _, t := range all {
 		if !t.Flagged() {
@@ -104,7 +104,7 @@ func (s *Server) markRelated() {
 		// A call with the same people whose notes are newer than Claude's
 		// read counts the same way (Snoop, through the bridge).
 		for _, c := range s.callsFor(t) {
-			if !c.Upcoming && c.Updated.After(newest[t.ID]) {
+			if !c.Upcoming && c.Updated.After(newest[t.ID]) && !c.Updated.After(now) { // a future time would re-queue it for good
 				newest[t.ID] = c.Updated
 			}
 		}

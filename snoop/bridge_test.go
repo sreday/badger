@@ -251,3 +251,16 @@ func TestClaudeReadsInContext(t *testing.T) {
 		}
 	}
 }
+
+// A call not held yet (here: declined, a week ahead) has nothing new on it:
+// its Updated must not sit in the future, or Snap re-reads the same threads
+// on every start.
+func TestViewFutureCallNotUpdated(t *testing.T) {
+	s := newTestServer(t)
+	now := time.Now()
+	c := Call{ID: "later", Title: "Acme intro", Start: now.Add(7 * 24 * time.Hour), End: now.Add(7*24*time.Hour + time.Hour), Declined: true,
+		Attendees: []Attendee{{Name: "Jane Doe", Email: "jane@acme.com"}}}
+	if v := s.view(&c, now); v.Upcoming || v.Updated.After(now) {
+		t.Fatalf("upcoming %v, updated %v (now %v)", v.Upcoming, v.Updated, now)
+	}
+}
