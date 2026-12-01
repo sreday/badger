@@ -201,7 +201,7 @@ func (s *Server) handleCutoutPost(w http.ResponseWriter, r *http.Request) {
 		writeJSONResp(w, http.StatusBadRequest, map[string]string{"error": "bad picture"})
 		return
 	}
-	img, err := png.Decode(bytes.NewReader(data))
+	img, err := decodeImage(data)
 	if err != nil || !hasAlpha(img) {
 		writeJSONResp(w, http.StatusBadRequest, map[string]string{"error": "not a cut-out"})
 		return
@@ -232,15 +232,17 @@ func (s *Server) handleCutoutPost(w http.ResponseWriter, r *http.Request) {
 				delete(s.cutBusy, key)
 				s.cutMu.Unlock()
 			}()
-			var cuts []*fimg
-			for m := 0; m < n; m++ {
-				if b, err := os.ReadFile(cutFile(dir, i, m)); err == nil {
-					if im, err := png.Decode(bytes.NewReader(b)); err == nil {
-						cuts = append(cuts, fitWithin(toF(im), cutMaxSide))
+			s.heavy(tid, func() {
+				var cuts []*fimg
+				for m := 0; m < n; m++ {
+					if b, err := os.ReadFile(cutFile(dir, i, m)); err == nil {
+						if im, err := decodeImage(b); err == nil {
+							cuts = append(cuts, fitWithin(toF(im), cutMaxSide))
+						}
 					}
 				}
-			}
-			s.finishCuts(tid, i, cuts, false)
+				s.finishCuts(tid, i, cuts, false)
+			})
 		}()
 	}
 	writeJSONResp(w, http.StatusOK, map[string]any{"ok": "check next"})
@@ -283,8 +285,6 @@ func (s *Server) cutoutTimeouts() {
 	s.sp.mu.Unlock()
 	for _, l := range todo {
 		log.Printf("snort: cut-out run late, ElevenLabs' cut-out used")
-		imageWork.Lock()
-		s.finishCuts(l.tid, l.i, fetchCuts(l.fallback), true)
-		imageWork.Unlock()
+		s.heavy(l.tid, func() { s.finishCuts(l.tid, l.i, fetchCuts(l.fallback), true) })
 	}
 }

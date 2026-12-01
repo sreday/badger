@@ -86,9 +86,11 @@ sum="$(shasum -a 256 "$out" 2>/dev/null || sha256sum "$out")"
 sum="${sum%% *}"
 gcloud compute scp "$out" "$VM:snout-new" --zone "$ZONE" --project "$PROJECT" ${SNOUT_SSH_FLAGS:-}
 gcloud compute scp tools/linkcheck.py "$VM:linkcheck.py" --zone "$ZONE" --project "$PROJECT" ${SNOUT_SSH_FLAGS:-}
+gcloud compute scp tools/host-guard.sh "$VM:host-guard.sh" --zone "$ZONE" --project "$PROJECT" ${SNOUT_SSH_FLAGS:-}
 remote "set -e
 echo '$sum  snout-new' | sha256sum -c -
 sudo python3 ~/linkcheck.py save
+sudo bash ~/host-guard.sh
 sudo cp $DIR/badger-scan $DIR/badger-scan.prev
 sudo cp $DIR/VERSION $DIR/VERSION.prev 2>/dev/null || true
 sudo install -m 755 ~/snout-new $DIR/badger-scan

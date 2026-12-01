@@ -225,9 +225,8 @@ func (s *Server) handleShotEdit(w http.ResponseWriter, r *http.Request) {
 		writeJSONResp(w, http.StatusOK, map[string]any{"ok": "cutting"})
 		return
 	}
-	imageWork.Lock()
-	n := s.finishCuts(tid, i, fetchCuts(req.URLs), true)
-	imageWork.Unlock()
+	n := 0
+	s.heavy(tid, func() { n = s.finishCuts(tid, i, fetchCuts(req.URLs), true) })
 	writeJSONResp(w, http.StatusOK, map[string]any{"ok": "check next", "creations": n})
 }
 
@@ -273,8 +272,7 @@ func fetchImage(u string) (image.Image, error) {
 	if err != nil {
 		return nil, err
 	}
-	img, _, err := image.Decode(bytes.NewReader(data))
-	return img, err
+	return decodeImage(data)
 }
 
 // finishCuts cleans each cut-out's edge, makes its headshot for the check

@@ -7,6 +7,7 @@ import (
 	_ "image/gif"
 	_ "image/jpeg"
 	"image/png"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -628,9 +629,9 @@ func (s *Server) step(id string) bool {
 	next, note, stuck := "", "", false
 	switch cp.Step {
 	case "headshot":
-		imageWork.Lock()
-		next, note, stuck = s.stepHeadshot(&cp)
-		imageWork.Unlock()
+		if !s.heavy(id, func() { next, note, stuck = s.stepHeadshot(&cp) }) {
+			return false
+		}
 	case "sheet":
 		next, note, stuck = s.stepSheet(&cp)
 	case "push":
@@ -685,9 +686,11 @@ func (s *Server) earlyHeadshot(id string) {
 	cp := *t
 	s.sp.mu.Unlock()
 
-	imageWork.Lock()
-	next, note, stuck := s.stepHeadshot(&cp)
-	imageWork.Unlock()
+	var next, note string
+	var stuck bool
+	if !s.heavy(id, func() { next, note, stuck = s.stepHeadshot(&cp) }) {
+		return
+	}
 
 	s.sp.mu.Lock()
 	defer s.sp.mu.Unlock()
@@ -921,7 +924,11 @@ func loadPNG(p string) (*fimg, error) {
 		return nil, err
 	}
 	defer f.Close()
-	img, err := png.Decode(f)
+	data, err := io.ReadAll(io.LimitReader(f, 80<<20))
+	if err != nil {
+		return nil, err
+	}
+	img, err := decodeImage(data)
 	if err != nil {
 		return nil, err
 	}
