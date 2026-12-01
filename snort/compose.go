@@ -759,14 +759,14 @@ const (
 	hairFitMin = 0.7
 	hairSlack  = 8.0
 	hairBand   = 0.45 // in circle radii under the cut line, where hair would be chopped
-	hairDrop   = 140  // px the person may move down to fit big hair
 )
 
 // fitHair: hair wider than the circle would be chopped straight along the
 // line above which a head may leave the circle. Everything above the chin
 // must fit inside the circle below that line (a few px of stray hair
 // aside); if not, the person is made smaller around the eyes until it fits,
-// at most to hairFitMin. Hair that fits is left as it is.
+// at most to hairFitMin; the eyes stay on the eye line. Hair that fits is
+// left as it is.
 func fitHair(cut *fimg, c *circle, p placement) placement {
 	fc := findFace(cut)
 	sil := readSilhouette(cut)
@@ -814,25 +814,13 @@ func fitHair(cut *fimg, c *circle, p placement) placement {
 	if !over(p) {
 		return p
 	}
-	// First move the person down (the circle is widest at its middle, and the
-	// torso then reaches the bottom too), then make them smaller as well.
+	// Smaller around the eyes until it fits: the eyes stay on the sites' eye
+	// line (Marek 2026-12-01: moving the person down broke it).
 	best := p
-	for f := 1.0; f >= hairFitMin-1e-9; f -= 0.01 {
-		q := scaleAround(cut, p, f)
-		for d := 0.0; d <= hairDrop; d += 2 {
-			best = placement{k: q.k, dx: q.dx, dy: q.dy + d}
-			if !over(best) {
-				// Big hair fitted: also close a gap under the torso, within
-				// the same allowance, as long as the hair still fits.
-				for e := d + 2; e <= hairDrop && best.dy+float64(cut.H)*best.k < c.cy+c.r; e += 2 {
-					next := placement{k: q.k, dx: q.dx, dy: q.dy + e}
-					if over(next) {
-						break
-					}
-					best = next
-				}
-				return best
-			}
+	for f := 0.99; f >= hairFitMin-1e-9; f -= 0.01 {
+		best = scaleAround(cut, p, f)
+		if !over(best) {
+			return best
 		}
 	}
 	return best
