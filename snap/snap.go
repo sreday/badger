@@ -184,6 +184,8 @@ type Server struct {
 	firedFor string       // the queue it was last started for (hot.go)
 	firedN   int          // starts in a row for that same queue (hot.go: fresh mail gets maxHotFires)
 	pumpMu   sync.Mutex   // one pump of the draft queue at a time (draft.go)
+	startMu  sync.Mutex      // guards starting (draft.go)
+	starting map[string]bool // threads whose draft request is being handled now
 	calls    bridge.Calls // Snoop, through the bridge (bridge.go); nil when Snap runs alone
 	picks    []Pick       // what Marek chose on each card (tuning.go)
 	tuning   Tuning       // why the options missed, and the rules that came out of it

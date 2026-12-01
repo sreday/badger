@@ -978,11 +978,19 @@ function bind(root) {
     root.querySelectorAll('form.state').forEach(function (f) {
         f.addEventListener('submit', function (e) {
             e.preventDefault();
-            var body = new FormData(f);
+            if (f.dataset.busy) return; // one send per click, however many clicks land
+            f.dataset.busy = '1';
+            var body = new FormData(f); // before disabling: disabled fields are left out
             if (e.submitter && e.submitter.name) body.set(e.submitter.name, e.submitter.value);
+            var buttons = f.querySelectorAll('button');
+            buttons.forEach(function (b) { b.disabled = true; });
             fetch(f.action, {method: 'POST', body: body, headers: {'X-Requested-With': 'fetch'}})
                 .then(function (r) { if (!r.ok) throw r; load(location.pathname + location.search, false); if (window.snapActivity) window.snapActivity(); })
-                .catch(function () { alert('Not saved, try again'); });
+                .catch(function () {
+                    delete f.dataset.busy;
+                    buttons.forEach(function (b) { b.disabled = false; });
+                    alert('Not saved, try again');
+                });
         });
     });
     var today = new Date(); today.setHours(0, 0, 0, 0);

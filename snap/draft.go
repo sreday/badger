@@ -157,6 +157,14 @@ func (s *Server) handleDraft(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Drafting isn't set up: SNAP_DRAFT_ROUTINE and SNAP_DRAFT_TOKEN", http.StatusServiceUnavailable)
 		return
 	}
+	// One request per thread at a time: clicks that land while the first is
+	// still starting the routine used to pass the check below too (2026-12-01:
+	// four clicks within 150 ms, four routines, several drafts in Gmail).
+	if !s.claimStart(id) {
+		back(w, r)
+		return
+	}
+	defer s.releaseStart(id)
 	t, _ := s.store.Get(id)
 	now := s.now()
 	if now.Sub(t.DraftAsked) < draftRefire || t.Queued4Draft(now) {
@@ -186,6 +194,25 @@ func (s *Server) handleDraft(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	back(w, r)
+}
+
+func (s *Server) claimStart(id string) bool {
+	s.startMu.Lock()
+	defer s.startMu.Unlock()
+	if s.starting[id] {
+		return false
+	}
+	if s.starting == nil {
+		s.starting = map[string]bool{}
+	}
+	s.starting[id] = true
+	return true
+}
+
+func (s *Server) releaseStart(id string) {
+	s.startMu.Lock()
+	delete(s.starting, id)
+	s.startMu.Unlock()
 }
 
 // startDraft fires the draft routine for one thread and watches for the draft.
@@ -249,7 +276,12 @@ func (s *Server) pumpDrafts() {
 		if active >= maxDrafts {
 			return
 		}
-		if err := s.startDraft(t.ID, t.DraftWait.A, t.DraftWait.Note); err != nil {
+		if !s.claimStart(t.ID) {
+			continue // a click on this thread is being handled right now
+		}
+		err := s.startDraft(t.ID, t.DraftWait.A, t.DraftWait.Note)
+		s.releaseStart(t.ID)
+		if err != nil {
 			log.Printf("Snap: queued draft for %s: %v", t.ID, err)
 			s.store.Update(t.ID, func(t *Thread) { t.DraftWait = DraftWait{} })
 			continue

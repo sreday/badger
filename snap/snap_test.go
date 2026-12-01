@@ -9,6 +9,8 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -662,5 +664,52 @@ func TestWheelSegs(t *testing.T) {
 	// Two options: two halves, the top one centred on top.
 	if s := wheelSegs(false, false, true); s[0].D != "M20.60 90.25 A80 80 0 0 1 179.40 90.25" {
 		t.Errorf("half: %s", s[0].D)
+	}
+}
+
+// Clicks that land together (a double click, a key held down) start one
+// draft, not one each (2026-12-01: four clicks within 150 ms made several
+// drafts in Gmail).
+func TestDraftClicksTogetherFireOnce(t *testing.T) {
+	now := time.Now().UTC()
+	threads := map[string][]fakeMsg{"spons": {
+		{from: "Jane <jane@acme.com>", to: "mark@sreday.com", subject: "SREday NYC sponsorship", at: now.AddDate(0, 0, -20), body: "We'll think about it."},
+	}}
+	gm := fakeGmail(t, threads, map[string]string{"spons": "10"})
+	defer gm.Close()
+	var fired atomic.Int32
+	fire := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fired.Add(1)
+		time.Sleep(150 * time.Millisecond) // starting a routine takes a moment
+		w.Write([]byte(`{"type":"routine_fire","claude_code_session_id":"session_1"}`))
+	}))
+	defer fire.Close()
+
+	s, err := New(Config{Base: "/snap", DataDir: t.TempDir(), AdminPassword: "pw", Account: "mark@sreday.com", Every: time.Hour, TeamDomains: team, TZ: "Europe/London",
+		DraftRoutine: "trig_draft", DraftToken: "sk-ant-oat01-x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.gmail = NewGmail(func() (string, error) { return "tok", nil })
+	s.gmail.API = gm.URL
+	s.fireBase = fire.URL + "/v1/claude_code/routines/%s/fire"
+	s.draftGap = 10 * time.Millisecond
+	s.store.Update("spons", func(th *Thread) {
+		*th = Thread{ID: "spons", Subject: "SREday NYC sponsorship", HistoryID: "10", ClaudeHistory: "10", LastAt: now.AddDate(0, 0, -20), LastFrom: "Jane",
+			People: []Person{{Name: "Jane", Email: "jane@acme.com"}}, Category: "sponsors", Loose: true, AnalyzedBy: "claude", AnalyzedHistory: "10",
+			Summary: "Jane is weighing the Gold package.", Actions: []Action{{Title: "Nudge Jane about the Gold package"}}}
+	})
+	h := s.Handler()
+	var wg sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			call(t, h, "POST", "/admin/thread/spons/draft", "pw", "")
+		}()
+	}
+	wg.Wait()
+	if n := fired.Load(); n != 1 {
+		t.Fatalf("four clicks together fired the routine %d times", n)
 	}
 }
