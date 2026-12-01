@@ -311,6 +311,14 @@ func composeHeadshot(c *circle, people []*fimg) (*image.NRGBA, bool) {
 	if len(people) == 3 {
 		order = []int{0, 1, 2} // the front-centre one last
 	}
+	// Duo: the one behind is never bigger than the one in front (Marek
+	// 2026-12-01: "slightly too small still works in the perspective, too
+	// big is super uncanny"). See duoPlacement.
+	var duo [2]placement
+	duoOK := false
+	if len(people) == 2 {
+		duo, duoOK = duoPlacement(people[0], people[1], slots)
+	}
 	for _, i := range order {
 		cut := people[i]
 		sil := readSilhouette(cut)
@@ -325,6 +333,9 @@ func composeHeadshot(c *circle, people []*fimg) (*image.NRGBA, bool) {
 			k = s.FaceW / fc.width
 			dx = s.X - fc.cx*k
 			dy = s.FaceTop - fc.top*k
+		}
+		if duoOK {
+			k, dx, dy = duo[i].k, duo[i].dx, duo[i].dy
 		}
 		w, h := int(math.Round(float64(cut.W)*k)), int(math.Round(float64(cut.H)*k))
 		if w < 1 || h < 1 {
@@ -387,4 +398,79 @@ func extendBottom(f *fimg, n int) *fimg {
 		copy(g.Pix[y*f.W*4:(y+1)*f.W*4], row)
 	}
 	return g
+}
+
+// earWidth is the head's width ear to ear: the solid run through the face
+// centre, measured from the hairline down to 0.6 face widths and taken at
+// its narrowest (temples/cheeks, below the hair, above the jaw-neck flare).
+// Unlike the skin width it does not shrink behind sunglasses or a beard.
+func earWidth(f *fimg, fc face) float64 {
+	if !fc.ok {
+		return 0
+	}
+	cx := int(fc.cx)
+	best := 0.0
+	for y := int(fc.top + 0.35*fc.width); y <= int(fc.top+0.75*fc.width) && y < f.H; y++ {
+		if cx < 0 || cx >= f.W || f.at(cx, y)[3] < 0.5 {
+			continue
+		}
+		l, r := cx, cx
+		for l > 0 && f.at(l-1, y)[3] >= 0.5 {
+			l--
+		}
+		for r < f.W-1 && f.at(r+1, y)[3] >= 0.5 {
+			r++
+		}
+		w := float64(r - l + 1)
+		if best == 0 || w < best {
+			best = w
+		}
+	}
+	return best
+}
+
+// placement is one person's scale and offset on the card.
+type placement struct{ k, dx, dy float64 }
+
+// backShare is how big the person behind is at most, against the one in
+// front, in face width and in face length alike.
+const backShare = 0.88
+
+// faceSize is a face's width (ear to ear) and length (hairline to neck) in
+// the cut-out's pixels.
+func faceSize(f *fimg) (face, float64, float64, bool) {
+	fc := findFace(f)
+	sil := readSilhouette(f)
+	if !fc.ok || !sil.ok {
+		return fc, 0, 0, false
+	}
+	w := earWidth(f, fc)
+	if w <= 0 {
+		w = fc.width
+	}
+	l := float64(sil.neck) - fc.top
+	if l < 0.8*w || l > 2*w { // a collar or hair fooled the neck
+		l = 1.3 * w
+	}
+	return fc, w, l, true
+}
+
+// duoPlacement places a duo: people[0] (first-named, left) in front at the
+// slot's face width; people[1] behind, scaled so neither its face width nor
+// its face length passes backShare of the front one's, with the eye lines
+// level (eyes about 45% down the face), so the smaller head sits lower.
+func duoPlacement(front, back *fimg, slots []slot) ([2]placement, bool) {
+	var out [2]placement
+	ff, fw, fl, ok1 := faceSize(front)
+	bf, bw, bl, ok2 := faceSize(back)
+	if !ok1 || !ok2 {
+		return out, false
+	}
+	kf := slots[0].FaceW / fw
+	out[0] = placement{k: kf, dx: slots[0].X - ff.cx*kf, dy: slots[0].FaceTop - ff.top*kf}
+	FW, FL := fw*kf, fl*kf
+	kb := math.Min(backShare*FW/bw, backShare*FL/bl)
+	eye := slots[0].FaceTop + 0.45*FL
+	out[1] = placement{k: kb, dx: slots[1].X - bf.cx*kb, dy: eye - 0.45*bl*kb - bf.top*kb}
+	return out, true
 }

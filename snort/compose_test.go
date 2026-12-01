@@ -188,3 +188,18 @@ func TestComposeFillsBottom(t *testing.T) {
 		t.Errorf("under the torso at 500,960 shows %v, want the grey body", q)
 	}
 }
+
+// In a duo the one behind is never bigger than the one in front, whatever
+// the two cut-outs' sizes: neither in face width nor in face length.
+func TestDuoBackNeverBigger(t *testing.T) {
+	front, back := testPerson(800, 1000), testPerson(500, 1100) // a long, narrow face behind
+	pl, ok := duoPlacement(front, back, duoSlots)
+	if !ok {
+		t.Fatal("no faces")
+	}
+	_, fw, fl, _ := faceSize(front)
+	_, bw, bl, _ := faceSize(back)
+	if bw*pl[1].k > backShare*fw*pl[0].k+0.5 || bl*pl[1].k > backShare*fl*pl[0].k+0.5 {
+		t.Errorf("back face %.0fx%.0f vs front %.0fx%.0f", bw*pl[1].k, bl*pl[1].k, fw*pl[0].k, fl*pl[0].k)
+	}
+}
