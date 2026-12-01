@@ -452,3 +452,15 @@ func TestSamePersonOnLineup(t *testing.T) {
 		t.Error("a duo is on the lineup only when both are")
 	}
 }
+
+// An empty queue is an empty list, never null: the routine reads "jobs" as a list.
+func TestShotQueueEmptyIsList(t *testing.T) {
+	s := testServer(t, newFakeGH())
+	req := httptest.NewRequest("GET", "/api/shots/queue", nil)
+	req.Header.Set("Authorization", "Bearer "+s.routineToken())
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"jobs":[]`) {
+		t.Fatalf("code %d, body %.200s", rec.Code, rec.Body.String())
+	}
+}

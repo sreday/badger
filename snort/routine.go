@@ -162,7 +162,7 @@ type queueJob struct {
 func (s *Server) handleShotQueue(w http.ResponseWriter, r *http.Request) {
 	s.sp.mu.Lock()
 	s.sp.st.Routine.LastFetch = s.now()
-	var jobs []queueJob
+	jobs := []queueJob{} // never null: the routine reads "jobs" as a list
 	for _, t := range s.sp.st.Talks {
 		if t.State != tWorking || t.Step != "headshot" {
 			continue
