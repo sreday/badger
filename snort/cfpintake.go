@@ -3,6 +3,7 @@ package snort
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // cfp.ninja confirmations straight from its database (Marek 2026-12-01:
@@ -86,6 +88,22 @@ var cfpConfirmations = func(since time.Time) ([]cfpConfirmed, error) {
 	return out, rows.Err()
 }
 
+// errKind says what kind of failure it was, and nothing else (no host,
+// login or query text in the log: the repo and its logs are public).
+func errKind(err error) string {
+	var pg *pgconn.PgError
+	switch {
+	case errors.As(err, &pg):
+		return "database error " + pg.Code
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case strings.Contains(err.Error(), "no cfp.ninja login"):
+		return "no login set"
+	default:
+		return "connect"
+	}
+}
+
 func cfpTalkID(id uint) string { return fmt.Sprintf("cfp-%d", id) }
 
 // cfpIntake turns new confirmations into cards.
@@ -105,7 +123,7 @@ func (s *Server) cfpIntake() {
 		}
 		s.sp.mu.Unlock()
 		if !quiet {
-			log.Printf("snort: cfp.ninja: database not readable, the mail still brings confirmations")
+			log.Printf("snort: cfp.ninja: database not readable (%s), the mail still brings confirmations", errKind(err))
 		}
 		return
 	}
