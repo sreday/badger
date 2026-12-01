@@ -73,11 +73,12 @@ type state struct {
 }
 
 type Server struct {
-	cfg  Config
-	tmpl *template.Template
-	now  func() time.Time
-	dir  string
-	gh   *github
+	cutState // cutout.go: jobs whose headshots are being made
+	cfg      Config
+	tmpl     *template.Template
+	now      func() time.Time
+	dir      string
+	gh       *github
 
 	feed func(ev Event) ([]string, [][]string, error) // tests replace it
 

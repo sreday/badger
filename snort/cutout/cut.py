@@ -18,6 +18,7 @@ to the run's files or logs. This repo is public: print counts only.
 import io
 import os
 import sys
+import urllib.error
 import urllib.request
 
 import numpy as np
@@ -71,17 +72,31 @@ def cutout(img, session):
     C = np.asarray(rgb).astype(np.float32) / 255
     a = np.asarray(mask.convert("L")).astype(np.float32) / 255
     out = clean(C, a)
-    return Image.fromarray((out * 255 + 0.5).astype(np.uint8), "RGBA")
+    img = Image.fromarray((out * 255 + 0.5).astype(np.uint8), "RGBA")
+    if max(img.size) > 1400:  # the card is 1000 px; Snort's server has 1 GB
+        k = 1400 / max(img.size)
+        img = img.resize((round(img.width * k), round(img.height * k)), Image.LANCZOS)
+    return img
 
 
 def call(method, url, key, data=None, ctype=None):
-    req = urllib.request.Request(url, data=data, method=method)
-    req.add_header("Authorization", "Bearer " + key)
-    req.add_header("User-Agent", "snort-cutout")
-    if ctype:
-        req.add_header("Content-Type", ctype)
-    with urllib.request.urlopen(req, timeout=120) as r:
-        return r.read()
+    import time
+    for attempt in range(3):  # a slow moment on Snort's small server must not sink the run
+        req = urllib.request.Request(url, data=data, method=method)
+        req.add_header("Authorization", "Bearer " + key)
+        req.add_header("User-Agent", "snort-cutout")
+        if ctype:
+            req.add_header("Content-Type", ctype)
+        try:
+            with urllib.request.urlopen(req, timeout=300) as r:
+                return r.read()
+        except urllib.error.HTTPError as e:
+            if e.code < 500 or attempt == 2:
+                raise
+        except (TimeoutError, urllib.error.URLError, ConnectionError):
+            if attempt == 2:
+                raise
+        time.sleep(10 * (attempt + 1))
 
 
 def main():
@@ -103,7 +118,7 @@ def main():
         cutout(img, session).save(buf, "PNG")
         call("POST", f"{base}/api/cutouts/{job}/{i}", key, buf.getvalue(), "image/png")
         done += 1
-        print(f"cut {done} of {n}")
+        print(f"cut {done} of {n}", flush=True)
 
 
 if __name__ == "__main__":

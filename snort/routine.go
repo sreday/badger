@@ -231,6 +231,21 @@ func (s *Server) handleShotEdit(w http.ResponseWriter, r *http.Request) {
 	writeJSONResp(w, http.StatusOK, map[string]any{"ok": "check next", "creations": n})
 }
 
+// cutMaxSide: the longest side a cut-out keeps for the headshots.
+const cutMaxSide = 1400
+
+// fitWithin shrinks f so its longest side is at most max (never enlarges).
+func fitWithin(f *fimg, max int) *fimg {
+	if f.W <= max && f.H <= max {
+		return f
+	}
+	k := float64(max) / float64(f.W)
+	if f.H > f.W {
+		k = float64(max) / float64(f.H)
+	}
+	return f.resize(int(float64(f.W)*k+0.5), int(float64(f.H)*k+0.5))
+}
+
 // fetchCuts downloads up to four cut-outs; pictures that are not cut-outs
 // (no see-through background) are left out.
 func fetchCuts(urls []string) []*fimg {
@@ -243,7 +258,7 @@ func fetchCuts(urls []string) []*fimg {
 		if err != nil {
 			continue
 		}
-		out = append(out, toF(img))
+		out = append(out, fitWithin(toF(img), cutMaxSide))
 	}
 	return out
 }
@@ -268,7 +283,11 @@ func fetchImage(u string) (image.Image, error) {
 func (s *Server) finishCuts(tid string, i int, cuts []*fimg, smooth bool) int {
 	dir := s.talkDir(tid)
 	n, short := 0, 0
-	for _, cut := range cuts {
+	for k, cut := range cuts {
+		// The card is 1000 px: a 4-megapixel cut-out only costs memory, and
+		// this server has 1 GB (two at full size restarted it, 2026-12-01).
+		cut = fitWithin(cut, cutMaxSide)
+		cuts[k] = nil
 		if b := cut.alphaBox(0.5); b.Empty() || b.Dx() > cut.W*99/100 && b.Dy() > cut.H*99/100 {
 			continue // no see-through background: not a cut-out
 		}

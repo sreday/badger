@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -39,6 +40,12 @@ const (
 	cutoutWorkflow = "cutout.yml"
 	cutoutWait     = 15 * time.Minute
 )
+
+// cutState: the jobs whose headshots are being made right now.
+type cutState struct {
+	cutMu   sync.Mutex
+	cutBusy map[string]bool
+}
 
 // cutoutKey is the key the GitHub run uses, made on first use. It is the
 // repo secret SNORT_CUTOUT_KEY.
@@ -201,22 +208,42 @@ func (s *Server) handleCutoutPost(w http.ResponseWriter, r *http.Request) {
 	}
 	dir := s.talkDir(tid)
 	os.WriteFile(cutFile(dir, i, k), data, 0o600)
-	// All of the job's cut-outs in: on to the headshots and the check.
-	imageWork.Lock()
-	defer imageWork.Unlock()
-	var cuts []*fimg
 	for m := 0; m < n; m++ {
-		b, err := os.ReadFile(cutFile(dir, i, m))
-		if err != nil {
+		if _, err := os.Stat(cutFile(dir, i, m)); err != nil {
 			writeJSONResp(w, http.StatusOK, map[string]string{"ok": "noted"})
 			return
 		}
-		if im, err := png.Decode(bytes.NewReader(b)); err == nil {
-			cuts = append(cuts, toF(im))
-		}
 	}
-	got := s.finishCuts(tid, i, cuts, false)
-	writeJSONResp(w, http.StatusOK, map[string]any{"ok": "check next", "creations": got})
+	// All of the job's cut-outs are in. Making the headshots takes a while
+	// on this small server: answer now (the run must not time out) and make
+	// them in the background, once per job.
+	key := tid + "~" + strconv.Itoa(i)
+	s.cutMu.Lock()
+	if s.cutBusy == nil {
+		s.cutBusy = map[string]bool{}
+	}
+	busy := s.cutBusy[key]
+	s.cutBusy[key] = true
+	s.cutMu.Unlock()
+	if !busy {
+		go func() {
+			defer func() {
+				s.cutMu.Lock()
+				delete(s.cutBusy, key)
+				s.cutMu.Unlock()
+			}()
+			var cuts []*fimg
+			for m := 0; m < n; m++ {
+				if b, err := os.ReadFile(cutFile(dir, i, m)); err == nil {
+					if im, err := png.Decode(bytes.NewReader(b)); err == nil {
+						cuts = append(cuts, fitWithin(toF(im), cutMaxSide))
+					}
+				}
+			}
+			s.finishCuts(tid, i, cuts, false)
+		}()
+	}
+	writeJSONResp(w, http.StatusOK, map[string]any{"ok": "check next"})
 }
 
 func hasAlpha(img image.Image) bool {

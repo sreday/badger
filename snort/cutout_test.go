@@ -120,9 +120,17 @@ func TestCutoutRun(t *testing.T) {
 	if rec := call("POST", "/api/cutouts/"+job+"/1", key, bytes.NewReader(cut)); rec.Code != 200 || !strings.Contains(rec.Body.String(), "check next") {
 		t.Fatalf("second cut-out: %d %s", rec.Code, rec.Body.String())
 	}
-	s.sp.mu.Lock()
-	j := s.talkByID("m7").Shots[0]
-	s.sp.mu.Unlock()
+	// The headshots are made in the background: wait for them.
+	var j shotJob
+	for k := 0; k < 200; k++ {
+		s.sp.mu.Lock()
+		j = s.talkByID("m7").Shots[0]
+		s.sp.mu.Unlock()
+		if j.State == jobChecking {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 	if j.State != jobChecking || j.Creations != 2 || !j.Cutting.IsZero() {
 		t.Fatalf("after the cut-outs: %+v", j)
 	}
