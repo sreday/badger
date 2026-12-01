@@ -1,0 +1,420 @@
+package snort
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"image/color"
+	"image/png"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/sreday/badger/bridge"
+)
+
+// Invented people and events only.
+
+const ftText = `Fast track - SREday Testville 2027 Q1
+
+Invited by: Someone (not matched)
+
+Name: Ada Example
+
+Email: ada@example.com
+
+Organization: Initech
+
+LinkedIn: https://www.linkedin.com/in/ada-example?utm_source=share
+
+Talk Title: Error budgets that survive a re-org
+
+Talk Abstract: First paragraph.
+
+Second paragraph, with a colon: here.
+
+Bio: Ada builds things.
+
+---------- Co-speaker ----------
+
+Name: Ben Sample
+
+Email: ben@example.com
+
+Organization: Globex
+
+LinkedIn: https://linkedin.com/in/bensample
+
+Bio: Ben fixes things.
+`
+
+const cfpText = `Speaker attendance confirmed
+
+Hi Org,
+
+Cy Placeholder has confirmed their attendance for the proposal "Pager duty" at SREday Testville 2027 Q1.
+
+Name: Cy Placeholder
+Email: cy@example.com
+Organization: Hooli
+LinkedIn: https://linkedin.com/in/cy
+Talk Title: Pager duty
+Talk Abstract: All about pagers.
+Bio: Cy carries a pager.
+
+You can view the proposal details on your organiser dashboard:
+https://cfp.ninja/dashboard/events/1
+`
+
+func TestParseSubmissions(t *testing.T) {
+	src, _, ev, ok := parseSubject("Ada Example & Ben Sample - Fast Track - SREday Testville 2027 Q1")
+	if !ok || src != "fasttrack" || ev != "SREday Testville 2027 Q1" {
+		t.Fatalf("fast track subject: %v %q %q", ok, src, ev)
+	}
+	src, _, ev, ok = parseSubject("Confirmed - Cy Placeholder - SREday Testville 2027 Q1")
+	if !ok || src != "cfpninja" || ev != "SREday Testville 2027 Q1" {
+		t.Fatalf("cfp subject: %v %q %q", ok, src, ev)
+	}
+	if _, _, _, ok := parseSubject("Re: lunch"); ok {
+		t.Fatal("any subject matched")
+	}
+
+	title, abstract, people := parseBody(ftText)
+	if title != "Error budgets that survive a re-org" || abstract != "First paragraph.\n\nSecond paragraph, with a colon: here." {
+		t.Fatalf("title %q abstract %q", title, abstract)
+	}
+	if len(people) != 2 || people[0].Name != "Ada Example" || people[1].Company != "Globex" || people[1].Bio != "Ben fixes things." {
+		t.Fatalf("people: %+v", people)
+	}
+	if cleanLinkedIn(people[0].LinkedIn) != "https://www.linkedin.com/in/ada-example" {
+		t.Errorf("linkedin: %q", cleanLinkedIn(people[0].LinkedIn))
+	}
+
+	title, _, people = parseBody(cfpText)
+	if title != "Pager duty" || len(people) != 1 || people[0].Email != "cy@example.com" || people[0].Bio != "Cy carries a pager." {
+		t.Fatalf("cfp: %q %+v", title, people)
+	}
+
+	// Photos pair with the speakers by file name.
+	matchPhotos(people[:1], []mailFile{{Name: "Cy Placeholder.jpg", MIME: "image/jpeg", ID: "a1"}})
+	if people[0].Photo != "a1" {
+		t.Errorf("photo not matched")
+	}
+	duo := []person{{Name: "Ada Example"}, {Name: "Ben Sample"}}
+	matchPhotos(duo, []mailFile{{Name: "Ben Sample.png", MIME: "image/png", ID: "b"}, {Name: "Ada Example.JPG", ID: "a"}})
+	if duo[0].Photo != "a" || duo[1].Photo != "b" {
+		t.Errorf("duo photos: %+v", duo)
+	}
+	if eventKey("SREday NYC 2027 Q1") != eventKey("sreday  new york 2027 q1") {
+		t.Error("event names should match")
+	}
+}
+
+func TestTalkCells(t *testing.T) {
+	_, _, people := parseBody(ftText)
+	tk := &talk{People: people, Title: "T", Abstract: "A"}
+	header := []string{"YouTube", "status", "name", "track", "", "day", "organization", "photo", "linkedin", "linkedin2", "twitter", "twitter2", "title", "abstract", "description", "bio"}
+	rows := [][]string{{"", "talk"}, {"", "talk"}, {"", "keynote"}}
+	c := talkCells(tk, header, rows)
+	want := map[string]string{
+		"status": "talk", "name": "Ada Example & Ben Sample", "photo": "Ada Example & Ben Sample.png", "organization": "Initech & Globex",
+		"linkedin": "https://www.linkedin.com/in/ada-example", "linkedin2": "https://www.linkedin.com/in/bensample", "email": "ada@example.com ; ben@example.com",
+		"track": "1", "day": "1", "title": "T", "abstract": "A",
+	}
+	for k, v := range want {
+		if c[k] != v {
+			t.Errorf("%s = %q, want %q", k, c[k], v)
+		}
+	}
+	if !strings.HasPrefix(c["bio"], "Ada Example: Ada builds things.") {
+		t.Errorf("bio: %q", c["bio"])
+	}
+}
+
+// --- Fakes of Snap and Snoop -------------------------------------------------------
+
+type fakeMail struct {
+	mu    sync.Mutex
+	msgs  []bridge.SpeakerMessage
+	files map[string][]byte
+	sent  bool
+	read  []string
+	hist  string
+}
+
+func (f *fakeMail) MailboxHistory() (string, error) { return f.hist, nil }
+func (f *fakeMail) SpeakerMails(q string, max int) ([]bridge.SpeakerMessage, error) {
+	return f.msgs, nil
+}
+func (f *fakeMail) Attachment(m, a string) ([]byte, error) { return f.files[a], nil }
+func (f *fakeMail) MailExists(q string) (bool, error)      { return f.sent, nil }
+func (f *fakeMail) MarkThreadRead(th string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.read = append(f.read, th)
+	return nil
+}
+func (f *fakeMail) MailReady() string { return "" }
+
+type fakeSheet struct {
+	mu     sync.Mutex
+	header []string
+	rows   [][]string
+}
+
+func (f *fakeSheet) TalkRows(id string) ([]string, [][]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.header, append([][]string(nil), f.rows...), nil
+}
+func (f *fakeSheet) AppendTalk(id string, cells map[string]string) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	row := make([]string, len(f.header))
+	for i, h := range f.header {
+		k := strings.ToLower(h)
+		if k == "" {
+			k = "email"
+		}
+		row[i] = cells[k]
+	}
+	f.rows = append(f.rows, row)
+	return len(f.rows), nil
+}
+func (f *fakeSheet) SheetReady() string { return "" }
+
+type fakeRaw struct {
+	mu    sync.Mutex
+	saved map[string][]byte
+}
+
+func (f *fakeRaw) SaveRaw(brand, name string, data []byte) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.saved[name] = data
+	return nil
+}
+func (f *fakeRaw) FindRaw(name string) ([]byte, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	d, ok := f.saved[name]
+	return d, ok, nil
+}
+func (f *fakeRaw) RawReady() string { return "" }
+
+func pngBytes(t *testing.T, f *fimg) []byte {
+	var b bytes.Buffer
+	if err := png.Encode(&b, f.toNRGBA()); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+// speakerWorld: one upcoming SREday event with a lineup, the four sites'
+// circles, an onboarding form, and the fakes wired in.
+func speakerWorld(t *testing.T) (*Server, *fakeGH, *fakeMail, *fakeSheet, *fakeRaw, *int) {
+	gh := newFakeGH()
+	for b, col := range map[string][3]uint8{"sreday": {140, 47, 69}, "llmday": {212, 220, 176}, "platformday": {232, 144, 47}, "pec": {66, 144, 216}} {
+		c := testCircle(colorOf(col))
+		gh.put(headshotRepos[b], "home/assets/images/headshot-circle.png", pngBytes(t, c.img))
+	}
+	header := sheetHeader()
+	gh.put("sreday/sreday", "2027-testville-q1/_db/talks.csv", writeCSV(siteHeader, [][]string{sheetRow("Old Speaker", "Old", "old")}))
+	s := testServer(t, gh)
+	s.cfg.Tokens = "sreday=t1"
+	s.gh = &github{tokens: parseTokens("sreday=t1")}
+
+	onb := 0
+	form := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" {
+			fmt.Fprintf(w, "<script>\nvar OB_URL   = \"http://%s/exec\";\nvar OB_EVENT = {\"brand\": \"sreday\", \"event_name\": \"SREday Testville 2027 Q1\"};\nvar OB_KEY = 1;\n</script>", r.Host)
+			return
+		}
+		var body map[string]any
+		json.NewDecoder(r.Body).Decode(&body)
+		if body["pass"] != "pw1" || body["action"] != "schedule" {
+			json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "unauthorized"})
+			return
+		}
+		onb++
+		json.NewEncoder(w).Encode(map[string]any{"ok": true})
+	}))
+	t.Cleanup(form.Close)
+	t.Setenv("SNORT_ONBOARDING", "sreday=pw1")
+
+	ev := Event{ID: "sreday/2027-testville-q1", Brand: "sreday", Name: "SREday Testville 2027 Q1", Day: "2027-02-10", URL: form.URL + "/2027-testville-q1/",
+		Repo: "sreday/sreday", File: "2027-testville-q1/_db/talks.csv", City: "Testville", Year: 2027, Quarter: 1}
+	s.events["sreday"] = []Event{ev}
+	sheet := &fakeSheet{header: header, rows: [][]string{sheetRow("Old Speaker", "Old", "old")}}
+	s.feed = func(ev Event) ([]string, [][]string, error) { h, r, _ := sheet.TalkRows(ev.ID); return h, r, nil }
+	mail := &fakeMail{files: map[string][]byte{}, hist: "1"}
+	raw := &fakeRaw{saved: map[string][]byte{}}
+	s.SetSpeakerTools(mail, sheet, raw)
+	return s, gh, mail, sheet, raw, &onb
+}
+
+func colorOf(c [3]uint8) color.NRGBA { return color.NRGBA{c[0], c[1], c[2], 255} }
+
+// A speaker whose headshot is already on one site: no edit, the other
+// sites get it recoloured, the row, the push, onboarding, mark read.
+func TestSpeakerEndToEndWithHeadshotOnFile(t *testing.T) {
+	s, gh, mail, sheet, _, onb := speakerWorld(t)
+	sre, _ := s.circleOf("sreday")
+	existing, _ := composeHeadshot(sre, []*fimg{testPerson(800, 1000)})
+	var b bytes.Buffer
+	png.Encode(&b, existing)
+	gh.put("sreday/sreday", "speakers/Cy Placeholder.png", b.Bytes())
+
+	mail.msgs = []bridge.SpeakerMessage{{ID: "m1", ThreadID: "th1", Subject: "Confirmed - Cy Placeholder - SREday Testville 2027 Q1", Text: cfpText, At: s.now()}}
+	s.intake(true)
+	v := s.speakersData()
+	if len(v.Waiting) != 1 || len(v.Waiting[0].Cards) != 1 || v.Waiting[0].Cards[0].State != tWaiting {
+		t.Fatalf("intake: %+v", v.Waiting)
+	}
+	if n := s.addTalks([]string{"m1"}); n != 1 {
+		t.Fatalf("added %d", n)
+	}
+	s.runSteps()
+	s.sp.mu.Lock()
+	tk := *s.talkByID("m1")
+	s.sp.mu.Unlock()
+	if tk.Step != "sent" || tk.State != tWorking {
+		t.Fatalf("after the steps: state %s step %s note %q", tk.State, tk.Step, tk.Note)
+	}
+	// The other sites got it on their own circle; PEC has no key here.
+	for repo, brand := range map[string]string{"sreday/llmday": "llmday", "sreday/platformday": "platformday"} {
+		img, err := png.Decode(bytes.NewReader(gh.files[repo]["speakers/Cy Placeholder.png"]))
+		if err != nil || circleBrand(img) != brand {
+			t.Errorf("%s: headshot missing or on the wrong circle", repo)
+		}
+	}
+	if gh.files[headshotRepos["pec"]]["speakers/Cy Placeholder.png"] != nil {
+		t.Error("PEC has no key in this test")
+	}
+	if len(sheet.rows) != 2 || sheet.rows[1][2] != "Cy Placeholder" {
+		t.Fatalf("sheet: %v", sheet.rows)
+	}
+	if !bytes.Contains(gh.files["sreday/sreday"]["2027-testville-q1/_db/talks.csv"], []byte("Cy Placeholder")) {
+		t.Fatal("the lineup was not pushed")
+	}
+	if *onb != 1 {
+		t.Fatalf("onboarding scheduled %d times", *onb)
+	}
+	if len(mail.read) != 0 {
+		t.Fatal("marked read before the onboarding went out")
+	}
+	// An hour later the onboarding went out: the mail is marked read.
+	later := s.now().Add(2 * time.Hour)
+	s.now = func() time.Time { return later }
+	mail.sent = true
+	s.runSteps()
+	if len(mail.read) != 1 || mail.read[0] != "th1" {
+		t.Fatalf("read: %v", mail.read)
+	}
+	s.sp.mu.Lock()
+	if st := s.talkByID("m1").State; st != tDone {
+		t.Errorf("state %s", st)
+	}
+	s.sp.mu.Unlock()
+}
+
+// A new speaker: the routine edits, Snort composes, Claude picks; the raw
+// cut-out goes to Drive, the headshot to the sites.
+func TestSpeakerRoutineFlow(t *testing.T) {
+	s, gh, mail, _, raw, _ := speakerWorld(t)
+	s.gh = &github{tokens: parseTokens("sreday=t1")}
+	mail.files["att1"] = []byte("original photo bytes")
+	mail.msgs = []bridge.SpeakerMessage{{ID: "m2", ThreadID: "th2", Subject: "Confirmed - Cy Placeholder - SREday Testville 2027 Q1", Text: cfpText, At: s.now(),
+		Files: []bridge.MailFile{{Name: "Cy Placeholder.jpg", MIME: "image/jpeg", ID: "att1"}}}}
+	s.intake(true)
+	s.addTalks([]string{"m2"})
+	s.runSteps()
+
+	tok := s.routineToken()
+	call := func(method, path string, body any) map[string]any {
+		var rd *bytes.Reader
+		if body != nil {
+			b, _ := json.Marshal(body)
+			rd = bytes.NewReader(b)
+		} else {
+			rd = bytes.NewReader(nil)
+		}
+		req := httptest.NewRequest(method, path, rd)
+		req.Header.Set("Authorization", "Bearer "+tok)
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, req)
+		var out map[string]any
+		json.Unmarshal(rec.Body.Bytes(), &out)
+		if rec.Code != 200 {
+			t.Fatalf("%s %s: %d %s", method, path, rec.Code, rec.Body.String())
+		}
+		return out
+	}
+	// No token, no queue.
+	if rec := do(t, s.Handler(), "GET", "/api/shots/queue", nil, "", false); rec.Code != 401 {
+		t.Fatalf("queue without the token: %d", rec.Code)
+	}
+	q := call("GET", "/api/shots/queue", nil)
+	jobs, _ := q["jobs"].([]any)
+	if len(jobs) != 1 || jobs[0].(map[string]any)["kind"] != "edit" || !strings.Contains(q["instructions"].(string), "verdict") {
+		t.Fatalf("queue: %v", q)
+	}
+	job := jobs[0].(map[string]any)["job"].(string)
+
+	// The creations, as ElevenLabs would serve them (two cut-outs).
+	cut := pngBytes(t, testPerson(900, 1100))
+	files := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(cut) }))
+	defer files.Close()
+	picClient = files.Client()
+	defer func() { picClient = &http.Client{Timeout: 90 * time.Second} }()
+	call("POST", "/api/shots/"+job+"/edit", map[string]any{"urls": []string{files.URL + "/1.png", files.URL + "/2.png"}})
+
+	q = call("GET", "/api/shots/queue", nil)
+	jobs, _ = q["jobs"].([]any)
+	if len(jobs) != 1 || jobs[0].(map[string]any)["kind"] != "check" || len(jobs[0].(map[string]any)["composites"].([]any)) != 2 {
+		t.Fatalf("check job: %v", q)
+	}
+	call("POST", "/api/shots/"+job+"/verdict", map[string]any{"pick": 1, "reasons": "sharper"})
+	if raw.saved["Cy Placeholder"] == nil || raw.saved["Cy Placeholder (alt)"] == nil {
+		t.Fatalf("raw store: %d files", len(raw.saved))
+	}
+	s.runSteps()
+	got := gh.files["sreday/sreday"]["speakers/Cy Placeholder.png"]
+	if got == nil {
+		t.Fatal("no headshot on SREday")
+	}
+	img, err := png.Decode(bytes.NewReader(got))
+	if err != nil || circleBrand(img) != "sreday" || !seeThroughCorners(img) {
+		t.Fatalf("headshot: brand %q", circleBrand(img))
+	}
+}
+
+// Not a person: the routine says so, the card asks Marek.
+func TestSpeakerNotAPerson(t *testing.T) {
+	s, _, mail, _, _, _ := speakerWorld(t)
+	mail.files["att1"] = []byte("a logo")
+	mail.msgs = []bridge.SpeakerMessage{{ID: "m3", ThreadID: "th3", Subject: "Confirmed - Cy Placeholder - SREday Testville 2027 Q1", Text: cfpText, At: s.now(),
+		Files: []bridge.MailFile{{Name: "Cy Placeholder.png", MIME: "image/png", ID: "att1"}}}}
+	s.intake(true)
+	s.addTalks([]string{"m3"})
+	s.runSteps()
+	s.sp.mu.Lock()
+	s.talkByID("m3").Shots[0].State = jobChecking
+	s.talkByID("m3").Shots[0].Creations = 2
+	s.sp.mu.Unlock()
+	body, _ := json.Marshal(map[string]any{"not_a_person": true, "reasons": "a company logo"})
+	req := httptest.NewRequest("POST", "/api/shots/m3~0/verdict", bytes.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+s.routineToken())
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	s.runSteps()
+	s.sp.mu.Lock()
+	defer s.sp.mu.Unlock()
+	tk := s.talkByID("m3")
+	if tk.State != tNeeds || !strings.Contains(tk.Shots[0].Reasons, "real photo") {
+		t.Fatalf("state %s, reasons %q", tk.State, tk.Shots[0].Reasons)
+	}
+}

@@ -1,0 +1,173 @@
+package snort
+
+import (
+	"image"
+	"image/color"
+	"math"
+	"testing"
+)
+
+// Invented pictures only: a flat brand circle and a grey "person" (an oval
+// head on a neck and shoulders), as a cut-out with see-through background.
+
+func testCircle(col color.NRGBA) *circle {
+	img := image.NewNRGBA(image.Rect(0, 0, hsSize, hsSize))
+	for y := 0; y < hsSize; y++ {
+		for x := 0; x < hsSize; x++ {
+			dx, dy := float64(x)+0.5-499.5, float64(y)+0.5-598.5
+			if d := math.Hypot(dx, dy); d <= 370.5 {
+				img.SetNRGBA(x, y, col)
+			}
+		}
+	}
+	return newCircle(img)
+}
+
+var (
+	sreCol  = color.NRGBA{140, 47, 69, 255}
+	platCol = color.NRGBA{232, 144, 47, 255}
+	llmCol  = color.NRGBA{212, 220, 176, 255}
+)
+
+// testPerson draws a cut-out of w x h: head, neck, shoulders, in a skin and
+// shirt colour.
+func testPerson(w, h int) *fimg {
+	f := newF(w, h)
+	hcx, hcy, hrx, hry := float64(w)/2, float64(h)*0.28, float64(w)*0.16, float64(h)*0.17
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			fx, fy := float64(x)+0.5, float64(y)+0.5
+			p := f.at(x, y)
+			head := math.Pow((fx-hcx)/hrx, 2)+math.Pow((fy-hcy)/hry, 2) <= 1
+			neck := math.Abs(fx-hcx) < float64(w)*0.07 && fy > hcy && fy < float64(h)*0.55
+			body := fy >= float64(h)*0.55 && math.Abs(fx-hcx) < float64(w)*0.42-(float64(h)*0.62-fy)*0.4
+			switch {
+			case head || neck:
+				p[0], p[1], p[2], p[3] = 0.85, 0.66, 0.55, 1
+			case body:
+				p[0], p[1], p[2], p[3] = 0.15, 0.18, 0.25, 1
+			}
+		}
+	}
+	return f
+}
+
+func TestComposeSolo(t *testing.T) {
+	c := testCircle(sreCol)
+	out, ok := composeHeadshot(c, []*fimg{testPerson(800, 1000)})
+	if !ok {
+		t.Fatal("the silhouette was not read")
+	}
+	if out.Bounds().Dx() != hsSize || out.Bounds().Dy() != hsSize {
+		t.Fatalf("size %v", out.Bounds())
+	}
+	if !seeThroughCorners(out) {
+		t.Error("corners must stay see-through")
+	}
+	if got := circleBrand(out); got != "sreday" {
+		t.Errorf("circleBrand = %q, want sreday", got)
+	}
+	// The person is grey and the head top sits near y 126.
+	f := toF(out)
+	sil := readSilhouette(f)
+	if !sil.ok || sil.top < 110 || sil.top > 140 {
+		t.Errorf("head top at %d, want about 126", sil.top)
+	}
+	p := f.at(503, 250)
+	if math.Abs(float64(p[0]-p[1])) > 0.01 || math.Abs(float64(p[1]-p[2])) > 0.01 {
+		t.Errorf("the face should be grey, got %v", p)
+	}
+}
+
+func TestComposeDuoOrder(t *testing.T) {
+	c := testCircle(platCol)
+	a := testPerson(800, 1000)
+	b := testPerson(700, 1000)
+	out, ok := composeHeadshot(c, []*fimg{a, b})
+	if !ok {
+		t.Fatal("duo not composed")
+	}
+	if got := circleBrand(out); got != "platformday" {
+		t.Errorf("circleBrand = %q", got)
+	}
+	f := toF(out)
+	// Both heads: grey pixels around x 342 and x 673 at head height.
+	for _, x := range []int{342, 673} {
+		p := f.at(x, 260)
+		if p[3] < 0.99 || math.Abs(float64(p[0]-p[2])) > 0.01 {
+			t.Errorf("no grey head at x %d: %v", x, p)
+		}
+	}
+}
+
+func TestDefringeBrightRing(t *testing.T) {
+	f := testPerson(400, 500)
+	// Paint a 2 px white rim on the outside of the person.
+	orig := newF(f.W, f.H)
+	copy(orig.Pix, f.Pix)
+	for y := 2; y < f.H-2; y++ {
+		for x := 2; x < f.W-2; x++ {
+			if orig.at(x, y)[3] > 0 {
+				continue
+			}
+			near := false
+			for dy := -2; dy <= 2 && !near; dy++ {
+				for dx := -2; dx <= 2; dx++ {
+					if orig.at(x+dx, y+dy)[3] >= 1 {
+						near = true
+						break
+					}
+				}
+			}
+			if near {
+				p := f.at(x, y)
+				p[0], p[1], p[2], p[3] = 1, 1, 1, 0.7
+			}
+		}
+	}
+	if n := defringe(f); n == 0 {
+		t.Fatal("nothing changed")
+	}
+	// No edge pixel may stay much brighter than the skin or shirt it borders.
+	for y := 0; y < f.H; y++ {
+		for x := 0; x < f.W; x++ {
+			p := f.at(x, y)
+			if p[3] > 0.05 && lum(p) > 0.9 {
+				t.Fatalf("bright pixel left at %d,%d: %v", x, y, p)
+			}
+		}
+	}
+	// A thin strand (1 px, half see-through, far from the body) survives.
+	g := testPerson(400, 500)
+	for y := 10; y < 60; y++ {
+		p := g.at(200, y)
+		p[0], p[1], p[2], p[3] = 0.2, 0.15, 0.1, 0.5
+	}
+	defringe(g)
+	if g.at(200, 30)[3] < 0.45 {
+		t.Error("a thin hair strand lost its alpha")
+	}
+}
+
+func TestRecolour(t *testing.T) {
+	sre, plat := testCircle(sreCol), testCircle(platCol)
+	src, ok := composeHeadshot(sre, []*fimg{testPerson(800, 1000)})
+	if !ok {
+		t.Fatal("compose")
+	}
+	out := recolour(src, sre, plat)
+	if got := circleBrand(out); got != "platformday" {
+		t.Errorf("circleBrand after recolour = %q, want platformday", got)
+	}
+	// The person stays as it was.
+	a, b := toF(src).at(503, 250), toF(out).at(503, 250)
+	for c := 0; c < 4; c++ {
+		if math.Abs(float64(a[c]-b[c])) > 0.02 {
+			t.Fatalf("the face changed: %v -> %v", a, b)
+		}
+	}
+	// And onto LLMday's pale circle too.
+	if got := circleBrand(recolour(src, sre, testCircle(llmCol))); got != "llmday" {
+		t.Errorf("circleBrand to llmday = %q", got)
+	}
+}

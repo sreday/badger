@@ -1,0 +1,280 @@
+package snap
+
+import (
+	"encoding/base64"
+	"fmt"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/sreday/badger/bridge"
+)
+
+// What Snap offers Snort for its Speakers tab (bridge.SpeakerMail and
+// bridge.LineupSheet): the fast-track and cfp.ninja mails, read with Snap's
+// own Google connection, and a talk appended to the event's tab of the WWW
+// sheet. Snort decides what to do; Snap only reads and writes what it is
+// asked to.
+
+// MailboxHistory returns the mailbox's history id: when it has not moved,
+// nothing arrived.
+func (s *Server) MailboxHistory() (string, error) {
+	var p struct {
+		HistoryID string `json:"historyId"`
+	}
+	if err := s.gmail.get("/profile", nil, &p); err != nil {
+		return "", err
+	}
+	return p.HistoryID, nil
+}
+
+// MailReady says why Snort can't read the mail, "" when it can.
+func (s *Server) MailReady() string {
+	if !s.google.CanConnect() {
+		return "Snap's Google connection is not set up."
+	}
+	if who, _ := s.google.Connected(); who == "" {
+		return "Connect Google in Snap first."
+	}
+	return ""
+}
+
+// SheetReady says why Snort can't write to the sheets, "" when it can.
+func (s *Server) SheetReady() string {
+	if r := s.MailReady(); r != "" {
+		return r
+	}
+	if !s.google.Allowed(scopeSheets) {
+		return "Reconnect Google in Snap and allow editing sheets."
+	}
+	return ""
+}
+
+type gAttachPart struct {
+	MimeType string    `json:"mimeType"`
+	Filename string    `json:"filename"`
+	Headers  []gHeader `json:"headers"`
+	Body     struct {
+		Data         string `json:"data"`
+		AttachmentID string `json:"attachmentId"`
+		Size         int    `json:"size"`
+	} `json:"body"`
+	Parts []gAttachPart `json:"parts"`
+}
+
+// SpeakerMails lists the messages matching q (newest first), at most max,
+// with their text and attachment list.
+func (s *Server) SpeakerMails(q string, max int) ([]bridge.SpeakerMessage, error) {
+	var list struct {
+		Messages []struct {
+			ID       string `json:"id"`
+			ThreadID string `json:"threadId"`
+		} `json:"messages"`
+	}
+	if err := s.gmail.get("/messages", url.Values{"q": {q}, "maxResults": {strconv.Itoa(max)}}, &list); err != nil {
+		return nil, err
+	}
+	var out []bridge.SpeakerMessage
+	for _, m := range list.Messages {
+		var full struct {
+			ID           string      `json:"id"`
+			ThreadID     string      `json:"threadId"`
+			LabelIDs     []string    `json:"labelIds"`
+			InternalDate string      `json:"internalDate"`
+			Payload      gAttachPart `json:"payload"`
+		}
+		if err := s.gmail.get("/messages/"+url.PathEscape(m.ID), url.Values{"format": {"full"}}, &full); err != nil {
+			return out, err
+		}
+		msg := bridge.SpeakerMessage{ID: full.ID, ThreadID: full.ThreadID}
+		for _, l := range full.LabelIDs {
+			msg.Unread = msg.Unread || l == "UNREAD"
+		}
+		if ms, err := strconv.ParseInt(full.InternalDate, 10, 64); err == nil {
+			msg.At = time.UnixMilli(ms).UTC()
+		}
+		for _, h := range full.Payload.Headers {
+			switch strings.ToLower(h.Name) {
+			case "subject":
+				msg.Subject = h.Value
+			case "from":
+				msg.From = h.Value
+			}
+		}
+		msg.Text = attachText(full.Payload, "text/plain")
+		if msg.Text == "" {
+			msg.Text = htmlToText(attachText(full.Payload, "text/html"))
+		}
+		msg.Files = attachFiles(full.Payload, nil)
+		out = append(out, msg)
+	}
+	return out, nil
+}
+
+func attachText(p gAttachPart, mime string) string {
+	if strings.HasPrefix(p.MimeType, mime) && p.Body.Data != "" && p.Filename == "" {
+		b, err := base64.URLEncoding.DecodeString(p.Body.Data)
+		if err != nil {
+			b, err = base64.RawURLEncoding.DecodeString(p.Body.Data)
+		}
+		if err == nil {
+			return string(b)
+		}
+	}
+	for _, c := range p.Parts {
+		if t := attachText(c, mime); t != "" {
+			return t
+		}
+	}
+	return ""
+}
+
+func attachFiles(p gAttachPart, out []bridge.MailFile) []bridge.MailFile {
+	if p.Filename != "" && p.Body.AttachmentID != "" {
+		out = append(out, bridge.MailFile{Name: p.Filename, MIME: p.MimeType, ID: p.Body.AttachmentID, Size: p.Body.Size})
+	}
+	for _, c := range p.Parts {
+		out = attachFiles(c, out)
+	}
+	return out
+}
+
+// Attachment downloads one attachment of a message.
+func (s *Server) Attachment(messageID, attachmentID string) ([]byte, error) {
+	var a struct {
+		Data string `json:"data"`
+	}
+	if err := s.gmail.get("/messages/"+url.PathEscape(messageID)+"/attachments/"+url.PathEscape(attachmentID), nil, &a); err != nil {
+		return nil, err
+	}
+	b, err := base64.URLEncoding.DecodeString(a.Data)
+	if err != nil {
+		b, err = base64.RawURLEncoding.DecodeString(a.Data)
+	}
+	return b, err
+}
+
+// MailExists: at least one message matches q.
+func (s *Server) MailExists(q string) (bool, error) {
+	var list struct {
+		Messages []struct {
+			ID string `json:"id"`
+		} `json:"messages"`
+	}
+	if err := s.gmail.get("/messages", url.Values{"q": {q}, "maxResults": {"1"}}, &list); err != nil {
+		return false, err
+	}
+	return len(list.Messages) > 0, nil
+}
+
+// MarkThreadRead takes the unread mark off a thread (never archives).
+func (s *Server) MarkThreadRead(threadID string) error {
+	if !s.google.Allowed(scopeModify) {
+		return fmt.Errorf("Reconnect Google in Snap and allow labelling mail.")
+	}
+	return s.gmail.MarkRead(threadID)
+}
+
+// lineupEvent finds Snort's event by id.
+func (s *Server) lineupEvent(id string) (bridge.LineupEvent, error) {
+	if s.site == nil {
+		return bridge.LineupEvent{}, fmt.Errorf("Snort is not connected.")
+	}
+	for _, ev := range s.site.LineupEvents() {
+		if ev.ID == id {
+			return ev, nil
+		}
+	}
+	return bridge.LineupEvent{}, fmt.Errorf("Snort does not list this event.")
+}
+
+func (s *Server) eventTab(eventID string) (sheetID string, tab SheetTab, err error) {
+	ev, err := s.lineupEvent(eventID)
+	if err != nil {
+		return "", tab, err
+	}
+	sheetID = sheetIDs(s.dir)[ev.Brand]
+	if sheetID == "" {
+		return "", tab, fmt.Errorf("Snap does not know this brand's sheet yet.")
+	}
+	tabs, err := s.sheets.Tabs(sheetID)
+	if err != nil {
+		return "", tab, err
+	}
+	tab, err = findTab(tabs, ev)
+	return sheetID, tab, err
+}
+
+// TalkRows reads the event's tab as shown.
+func (s *Server) TalkRows(eventID string) ([]string, [][]string, error) {
+	id, tab, err := s.eventTab(eventID)
+	if err != nil {
+		return nil, nil, err
+	}
+	vals, err := s.sheets.Values(id, tab.Title)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(vals) == 0 {
+		return nil, nil, fmt.Errorf("The event's tab in the sheet is empty.")
+	}
+	return vals[0], vals[1:], nil
+}
+
+// AppendTalk writes one talk under the last filled row of the event's tab
+// and reads it back. Returns the row (0 = the header).
+func (s *Server) AppendTalk(eventID string, cells map[string]string) (int, error) {
+	if r := s.SheetReady(); r != "" {
+		return 0, fmt.Errorf("%s", r)
+	}
+	id, tab, err := s.eventTab(eventID)
+	if err != nil {
+		return 0, err
+	}
+	vals, err := s.sheets.Values(id, tab.Title)
+	if err != nil {
+		return 0, err
+	}
+	if len(vals) == 0 {
+		return 0, fmt.Errorf("The event's tab in the sheet is empty.")
+	}
+	header := vals[0]
+	row := make([]string, len(header))
+	used := map[string]bool{}
+	for i, h := range header {
+		key := strings.ToLower(strings.TrimSpace(h))
+		if key == "" {
+			key = "email" // the blank-headed column holds the emails
+		}
+		if v, ok := cells[key]; ok && !used[key] {
+			row[i] = v
+			used[key] = true
+		}
+	}
+	for k := range cells {
+		if !used[k] && cells[k] != "" {
+			return 0, fmt.Errorf("The event's tab has no %q column.", k)
+		}
+	}
+	// Under the last row that has anything in it.
+	last := 0
+	for i := len(vals) - 1; i > 0; i-- {
+		if strings.TrimSpace(strings.Join(vals[i], "")) != "" {
+			last = i
+			break
+		}
+	}
+	at := last + 1
+	if err := s.sheets.SetRow(id, tab.Title, at, row); err != nil {
+		return 0, err
+	}
+	back, err := s.sheets.Values(id, tab.Title)
+	if err != nil {
+		return at, err
+	}
+	if at >= len(back) || cell(back[at], colOf(header, "name")) != strings.TrimSpace(cells["name"]) {
+		return at, fmt.Errorf("The row did not read back as written.")
+	}
+	return at, nil
+}

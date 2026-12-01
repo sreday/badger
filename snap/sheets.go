@@ -167,3 +167,14 @@ func sheetIDs(dir string) map[string]string {
 	}
 	return out
 }
+
+// SetRow writes a whole row as plain text (RAW: never a formula), from
+// column A. row counts from 0.
+func (c *Sheets) SetRow(id, tab string, row int, values []string) error {
+	if len(values) == 0 {
+		return nil
+	}
+	rng := fmt.Sprintf("%s!A%d:%s%d", quoteTab(tab), row+1, colName(len(values)-1), row+1)
+	return c.do(http.MethodPut, "/"+id+"/values/"+url.PathEscape(rng), url.Values{"valueInputOption": {"RAW"}},
+		map[string]any{"values": [][]string{values}}, nil)
+}

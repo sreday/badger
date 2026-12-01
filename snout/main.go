@@ -294,6 +294,7 @@ func newServer(cfg Config) (*Server, error) {
 		return nil, fmt.Errorf("starting Snort: %w", err)
 	}
 	srv.snap.SetLineups(srv.snort) // Snap's fixes reach the websites through Snort's push
+	srv.snort.SetSpeakerTools(srv.snap, srv.snap, srv.snoop) // the Speakers tab: Snap's mail and sheets, Snoop's Drive
 	return srv, nil
 }
 

@@ -133,8 +133,8 @@
 {{end}}
 
 {{/* The navbar of every Snort page: the brand row only. */}}
-{{define "nav"}}{{template "navopen" .}}{{template "navclose"}}{{end}}
-{{define "navopen"}}<header class="top glass">
+{{define "nav"}}{{template "navopen" .}}<nav class="seg big"><a href="./"{{if eq . "board"}} class="on"{{end}}>Push</a><a href="speakers"{{if eq . "speakers"}} class="on"{{end}}>Speakers</a></nav>{{template "navclose"}}{{end}}
+{{define "navopen"}}<header class="top glass ext">
     {{template "brandmenu" (tool "snort" "by badger")}}
     <span class="grow"></span>
 {{end}}

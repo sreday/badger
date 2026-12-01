@@ -1,0 +1,278 @@
+package snort
+
+import (
+	"image"
+	"math"
+	"sort"
+)
+
+// The sites' headshot, made on the server: a Go port of the /headshots
+// tool's look (website/home/_templates/headshots.html). The person goes
+// black and white with the house tones, onto the brand's circle, masked by
+// the circle's own alpha, free to stick out above a line 20% of the circle's
+// height over its centre. Output: 1000x1000 RGBA, what speakers/ holds.
+//
+// Framing is read from the cut-out's own silhouette (no face model on the
+// server): the top of the hair and the neck (the narrowest row under the
+// head). The targets were measured the same way on the sites' headshots
+// (2026-11-30: 38 solo and 106 duo files): a solo head is 402 px from hair
+// top to neck, its top at y 126, centred at x 503; a duo head 0.93 of that,
+// tops at y 150, centres at x 342 and 673.
+
+const hsSize = 1000
+
+// The circle of a brand: its picture (1000x1000, see-through corners) and
+// where it sits.
+type circle struct {
+	img     *fimg
+	cx, cy  float64
+	r       float64
+	cutLine float64 // y above which a person may leave the circle
+}
+
+const circleCut = 0.2 // of the circle's height above its centre (the tool's CUT)
+
+func newCircle(img image.Image) *circle {
+	f := toF(img)
+	if f.W != hsSize || f.H != hsSize {
+		f = f.resize(hsSize, hsSize)
+	}
+	c := &circle{img: f, cx: 499.5, cy: 598.5, r: 370.5}
+	if b := f.alphaBox(0.5); !b.Empty() {
+		c.cx = float64(b.Min.X+b.Max.X) / 2
+		c.r = float64(b.Dx()) / 2
+		c.cy = float64(b.Max.Y) - c.r
+	}
+	c.cutLine = c.cy - circleCut*2*c.r
+	return c
+}
+
+// slot is where one person's head goes.
+type slot struct {
+	X, Top, Head float64 // head centre x, hair top y, hair top to neck
+}
+
+var soloSlot = []slot{{X: 503, Top: 126, Head: 402}}
+
+// Duo: first-named speaker on the left (Marek's rule from 2026-11-30); the
+// front one is drawn last.
+var duoSlots = []slot{{X: 342, Top: 150, Head: 374}, {X: 673, Top: 150, Head: 374}}
+
+// Trio (rare, only ever proposed): two at the back, one in front.
+var trioSlots = []slot{{X: 270, Top: 170, Head: 300}, {X: 730, Top: 170, Head: 300}, {X: 500, Top: 330, Head: 340}}
+
+func slotsFor(n int) []slot {
+	switch n {
+	case 1:
+		return soloSlot
+	case 2:
+		return duoSlots
+	case 3:
+		return trioSlots
+	}
+	return nil
+}
+
+// silhouette is what framing needs from a cut-out.
+type silhouette struct {
+	top, neck int     // rows: hair top and neck
+	cx        float64 // head centre x
+	ok        bool
+}
+
+// readSilhouette finds the hair top (the first row with 0.5% of the width
+// solid, as the tool does) and the neck: the narrowest solid row between
+// 0.55 and 1.6 head widths below the top, where the shoulders have not
+// started yet.
+func readSilhouette(f *fimg) silhouette {
+	W, H := f.W, f.H
+	need := int(math.Max(2, float64(W)*0.005))
+	widths := make([]int, H)
+	lefts := make([]int, H)
+	rights := make([]int, H)
+	top := -1
+	for y := 0; y < H; y++ {
+		l, r, n := -1, -1, 0
+		for x := 0; x < W; x++ {
+			if f.Pix[(y*W+x)*4+3] > 0.5 {
+				n++
+				if l < 0 {
+					l = x
+				}
+				r = x
+			}
+		}
+		widths[y], lefts[y], rights[y] = n, l, r
+		if top < 0 && n >= need {
+			top = y
+		}
+	}
+	if top < 0 {
+		return silhouette{}
+	}
+	// Head width: the widest row in the first part of the head.
+	headW := 0
+	var headCx float64
+	for y := top; y < H && y < top+int(0.25*float64(H)); y++ {
+		if widths[y] > headW {
+			headW = widths[y]
+			headCx = float64(lefts[y]+rights[y]) / 2
+		}
+	}
+	if headW == 0 {
+		return silhouette{}
+	}
+	lo := top + int(0.55*float64(headW))
+	hi := top + int(1.6*float64(headW))
+	if hi >= H {
+		hi = H - 1
+	}
+	neck, best := -1, W+1
+	for y := lo; y <= hi; y++ {
+		if widths[y] > 0 && widths[y] < best {
+			best, neck = widths[y], y
+		}
+	}
+	if neck < 0 || neck <= top {
+		return silhouette{}
+	}
+	// The narrowest row can sit inside a long flat neck: take its middle.
+	end := neck
+	for end+1 <= hi && widths[end+1] <= best+best/50+1 {
+		end++
+	}
+	neck = (neck + end) / 2
+	return silhouette{top: top, neck: neck, cx: headCx, ok: true}
+}
+
+// The house look (the tool's AUTO.look): exposure +0.2, shadows +20,
+// highlights +5, plus auto levels.
+type tones struct{ exp, con, hil, sha, wht, blk float64 }
+
+var houseLook = tones{exp: 0.2, hil: 5, sha: 20}
+
+// toneValue is the tool's toneValue, on 0..255.
+func toneValue(v float64, t tones) float64 {
+	l := math.Min(1, (v/255)*math.Pow(2, t.exp*0.25))
+	l = 0.5 + (l-0.5)*(1+t.con/100*0.6)
+	l = math.Max(0, math.Min(1, l))
+	sh, hi := t.sha*0.009, t.hil*0.009
+	k := l + 0.25
+	if sh > 0 {
+		k = 1
+	}
+	l += sh * 0.5 * math.Pow(1-l, 2) * l * 4 * k
+	l += hi * 0.5 * math.Pow(l, 2) * (1 - l) * 4
+	l += t.wht / 100 * 0.35 * l * l
+	l += t.blk / 100 * 0.35 * (1 - l) * (1 - l)
+	return math.Max(0, math.Min(1, l)) * 255
+}
+
+// autoLevels is the tool's: blacks and whites bring the person's darkest
+// and brightest 1% near black and white, only as far as needed.
+func autoLevels(grays []float64, t tones) tones {
+	if len(grays) < 200 {
+		return t
+	}
+	s := append([]float64(nil), grays...)
+	sort.Float64s(s)
+	p1, p99 := s[int(0.01*float64(len(s)-1))], s[int(0.99*float64(len(s)-1))]
+	const lo, hi = 12.0, 238.0
+	best := math.Inf(1)
+	out := t
+	for blk := -30.0; blk <= 0; blk += 5 {
+		for wht := -20.0; wht <= 40; wht += 5 {
+			t.blk, t.wht = blk, wht
+			a, b := toneValue(p1, t), toneValue(p99, t)
+			sq := func(v float64) float64 { return v * v }
+			cost := sq(math.Max(0, a-lo)) + sq(math.Max(0, lo-4-a))*0.5 + sq(math.Max(0, hi-b)) + sq(math.Max(0, b-250))*2 + 0.4*(blk*blk+wht*wht)/25
+			if cost < best {
+				best, out = cost, t
+			}
+		}
+	}
+	return out
+}
+
+// grayTone turns a cut-out black and white (Rec.709) with the house look.
+func grayTone(f *fimg) *fimg {
+	out := newF(f.W, f.H)
+	var samples []float64
+	for i := 0; i < len(f.Pix); i += 4 * 5 {
+		if f.Pix[i+3] >= 0.98 {
+			samples = append(samples, 255*float64(0.2126*f.Pix[i]+0.7152*f.Pix[i+1]+0.0722*f.Pix[i+2]))
+		}
+	}
+	t := autoLevels(samples, houseLook)
+	var lut [256]float32
+	for v := 0; v < 256; v++ {
+		lut[v] = float32(math.Round(toneValue(float64(v), t)) / 255)
+	}
+	for i := 0; i < len(f.Pix); i += 4 {
+		g := 0.2126*f.Pix[i] + 0.7152*f.Pix[i+1] + 0.0722*f.Pix[i+2]
+		v := lut[int(math.Round(float64(clamp01(g))*255))]
+		out.Pix[i], out.Pix[i+1], out.Pix[i+2], out.Pix[i+3] = v, v, v, f.Pix[i+3]
+	}
+	return out
+}
+
+// composeHeadshot puts one or more cut-outs (in name order) on the circle.
+// It returns false when a silhouette can't be read.
+func composeHeadshot(c *circle, people []*fimg) (*image.NRGBA, bool) {
+	slots := slotsFor(len(people))
+	if slots == nil {
+		return nil, false
+	}
+	P := newF(hsSize, hsSize) // all people, placed
+	// Draw order: back first. Duo: the right one is drawn first, the
+	// first-named (left) in front, as in the tool's naming (front = first name).
+	order := make([]int, len(people))
+	for i := range order {
+		order[i] = len(people) - 1 - i
+	}
+	if len(people) == 3 {
+		order = []int{0, 1, 2} // the front-centre one last
+	}
+	for _, i := range order {
+		cut := people[i]
+		sil := readSilhouette(cut)
+		if !sil.ok {
+			return nil, false
+		}
+		s := slots[i]
+		k := s.Head / float64(sil.neck-sil.top)
+		w, h := int(math.Round(float64(cut.W)*k)), int(math.Round(float64(cut.H)*k))
+		if w < 1 || h < 1 {
+			return nil, false
+		}
+		placed := grayTone(cut).resize(w, h)
+		dx := int(math.Round(s.X - sil.cx*k))
+		dy := int(math.Round(s.Top - float64(sil.top)*k))
+		over(P, placed, dx, dy)
+	}
+	// Mask the people: the circle's alpha, plus everything above the cut line.
+	out := newF(hsSize, hsSize)
+	for y := 0; y < hsSize; y++ {
+		for x := 0; x < hsSize; x++ {
+			i := (y*hsSize + x) * 4
+			ca := c.img.Pix[i+3]
+			m := ca
+			if float64(y) < c.cutLine {
+				m = 1
+			}
+			pa := P.Pix[i+3] * m
+			// The circle with the people cut out of it, then the people on top:
+			// on the rim the colour comes from the people only.
+			cb := ca * (1 - P.Pix[i+3])
+			oa := pa + cb*(1-pa)
+			if oa <= 0 {
+				continue
+			}
+			for ch := 0; ch < 3; ch++ {
+				out.Pix[i+ch] = (P.Pix[i+ch]*pa + c.img.Pix[i+ch]*cb*(1-pa)) / oa
+			}
+			out.Pix[i+3] = oa
+		}
+	}
+	return out.toNRGBA(), true
+}

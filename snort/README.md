@@ -19,6 +19,24 @@ Push a website's lineup, or speaker headshots, without the sheets or GitHub. At 
 - When the colour is unclear, you pick where it goes. A file whose name is already on the site replaces it (the card says so).
 - **Add headshots** commits them, one commit per site.
 
+## Speakers
+
+The second tab, at `/snort/speakers`. Speakers who send a site's fast-track form, or confirm a talk on cfp.ninja, show up here within about a minute (SREday, LLMday and PLATFORMday; Conf42 and past events are left out). Snort checks the mailbox every minute through Snap's Google connection and only reads: the mail stays unread until the very end.
+
+**Add to the website** (or **Add all to the website** for an event) runs, per talk:
+
+1. **Headshot.** An existing headshot is reused: the talk's own file on any of the four sites (SREday, LLMday, PLATFORMday, PEC), the speaker's raw cut-out on Drive, or, for a solo speaker, their own file. Otherwise the headshot routine edits the photo with ElevenLabs (Seedream 5.5, 1:1, 2K, transparent background, two creations, the prompt in `prompt.go`). Snort cleans the cut-outs' edges (`defringe.go`: no bright line around hair and shoulders) and puts each on the SREday circle; the routine looks at both and picks one, or says neither works (then one more pair, then **Needs you**: use creation 1 or 2, or skip). A photo that does not show a person, or a face too small to keep the likeness, goes straight to Needs you.
+   - The picked raw cut-out (and the other one, as "(alt)") goes to a private Drive folder, "Snort raw headshots", through Snoop's Google connection. It is the source for every later headshot of that speaker.
+   - The headshot is made for every site on its own circle (`compose.go`, a port of the sites' /headshots look; framing measured on the sites' headshots) and committed only where it is missing. A headshot found on one site is moved onto the other circles with the recolour formula (`recolour.go`). PEC needs its own GitHub key (`Prompt-Engineering-Conference=<token>` in `SNORT_GITHUB_TOKENS`); without it the other sites still get theirs.
+   - Duos: each person is edited on their own, then both go on one circle (first-named on the left, `A & B.png`). Three or more people are only proposed: Marek clicks **Use it**.
+2. **Sheet.** A row at the bottom of the event's tab, written as plain text through Snap.
+3. **Push.** The event's lineup, through the Push button's own code. Only if the website matched the sheet before the new row: otherwise someone is typing, and the card asks Marek to check the tab and push. Add all pushes each event once.
+4. **Live.** The site build finished.
+5. **Onboarding.** The site's own onboarding form (`/<event>/onboarding/`) schedules the email an hour ahead: a Gmail draft, deleting it cancels the send.
+6. **Read.** Once the onboarding email is in Sent, the speaker's mail is marked read (never archived).
+
+Set up: `SNORT_ONBOARDING` (`sreday=<passphrase>,llmday=...,platformday=...`) for the onboarding form; the headshot routine's trigger id and token (the tab's **Set up the headshot routine**, or `SNORT_ROUTINE=trig_...:<token>`). The routine's own prompt only points it at `GET /snort/api/shots/queue` with Snort's bearer token; the instructions come with the queue. Mail, sheets and Drive come from Snap's and Snoop's Google connections.
+
 ## Log
 
 - The board's **Log** shows what happened, newest first: who pushed what and how it ended, headshot drops (sorted or turned away, by file name) and additions, refreshes, and when a website build went live or failed. Each entry links its commit.

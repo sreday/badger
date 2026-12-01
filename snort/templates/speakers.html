@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+{{template "head"}}
+<title>Speakers · Snort by Badger</title>
+<style>
+    {{template "css"}}
+    .lead { color: var(--muted); font-weight: 500; font-size: .92rem; margin-top: 2px; }
+    .warn { padding: 12px 16px; border-radius: 14px; background: #fef3c7; color: #92400e; font-weight: 700; font-size: .86rem; margin-bottom: 12px; }
+    .evhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+    .evhead h2 { margin: 0; display: inline; }
+    .evhead .sub { margin-left: 8px; }
+    .push { padding: 11px 22px; border-radius: 14px; font-weight: 800; font-size: .9rem; color: #fff; background: var(--bs); box-shadow: 0 8px 18px -10px rgba(20,28,37,.7); }
+    .push:hover { filter: brightness(1.08); }
+    .sp { display: grid; grid-template-columns: 72px 1fr auto; gap: 14px; align-items: center; margin-bottom: 10px; }
+    .sp .faces { display: flex; gap: 4px; }
+    .sp img.sq, .needs img { width: 72px; height: 72px; border-radius: 12px; object-fit: cover; display: block; background: #dde3ea; }
+    .sp .faces img.sq { width: 34px; height: 72px; }
+    .sp .faces img.sq:only-child { width: 72px; }
+    .sp .nophoto { width: 72px; height: 72px; border-radius: 12px; background: rgba(255,255,255,.6); border: 2px dashed rgba(20,28,37,.2); display: flex; align-items: center; justify-content: center; text-align: center; font-size: .66rem; font-weight: 800; color: var(--muted); cursor: pointer; }
+    .sp .nophoto:hover { background: #fff; }
+    .sp .t { font-size: .84rem; font-weight: 600; }
+    .meta { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
+    .src { font-size: .7rem; font-weight: 800; padding: 2px 9px; border-radius: 999px; background: #fff; border: 1px solid rgba(20,28,37,.12); color: var(--muted); }
+    a.src:hover { background: var(--bs); color: #fff; border-color: var(--bs); }
+    .steps { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 7px; }
+    .steps span { font-size: .68rem; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: #eef2f6; color: #64748b; }
+    .steps span.done { background: #dcfce7; color: #166534; }
+    .steps span.now { background: #fef3c7; color: #92400e; }
+    .steps span.bad { background: #fee2e2; color: #991b1b; }
+    .acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+    .note { font-size: .76rem; font-weight: 700; margin-top: 5px; }
+    .note.bad { color: #991b1b; }
+    .needs { grid-column: 1 / -1; display: flex; gap: 14px; flex-wrap: wrap; padding: 10px 0 2px; }
+    .needs .who { font-weight: 800; font-size: .8rem; width: 100%; }
+    .needs figure { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+    .needs figure img { width: 150px; height: 150px; }
+    .needs figcaption { font-size: .7rem; font-weight: 700; color: var(--muted); }
+    .added { width: 100%; border-collapse: collapse; font-size: .84rem; }
+    .added td { padding: 8px 10px; border-top: 1px solid rgba(20,28,37,.08); }
+    details.setup summary { cursor: pointer; font-weight: 800; }
+    details.setup code { font-size: .78rem; background: rgba(255,255,255,.8); padding: 2px 6px; border-radius: 6px; word-break: break-all; }
+    details.setup form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; margin-top: 10px; }
+    @media (max-width: 700px) { .sp { grid-template-columns: 72px 1fr; } .acts { grid-column: 1 / -1; justify-content: flex-start; } details.setup form { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="sweep"></div>
+{{template "nav" "speakers"}}
+<main>
+    <div id="problems"></div>
+    <section class="panel glass" id="intro">
+        <div class="evhead">
+            <div><h2>Speakers</h2><span class="sub" id="count"></span></div>
+            <button type="button" class="ghost" id="refresh">Look for new mail</button>
+        </div>
+        <p class="lead">Fast-track forms and cfp.ninja confirmations land here within a minute. Add to the website makes the headshot (all four sites), puts the talk at the bottom of the event's tab, pushes the lineup, schedules the onboarding email an hour ahead (a Gmail draft: delete it to cancel), and marks the mail read once both went out.</p>
+    </section>
+    <div id="events"></div>
+    <section class="panel glass" id="addedbox" hidden>
+        <h2>Added</h2>
+        <table class="added" id="added"></table>
+    </section>
+    <section class="panel glass">
+        <details class="setup">
+            <summary>Set up the headshot routine</summary>
+            <p class="lead">A Claude Code routine ("Snort: headshots", with the ElevenLabs connector) edits the photos. Its prompt only says: work the queue at <code>{{.Base}}/api/shots/queue</code> with the header <code>Authorization: Bearer {{.Token}}</code>, following the instructions the queue returns. Add an API trigger to the routine and paste its id and token here; Snort starts it when a photo waits.</p>
+            <form method="post" action="admin/speakers/routine" id="routineform">
+                <input type="text" name="trigger" placeholder="trig_..." value="{{.V.Routine.Trigger}}">
+                <input type="text" name="token" placeholder="the trigger's token">
+                <button class="open">Save</button>
+            </form>
+        </details>
+    </section>
+</main>
+<input type="file" id="photopick" accept="image/*" hidden>
+<div id="toast"></div>
+<script>
+(function () {
+    function toast(t) { var el = document.getElementById('toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(function () { el.classList.remove('on'); }, 4200); }
+    function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : s; return d.innerHTML; }
+    function post(url, data) {
+        var f = new FormData(); Object.keys(data).forEach(function (k) { [].concat(data[k]).forEach(function (v) { f.append(k, v); }); });
+        return fetch(url, { method: 'POST', body: f, credentials: 'same-origin' }).then(function (r) { return r.json(); });
+    }
+    var stateWords = { waiting: 'waiting', working: 'working', needs: 'needs you', done: 'added' };
+    var stateCls = { waiting: 'off', working: 'wait', needs: 'bad', done: 'ok' };
+
+    function card(c) {
+        var faces = c.People.map(function (p, i) {
+            return p.Photo ? '<img class="sq" src="' + esc(p.Photo) + '" alt="">'
+                : '<div class="nophoto" data-photo="' + esc(c.ID) + '" data-person="' + i + '">drop a photo</div>';
+        }).join('');
+        var names = c.People.map(function (p) { return esc(p.Name) + (p.Company ? ' <span class="pe">· ' + esc(p.Company) + '</span>' : ''); }).join(' & ');
+        var acts = '';
+        if (c.State === 'waiting') acts = '<button class="open" data-add="' + esc(c.ID) + '">Add to the website</button><button class="ghost" data-skip="' + esc(c.ID) + '">Skip</button>';
+        else if (c.State === 'needs') acts = '<button class="ghost" data-retry="' + esc(c.ID) + '">Try again</button><button class="ghost" data-skip="' + esc(c.ID) + '">Skip</button>';
+        var steps = c.State === 'waiting' ? '' : '<div class="steps">' + c.Steps.map(function (s) { return '<span class="' + s.State + '">' + esc(s.Name) + '</span>'; }).join('') + '</div>';
+        var note = c.Note ? '<div class="note' + (c.State === 'needs' ? ' bad' : '') + '">' + esc(c.Note) + '</div>' : '';
+        var needs = '';
+        c.People.forEach(function (p, i) {
+            if (!p.Creations || !p.Creations.length) return;
+            needs += '<div class="needs"><div class="who">' + esc(p.Name) + (p.Reasons ? ': ' + esc(p.Reasons) : '') + '</div>' +
+                (p.Photo ? '<figure><img src="' + esc(p.Photo) + '" alt=""><figcaption>Original</figcaption></figure>' : '') +
+                p.Creations.map(function (u, n) {
+                    return '<figure><img src="' + esc(u) + '" alt=""><figcaption>Creation ' + (n + 1) + '</figcaption><button class="ghost" data-use="' + esc(c.ID) + '" data-person="' + i + '" data-n="' + n + '">Use creation ' + (n + 1) + '</button></figure>';
+                }).join('') + '</div>';
+            if (!p.Creations.length && p.Reasons && c.State === 'needs') needs += '<div class="needs"><div class="who">' + esc(p.Name) + ': ' + esc(p.Reasons) + '</div></div>';
+        });
+        if (c.Proposal && c.State === 'needs') needs += '<div class="needs"><figure><img src="' + esc(c.Proposal) + '" alt=""><figcaption>Proposed headshot</figcaption><button class="ghost" data-proposal="' + esc(c.ID) + '">Use it</button></figure></div>';
+        return '<div class="pill sp" data-card="' + esc(c.ID) + '"><div class="faces">' + faces + '</div><div>' +
+            '<div class="pn">' + names + '</div><div class="t">' + esc(c.Title) + '</div>' +
+            '<div class="meta"><span class="src">' + esc(c.Source) + '</span><a class="src" href="' + esc(c.Gmail) + '" target="_blank" rel="noopener">Gmail ↗</a>' +
+            '<span class="phase ' + (stateCls[c.State] || 'off') + '">' + esc(stateWords[c.State] || c.State) + '</span></div>' + steps + note + '</div>' +
+            '<div class="acts">' + acts + '</div>' + needs + '</div>';
+    }
+
+    var last = '';
+    function draw(v) {
+        var key = JSON.stringify(v);
+        if (key === last) return;
+        last = key;
+        document.getElementById('problems').innerHTML = (v.Problems || []).map(function (p) { return '<div class="warn">' + esc(p) + '</div>'; }).join('');
+        var waiting = 0;
+        document.getElementById('events').innerHTML = (v.Waiting || []).map(function (g) {
+            waiting += g.Waiting;
+            return '<section class="panel glass b-' + esc(g.Brand) + '"><div class="evhead"><div><h2>' + esc(g.Event) + '</h2>' +
+                (g.Waiting ? '<span class="sub">' + g.Waiting + ' waiting</span>' : '') + '</div>' +
+                (g.Waiting > 1 ? '<button class="push" data-addall="' + esc(g.EventID) + '">Add all to the website</button>' : '') + '</div>' +
+                g.Cards.map(card).join('') + '</section>';
+        }).join('') || '<section class="panel glass"><div class="blank">No speakers waiting.</div></section>';
+        document.getElementById('count').textContent = waiting ? waiting + ' waiting' : '';
+        document.title = (waiting ? '(' + waiting + ') ' : '') + 'Speakers · Snort by Badger';
+        var added = v.Added || [];
+        document.getElementById('addedbox').hidden = !added.length;
+        document.getElementById('added').innerHTML = added.map(function (c) {
+            return '<tr><td><b>' + c.People.map(function (p) { return esc(p.Name); }).join(' & ') + '</b></td><td>' + esc(c.Event) + '</td><td><span class="phase ok">on the website</span> <span class="phase ok">onboarding sent</span> <span class="phase ok">email read</span></td></tr>';
+        }).join('');
+    }
+    function load() {
+        fetch('api/speakers', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(draw).catch(function () {});
+    }
+    load();
+    setInterval(function () { if (!document.hidden) load(); }, 10000);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) load(); });
+
+    var photoFor = null;
+    document.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-add],[data-addall],[data-skip],[data-retry],[data-use],[data-proposal],[data-photo]');
+        if (!b) return;
+        var a = b.dataset;
+        if (a.photo) { photoFor = { id: a.photo, person: a.person }; document.getElementById('photopick').click(); return; }
+        b.disabled = true;
+        var req = a.add ? post('admin/speakers/add', { id: a.add }).then(function () { toast('Adding to the website'); })
+            : a.addall ? post('admin/speakers/add', { event: a.addall }).then(function (j) { toast('Adding ' + j.added + ' speakers'); })
+            : a.skip ? post('admin/speakers/skip', { id: a.skip }).then(function () { toast('Skipped'); })
+            : a.retry ? post('admin/speakers/retry', { id: a.retry }).then(function () { toast('Trying again'); })
+            : a.proposal ? post('admin/speakers/use', { id: a.proposal, proposal: '1' }).then(function () { toast('Using the proposed headshot'); })
+            : post('admin/speakers/use', { id: a.use, person: a.person, n: a.n }).then(function () { toast('Using creation ' + (+a.n + 1)); });
+        req.catch(function () { toast('That did not work, try again'); }).then(function () { b.disabled = false; last = ''; load(); });
+    });
+    document.getElementById('photopick').addEventListener('change', function () {
+        var f = this.files && this.files[0];
+        if (!f || !photoFor) return;
+        var fd = new FormData(); fd.append('id', photoFor.id); fd.append('person', photoFor.person); fd.append('photo', f);
+        fetch('admin/speakers/photo', { method: 'POST', body: fd, credentials: 'same-origin' }).then(function () { toast('Photo in'); last = ''; load(); });
+        this.value = '';
+    });
+    document.getElementById('refresh').addEventListener('click', function () {
+        post('admin/speakers/refresh', {}).then(function () { toast('Looking for new mail'); setTimeout(load, 8000); });
+    });
+    document.getElementById('routineform').addEventListener('submit', function (e) {
+        e.preventDefault();
+        var f = new FormData(this);
+        fetch('admin/speakers/routine', { method: 'POST', body: f, credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (j) { toast(j.error || 'Saved'); });
+    });
+})();
+</script>
+</body>
+</html>

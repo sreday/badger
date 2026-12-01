@@ -1,0 +1,133 @@
+package snort
+
+// Edge clean-up of an AI cut-out (Marek 2026-11-30: "photos edited with
+// Seedream often come with a thin line of bright pixels on the edge, clean
+// these up"). On the brand circle, in black and white, a light rim around
+// the hair and shoulders stands out. Three steps, in order:
+//
+//  1. Colour pull-in: every edge pixel (see-through at all, or within
+//     edgeBand pixels of the see-through area) takes its colour from the
+//     nearest fully solid pixels inside the person. The alpha is kept, so
+//     thin hair stays, but it loses the light halo it carried.
+//  2. Bright-line check: an edge pixel that is still clearly brighter than
+//     the solid pixels just inside it is darkened to match them.
+//  3. Choke: only where step 2 found a bright line, the alpha is pulled in
+//     by about a pixel. Hair elsewhere keeps its full softness.
+
+const (
+	edgeBand   = 3    // pixels from the see-through area that count as edge
+	solidAlpha = 0.98 // alpha from which a pixel counts as solid inside
+	brightGap  = 0.12 // luminance (0..1) above the inside that counts as a bright line
+	pullRadius = 6    // how far to look inside for solid colour
+	chokeBy    = 0.55 // alpha kept on a bright-line pixel (about one pixel pulled in)
+)
+
+func lum(p []float32) float32 { return 0.2126*p[0] + 0.7152*p[1] + 0.0722*p[2] }
+
+// defringe cleans the edge of a cut-out in place and returns how many edge
+// pixels it changed (for the tests and the log).
+func defringe(f *fimg) int {
+	W, H := f.W, f.H
+	alpha := func(x, y int) float32 { return f.Pix[(y*W+x)*4+3] }
+	// Distance (in pixels, chessboard) to the nearest pixel that is not solid.
+	const far = 1 << 20
+	dist := make([]int, W*H)
+	queue := make([]int, 0, W*H/8)
+	for y := 0; y < H; y++ {
+		for x := 0; x < W; x++ {
+			if alpha(x, y) < solidAlpha {
+				dist[y*W+x] = 0
+				queue = append(queue, y*W+x)
+			} else {
+				dist[y*W+x] = far
+			}
+		}
+	}
+	for qi := 0; qi < len(queue); qi++ {
+		i := queue[qi]
+		x, y := i%W, i/W
+		d := dist[i]
+		if d >= pullRadius+edgeBand {
+			continue
+		}
+		for dy := -1; dy <= 1; dy++ {
+			for dx := -1; dx <= 1; dx++ {
+				nx, ny := x+dx, y+dy
+				if nx < 0 || ny < 0 || nx >= W || ny >= H {
+					continue
+				}
+				j := ny*W + nx
+				if dist[j] > d+1 {
+					dist[j] = d + 1
+					queue = append(queue, j)
+				}
+			}
+		}
+	}
+	isEdge := func(i int) bool { return f.Pix[i*4+3] > 0.004 && dist[i] <= edgeBand }
+	isInside := func(i int) bool { return dist[i] > edgeBand && dist[i] <= edgeBand+pullRadius }
+
+	// The colour of the solid inside near each edge pixel: average of inside
+	// pixels within pullRadius, weighted towards the closest.
+	orig := make([]float32, len(f.Pix))
+	copy(orig, f.Pix)
+	changed := 0
+	for y := 0; y < H; y++ {
+		for x := 0; x < W; x++ {
+			i := y*W + x
+			if !isEdge(i) {
+				continue
+			}
+			var acc [3]float32
+			var wsum float32
+			r := pullRadius + edgeBand
+			for dy := -r; dy <= r; dy++ {
+				ny := y + dy
+				if ny < 0 || ny >= H {
+					continue
+				}
+				for dx := -r; dx <= r; dx++ {
+					nx := x + dx
+					if nx < 0 || nx >= W {
+						continue
+					}
+					j := ny*W + nx
+					if !isInside(j) {
+						continue
+					}
+					w := 1 / float32(1+dx*dx+dy*dy)
+					p := orig[j*4:]
+					acc[0] += p[0] * w
+					acc[1] += p[1] * w
+					acc[2] += p[2] * w
+					wsum += w
+				}
+			}
+			if wsum == 0 {
+				continue // a thin bit (hair) with no solid inside nearby: leave it
+			}
+			in := []float32{acc[0] / wsum, acc[1] / wsum, acc[2] / wsum}
+			p := f.Pix[i*4:]
+			// 1. pull the colour in; the more see-through, the more of the inside colour.
+			a := p[3]
+			mix := float32(1)
+			if a >= solidAlpha {
+				mix = 0.6 // solid edge pixels keep some of their own detail
+			}
+			for c := 0; c < 3; c++ {
+				p[c] = p[c]*(1-mix) + in[c]*mix
+			}
+			// 2 + 3. a bright line that survives is darkened and choked.
+			if lum(orig[i*4:]) > lum(in)+brightGap {
+				for c := 0; c < 3; c++ {
+					p[c] = in[c]
+				}
+				if dist[i] <= 1 {
+					p[3] = a * chokeBy
+				}
+			}
+			changed++
+		}
+	}
+	return changed
+}

@@ -1,0 +1,1005 @@
+package snort
+
+import (
+	"bytes"
+	"fmt"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	"image/png"
+	"log"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	_ "golang.org/x/image/webp"
+
+	"github.com/sreday/badger/bridge"
+)
+
+// The Speakers tab (Marek 2026-11-30): speakers who sent a fast track or
+// confirmed on cfp.ninja show up here within a minute; "Add to the website"
+// (or "Add all") runs the rest:
+//
+//  1. headshot: an existing one is reused (any of the four sites, or the
+//     raw store on Drive); otherwise the Claude routine edits the photo
+//     with ElevenLabs (two creations), Snort cleans the edge and puts both
+//     on the circle, Claude picks the better one (or Needs you). The raw
+//     cut-out goes to the private Drive store; the headshot goes to all four
+//     sites, each on its own circle, only where it is missing.
+//  2. sheet: a row at the bottom of the event's tab in the WWW sheet.
+//  3. push: the event's lineup goes to the website through Snort's own push
+//     (one push per event for Add all), but only when the website matched
+//     the sheet before the new rows: otherwise someone is typing.
+//  4. live: the site build is live.
+//  5. onboarding: the site's onboarding email, scheduled an hour ahead (a
+//     Gmail draft: deleting it cancels it).
+//  6. read: once the onboarding email went out and the speaker is on the
+//     website, the speaker's mail is marked read. Never archived.
+//
+// The repo is public: no names, emails or mail content in logs or tests.
+
+// Talk states.
+const (
+	tWaiting = "waiting" // on the tab, nobody clicked yet
+	tWorking = "working" // Add was clicked: the steps run
+	tNeeds   = "needs"   // stuck: Marek decides (pictures, a refused push, ...)
+	tDone    = "done"
+	tSkipped = "skipped"
+)
+
+// Steps, in order.
+var talkSteps = []string{"headshot", "sheet", "push", "live", "onboarding", "sent", "read"}
+
+// talk is one mail on the tab.
+type talk struct {
+	ID        string    `json:"id"` // the mail's message id
+	Thread    string    `json:"thread"`
+	Source    string    `json:"source"` // fasttrack, cfpninja
+	EventID   string    `json:"event_id"`
+	EventName string    `json:"event_name"`
+	Brand     string    `json:"brand"`
+	Title     string    `json:"title"`
+	Abstract  string    `json:"abstract"`
+	People    []person  `json:"people"`
+	At        time.Time `json:"at"`
+
+	State   string    `json:"state"`
+	Step    string    `json:"step,omitempty"`
+	Note    string    `json:"note,omitempty"`
+	Batch   string    `json:"batch,omitempty"` // Add all: the talks pushed together
+	Updated time.Time `json:"updated"`
+
+	Shots     []shotJob `json:"shots,omitempty"`     // one per person
+	Photo     string    `json:"photo,omitempty"`     // the headshot's file name, "A & B.png"
+	OnFile    []string  `json:"on_file,omitempty"`   // brands that had it already
+	Shipped   []string  `json:"shipped,omitempty"`   // brands it was added to
+	Proposal  bool      `json:"proposal,omitempty"`  // 3+ people: the composite waits for Marek
+	Synced    *bool     `json:"synced,omitempty"`    // the website matched the sheet before the row
+	SheetRow  int       `json:"sheet_row,omitempty"` // 0 = not yet
+	Commit    string    `json:"commit,omitempty"`
+	OnbDue    time.Time `json:"onb_due,omitempty"`
+	OnbSentAt time.Time `json:"onb_sent_at,omitempty"`
+	ReadAt    time.Time `json:"read_at,omitempty"`
+}
+
+// shotJob is the headshot work for one person.
+type shotJob struct {
+	State     string    `json:"state"` // onfile, raw, queued, editing, checking, picked, needs
+	Tries     int       `json:"tries,omitempty"`
+	Creations int       `json:"creations,omitempty"` // how many cut-outs are on disk
+	Pick      int       `json:"pick"`                // the chosen creation, -1 = none
+	Reasons   string    `json:"reasons,omitempty"`
+	Fired     time.Time `json:"fired,omitempty"`
+}
+
+// speakersState is what Snort keeps in DataDir/snort/speakers.json.
+type speakersState struct {
+	Talks   []*talk         `json:"talks"`
+	Seen    map[string]bool `json:"seen"` // message ids already looked at
+	History string          `json:"history,omitempty"`
+	Swept   time.Time       `json:"swept,omitempty"`
+	Skipped int             `json:"skipped,omitempty"` // mails for unknown, past or Conf42 events
+	Routine routineState    `json:"routine"`
+}
+
+type speakers struct {
+	mu   sync.Mutex
+	st   speakersState
+	kick chan struct{}
+
+	mail  bridge.SpeakerMail
+	sheet bridge.LineupSheet
+	raw   bridge.RawStore
+}
+
+// SetSpeakerTools hands Snort the views of Snap (mail, sheets) and Snoop
+// (Drive). Snout calls it at start.
+func (s *Server) SetSpeakerTools(mail bridge.SpeakerMail, sheet bridge.LineupSheet, raw bridge.RawStore) {
+	s.sp.mail, s.sp.sheet, s.sp.raw = mail, sheet, raw
+}
+
+func (s *Server) speakersPath() string { return filepath.Join(s.dir, "speakers.json") }
+func (s *Server) talkDir(id string) string {
+	return filepath.Join(s.dir, "speakers", safeFile(id))
+}
+
+func safeFile(id string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' {
+			return r
+		}
+		return '_'
+	}, id)
+}
+
+func (s *Server) loadSpeakers() {
+	readJSON(s.speakersPath(), &s.sp.st)
+	if s.sp.st.Seen == nil {
+		s.sp.st.Seen = map[string]bool{}
+	}
+	// SNORT_ROUTINE="trig_...:<token>" sets the headshot routine up from the env.
+	if v := os.Getenv("SNORT_ROUTINE"); v != "" && s.sp.st.Routine.Trigger == "" {
+		if trig, tok, ok := strings.Cut(v, ":"); ok {
+			s.sp.st.Routine.Trigger, s.sp.st.Routine.FireToken = strings.TrimSpace(trig), strings.TrimSpace(tok)
+		}
+	}
+	s.sp.kick = make(chan struct{}, 1)
+}
+
+// saveSpeakersLocked writes the state; the caller holds sp.mu.
+func (s *Server) saveSpeakersLocked() {
+	writeJSON(s.speakersPath(), s.sp.st)
+}
+
+func (s *Server) kickSpeakers() {
+	select {
+	case s.sp.kick <- struct{}{}:
+	default:
+	}
+}
+
+// startSpeakers runs the intake every minute and the steps whenever there
+// is work.
+func (s *Server) startSpeakers() {
+	go func() {
+		time.Sleep(20 * time.Second)
+		for {
+			s.intake(false)
+			time.Sleep(time.Minute)
+		}
+	}()
+	go func() {
+		for {
+			s.runSteps()
+			select {
+			case <-s.sp.kick:
+			case <-time.After(30 * time.Second):
+			}
+		}
+	}()
+}
+
+// --- Intake -------------------------------------------------------------------
+
+const (
+	intakeRecent = "newer_than:2d"
+	intakeSweep  = "newer_than:14d"
+)
+
+func intakeQuery(window string) string {
+	return `(subject:"fast track" OR (from:notifications@updates.cfp.ninja subject:"confirmed")) ` + window
+}
+
+// intake reads new speaker mails. Every minute it only asks whether the
+// mailbox changed; once an hour (or on Refresh) it looks two weeks back.
+func (s *Server) intake(sweep bool) {
+	if s.sp.mail == nil || s.sp.mail.MailReady() != "" {
+		return
+	}
+	now := s.now()
+	s.sp.mu.Lock()
+	if now.Sub(s.sp.st.Swept) > time.Hour {
+		sweep = true
+	}
+	last := s.sp.st.History
+	s.sp.mu.Unlock()
+	hist, err := s.sp.mail.MailboxHistory()
+	if err != nil {
+		return
+	}
+	if !sweep && hist == last {
+		return
+	}
+	window, max := intakeRecent, 30
+	if sweep {
+		window, max = intakeSweep, 120
+	}
+	msgs, err := s.sp.mail.SpeakerMails(intakeQuery(window), max)
+	if err != nil {
+		log.Printf("snort: speakers: reading mail failed")
+		return
+	}
+	added := 0
+	for _, m := range msgs {
+		s.sp.mu.Lock()
+		seen := s.sp.st.Seen[m.ID]
+		s.sp.mu.Unlock()
+		if seen {
+			continue
+		}
+		t, why := s.readSubmission(m)
+		s.sp.mu.Lock()
+		s.sp.st.Seen[m.ID] = true
+		if t != nil {
+			s.sp.st.Talks = append(s.sp.st.Talks, t)
+			added++
+		} else if why == "skip" {
+			s.sp.st.Skipped++
+		}
+		s.sp.mu.Unlock()
+	}
+	s.sp.mu.Lock()
+	s.sp.st.History = hist
+	if sweep {
+		s.sp.st.Swept = now
+	}
+	s.saveSpeakersLocked()
+	s.sp.mu.Unlock()
+	if added > 0 {
+		log.Printf("snort: speakers: %d new", added)
+	}
+}
+
+// readSubmission turns a mail into a talk on the tab, or says why not:
+// "skip" (not ours: unknown, past or Conf42 event) or "known" (already on
+// the lineup, or a reply in an old thread).
+func (s *Server) readSubmission(m bridge.SpeakerMessage) (*talk, string) {
+	source, _, evName, ok := parseSubject(m.Subject)
+	if !ok {
+		return nil, "known"
+	}
+	ev, ok := s.eventByName(evName)
+	if !ok || ev.Brand == "conf42" || !ev.Upcoming(s.now()) {
+		return nil, "skip"
+	}
+	title, abstract, people := parseBody(m.Text)
+	if len(people) == 0 {
+		return nil, "known"
+	}
+	var files []mailFile
+	for _, f := range m.Files {
+		files = append(files, mailFile{Name: f.Name, MIME: f.MIME, ID: f.ID})
+	}
+	matchPhotos(people, files)
+	// Already on the lineup (the website's file or the sheet's tab)?
+	if s.onLineup(ev, people) {
+		return nil, "known"
+	}
+	t := &talk{ID: m.ID, Thread: m.ThreadID, Source: source, EventID: ev.ID, EventName: ev.Name, Brand: ev.Brand,
+		Title: title, Abstract: abstract, People: people, At: m.At, State: tWaiting, Updated: s.now()}
+	// The photos, kept with the talk.
+	dir := s.talkDir(t.ID)
+	os.MkdirAll(dir, 0o700)
+	for i, p := range people {
+		if p.Photo == "" {
+			continue
+		}
+		data, err := s.sp.mail.Attachment(m.ID, p.Photo)
+		if err != nil || len(data) == 0 {
+			t.People[i].Photo = ""
+			continue
+		}
+		os.WriteFile(filepath.Join(dir, fmt.Sprintf("original-%d", i)), data, 0o600)
+	}
+	return t, ""
+}
+
+func (s *Server) eventByName(name string) (Event, bool) {
+	want := eventKey(name)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, l := range s.events {
+		for _, ev := range l {
+			if eventKey(ev.Name) == want {
+				return ev, true
+			}
+		}
+	}
+	return Event{}, false
+}
+
+// onLineup: every speaker of the talk is already named on the website's
+// lineup or the sheet's tab.
+func (s *Server) onLineup(ev Event, people []person) bool {
+	names := map[string]bool{}
+	if data, err := s.gh.raw(ev.Repo, ev.File); err == nil {
+		for _, n := range lineupNames(data) {
+			names[normName(n)] = true
+		}
+	}
+	if s.sp.sheet != nil && s.sp.sheet.SheetReady() == "" {
+		if header, rows, err := s.sp.sheet.TalkRows(ev.ID); err == nil {
+			col := colIndex(header, "name")
+			for _, r := range rows {
+				if col >= 0 && col < len(r) {
+					for _, n := range splitNames(r[col]) {
+						names[normName(n)] = true
+					}
+				}
+			}
+		}
+	}
+	for _, p := range people {
+		if !names[normName(p.Name)] {
+			return false
+		}
+	}
+	return true
+}
+
+func lineupNames(data []byte) []string {
+	header, rows, err := parseCSV(data)
+	if err != nil {
+		return nil
+	}
+	col := colIndex(header, "name")
+	var out []string
+	for _, r := range rows {
+		if col >= 0 && col < len(r) {
+			out = append(out, splitNames(r[col])...)
+		}
+	}
+	return out
+}
+
+func colIndex(header []string, name string) int {
+	for i, h := range header {
+		if strings.EqualFold(strings.TrimSpace(h), name) {
+			return i
+		}
+	}
+	return -1
+}
+
+// splitNames splits "A & B", "A and B", "A, B & C".
+func splitNames(s string) []string {
+	s = strings.NewReplacer(" and ", " & ", ", ", " & ").Replace(s)
+	var out []string
+	for _, p := range strings.Split(s, "&") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// --- Add ----------------------------------------------------------------------
+
+// addTalks starts the steps for the given talks (one batch: one push per
+// event at the end).
+func (s *Server) addTalks(ids []string) int {
+	batch := newID()
+	n := 0
+	s.sp.mu.Lock()
+	for _, t := range s.sp.st.Talks {
+		for _, id := range ids {
+			if t.ID == id && (t.State == tWaiting || t.State == tNeeds && t.Step == "") {
+				t.State, t.Step, t.Note, t.Batch, t.Updated = tWorking, "headshot", "", batch, s.now()
+				n++
+			}
+		}
+	}
+	s.saveSpeakersLocked()
+	s.sp.mu.Unlock()
+	s.kickSpeakers()
+	return n
+}
+
+func (s *Server) talkByID(id string) *talk {
+	for _, t := range s.sp.st.Talks {
+		if t.ID == id {
+			return t
+		}
+	}
+	return nil
+}
+
+// --- The steps ----------------------------------------------------------------
+
+// runSteps moves every working talk on as far as it can go now.
+func (s *Server) runSteps() {
+	s.sp.mu.Lock()
+	var work []string
+	for _, t := range s.sp.st.Talks {
+		if t.State == tWorking {
+			work = append(work, t.ID)
+		}
+	}
+	s.sp.mu.Unlock()
+	for _, id := range work {
+		for i := 0; i < len(talkSteps); i++ {
+			if !s.step(id) {
+				break
+			}
+		}
+	}
+	s.fireRoutineIfNeeded()
+}
+
+// step runs the talk's current step once; true when it moved on.
+func (s *Server) step(id string) bool {
+	s.sp.mu.Lock()
+	t := s.talkByID(id)
+	if t == nil || t.State != tWorking {
+		s.sp.mu.Unlock()
+		return false
+	}
+	cp := *t
+	s.sp.mu.Unlock()
+
+	next, note, stuck := "", "", false
+	switch cp.Step {
+	case "headshot":
+		next, note, stuck = s.stepHeadshot(&cp)
+	case "sheet":
+		next, note, stuck = s.stepSheet(&cp)
+	case "push":
+		next, note, stuck = s.stepPush(&cp)
+	case "live":
+		next, note, stuck = s.stepLive(&cp)
+	case "onboarding":
+		next, note, stuck = s.stepOnboarding(&cp)
+	case "sent":
+		next, note, stuck = s.stepSent(&cp)
+	case "read":
+		next, note, stuck = s.stepRead(&cp)
+	}
+
+	s.sp.mu.Lock()
+	defer s.sp.mu.Unlock()
+	t = s.talkByID(id)
+	if t == nil || t.State != tWorking {
+		return false
+	}
+	// Keep what the step learned (the step works on a copy).
+	keep := t.State
+	*t = cp
+	t.State = keep
+	t.Note = note
+	t.Updated = s.now()
+	switch {
+	case stuck:
+		t.State = tNeeds
+	case next == "done":
+		t.State, t.Step = tDone, ""
+	case next != "":
+		t.Step = next
+	}
+	s.saveSpeakersLocked()
+	return next != "" && !stuck && t.State == tWorking
+}
+
+// headshotName is the file name of the talk's headshot: "A & B.png".
+func (t *talk) headshotName() string {
+	var names []string
+	for _, p := range t.People {
+		names = append(names, strings.TrimSpace(p.Name))
+	}
+	if len(names) > 2 {
+		return strings.Join(names[:len(names)-1], ", ") + " & " + names[len(names)-1] + ".png"
+	}
+	return strings.Join(names, " & ") + ".png"
+}
+
+// The four sites a headshot goes to (democratised headshots, PEC included
+// since 2026-11-30).
+var headshotSites = []string{"sreday", "llmday", "platformday", "pec"}
+
+var headshotRepos = map[string]string{
+	"sreday": "sreday/sreday", "llmday": "sreday/llmday", "platformday": "sreday/platformday",
+	"pec": "Prompt-Engineering-Conference/2026.promptengineering.rocks",
+}
+
+func (s *Server) circleOf(brand string) (*circle, error) {
+	s.circlesMu.Lock()
+	defer s.circlesMu.Unlock()
+	if c := s.circles[brand]; c != nil {
+		return c, nil
+	}
+	data, err := s.gh.raw(headshotRepos[brand], "home/assets/images/headshot-circle.png")
+	if err != nil {
+		return nil, fmt.Errorf("could not read the %s circle", brand)
+	}
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("the %s circle is not a PNG", brand)
+	}
+	if s.circles == nil {
+		s.circles = map[string]*circle{}
+	}
+	s.circles[brand] = newCircle(img)
+	return s.circles[brand], nil
+}
+
+// existingHeadshots: which sites already have the file, and its bytes from
+// one of them.
+func (s *Server) existingHeadshots(name string) (have []string, data []byte, from string) {
+	for _, b := range headshotSites {
+		if d, err := s.gh.raw(headshotRepos[b], "speakers/"+name); err == nil && len(d) > 0 {
+			have = append(have, b)
+			if data == nil {
+				data, from = d, b
+			}
+		}
+	}
+	return
+}
+
+// stepHeadshot: reuse, recolour, or edit with the routine and compose.
+func (s *Server) stepHeadshot(t *talk) (next, note string, stuck bool) {
+	name := t.headshotName()
+	t.Photo = name
+	dir := s.talkDir(t.ID)
+
+	// 1. The talk's own file on any site: reuse and fill in the others.
+	if t.Shots == nil {
+		have, data, from := s.existingHeadshots(name)
+		if data != nil {
+			t.OnFile = have
+			if err := s.shipRecoloured(t, name, data, from, have); err != nil {
+				return "", err.Error(), true
+			}
+			return "sheet", "", false
+		}
+		t.Shots = make([]shotJob, len(t.People))
+		for i := range t.Shots {
+			t.Shots[i].Pick = -1
+		}
+	}
+
+	// 2. Each person: a raw cut-out from Drive, else the routine.
+	for i := range t.People {
+		j := &t.Shots[i]
+		if j.State == "raw" || j.State == "picked" {
+			continue
+		}
+		if j.State == "" {
+			if s.sp.raw != nil && s.sp.raw.RawReady() == "" {
+				if data, ok, err := s.sp.raw.FindRaw(strings.TrimSpace(t.People[i].Name)); err == nil && ok {
+					os.WriteFile(filepath.Join(dir, fmt.Sprintf("raw-%d.png", i)), data, 0o600)
+					j.State = "raw"
+					continue
+				}
+			}
+			// A solo speaker with a site headshot but no raw: recolour it.
+			if len(t.People) == 1 {
+				if have, data, from := s.existingHeadshots(strings.TrimSpace(t.People[i].Name) + ".png"); data != nil {
+					t.OnFile = have
+					if err := s.shipRecoloured(t, name, data, from, have); err != nil {
+						return "", err.Error(), true
+					}
+					return "sheet", "", false
+				}
+			}
+			if _, err := os.Stat(filepath.Join(dir, fmt.Sprintf("original-%d", i))); err != nil {
+				return "", fmt.Sprintf("%s sent no photo: drop one on the card.", firstName(t.People[i].Name)), true
+			}
+			j.State = "queued"
+		}
+		if j.State == "needs" {
+			return "", "The pictures need you.", true
+		}
+	}
+	for _, j := range t.Shots {
+		if j.State != "raw" && j.State != "picked" {
+			return "", "editing the photo", false // the routine is on it
+		}
+	}
+
+	// 3. All raw cut-outs are here: compose for every site.
+	var cuts []*fimg
+	for i := range t.People {
+		f, err := loadPNG(filepath.Join(dir, fmt.Sprintf("raw-%d.png", i)))
+		if err != nil {
+			return "", "A raw cut-out is missing.", true
+		}
+		cuts = append(cuts, f)
+	}
+	if len(cuts) > 2 && !t.Proposal {
+		t.Proposal = true
+		if out, err := s.composeFor(t, "sreday", cuts); err == nil {
+			os.WriteFile(filepath.Join(dir, "proposal.png"), out, 0o600)
+		}
+		return "", "Three or more people: look at the proposed headshot.", true
+	}
+	if err := s.shipComposed(t, name, cuts); err != nil {
+		return "", err.Error(), true
+	}
+	return "sheet", "", false
+}
+
+func loadPNG(p string) (*fimg, error) {
+	f, err := os.Open(p)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		return nil, err
+	}
+	return toF(img), nil
+}
+
+func (s *Server) composeFor(t *talk, brand string, cuts []*fimg) ([]byte, error) {
+	c, err := s.circleOf(brand)
+	if err != nil {
+		return nil, err
+	}
+	img, ok := composeHeadshot(c, cuts)
+	if !ok {
+		return nil, fmt.Errorf("Snort could not read the outline of a cut-out.")
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// shipComposed makes the headshot for every site that lacks it and commits.
+func (s *Server) shipComposed(t *talk, name string, cuts []*fimg) error {
+	have, _, _ := s.existingHeadshots(name)
+	files := map[string][]byte{}
+	for _, b := range headshotSites {
+		if contains(have, b) {
+			continue
+		}
+		data, err := s.composeFor(t, b, cuts)
+		if err != nil {
+			return err
+		}
+		files[b] = data
+	}
+	return s.shipFiles(t, name, files)
+}
+
+// shipRecoloured moves an existing headshot onto the circles of the sites
+// that lack it.
+func (s *Server) shipRecoloured(t *talk, name string, data []byte, from string, have []string) error {
+	src, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return fmt.Errorf("The headshot on file could not be read.")
+	}
+	fc, err := s.circleOf(from)
+	if err != nil {
+		return err
+	}
+	files := map[string][]byte{}
+	for _, b := range headshotSites {
+		if contains(have, b) {
+			continue
+		}
+		tc, err := s.circleOf(b)
+		if err != nil {
+			return err
+		}
+		var buf bytes.Buffer
+		png.Encode(&buf, recolour(src, fc, tc))
+		files[b] = buf.Bytes()
+	}
+	return s.shipFiles(t, name, files)
+}
+
+// shipFiles commits speakers/<name> to each site, one commit per site. A
+// file that exists is never replaced.
+func (s *Server) shipFiles(t *talk, name string, files map[string][]byte) error {
+	brands := make([]string, 0, len(files))
+	for b := range files {
+		brands = append(brands, b)
+	}
+	sort.Strings(brands)
+	for _, b := range brands {
+		if contains(t.Shipped, b) {
+			continue
+		}
+		repo := headshotRepos[b]
+		if !s.gh.canWrite(repo) {
+			if b == "pec" {
+				continue // no PEC key yet: the other sites still get it
+			}
+			return fmt.Errorf("Snort has no GitHub key for %s yet.", b)
+		}
+		sha, err := s.gh.commit(repo, "Snort: 1 headshot", map[string][]byte{"speakers/" + name: files[b]})
+		e := Entry{What: "headshots", Result: "added", Repo: repo, Commit: sha, Note: "1 headshot from the Speakers tab"}
+		if err != nil {
+			e.Result, e.Commit = "refused", ""
+			s.record(e)
+			return fmt.Errorf("GitHub did not take the headshot, Snort tries again.")
+		}
+		s.record(e)
+		t.Shipped = append(t.Shipped, b)
+	}
+	return nil
+}
+
+func firstName(n string) string {
+	if f := strings.Fields(n); len(f) > 0 {
+		return f[0]
+	}
+	return n
+}
+
+// stepSheet appends the talk to the event's tab.
+func (s *Server) stepSheet(t *talk) (string, string, bool) {
+	if s.sp.sheet == nil {
+		return "", "Snap is not connected.", true
+	}
+	if r := s.sp.sheet.SheetReady(); r != "" {
+		return "", r, true
+	}
+	if t.SheetRow > 0 {
+		return "push", "", false
+	}
+	if t.Synced == nil {
+		synced, err := s.LineupSynced(t.EventID)
+		if err != nil {
+			synced = false
+		}
+		t.Synced = &synced
+	}
+	header, rows, err := s.sp.sheet.TalkRows(t.EventID)
+	if err != nil {
+		return "", err.Error(), true
+	}
+	for _, r := range rows {
+		if c := colIndex(header, "name"); c >= 0 && c < len(r) && sameName(r[c], joinNames(t.People)) {
+			t.SheetRow = -1 // already there (someone typed it)
+			return "push", "", false
+		}
+	}
+	row, err := s.sp.sheet.AppendTalk(t.EventID, talkCells(t, header, rows))
+	if err != nil {
+		return "", err.Error(), true
+	}
+	t.SheetRow = row
+	return "push", "", false
+}
+
+func joinNames(ps []person) string {
+	var n []string
+	for _, p := range ps {
+		n = append(n, p.Name)
+	}
+	return strings.Join(n, " & ")
+}
+
+// talkCells builds the sheet row, keyed by the tab's header names.
+func talkCells(t *talk, header []string, rows [][]string) map[string]string {
+	status := majority(rows, colIndex(header, "status"), "talk")
+	c := map[string]string{
+		"status": status, "name": joinNames(t.People), "track": "1", "day": "1",
+		"photo": t.headshotName(), "title": t.Title, "abstract": t.Abstract,
+	}
+	var orgs, emails, bios []string
+	for i, p := range t.People {
+		if p.Company != "" && !contains(orgs, p.Company) {
+			orgs = append(orgs, p.Company)
+		}
+		if p.Email != "" {
+			emails = append(emails, p.Email)
+		}
+		if p.Bio != "" {
+			if len(t.People) > 1 {
+				bios = append(bios, p.Name+": "+p.Bio)
+			} else {
+				bios = append(bios, p.Bio)
+			}
+		}
+		key := "linkedin"
+		tw := "twitter"
+		if i == 1 {
+			key, tw = "linkedin2", "twitter2"
+		}
+		if i < 2 {
+			c[key] = cleanLinkedIn(p.LinkedIn)
+			c[tw] = p.Twitter
+		}
+	}
+	c["organization"] = strings.Join(orgs, " & ")
+	c["email"] = strings.Join(emails, " ; ")
+	c["bio"] = strings.Join(bios, "\n\n")
+	for k, v := range c {
+		if v == "" {
+			delete(c, k)
+		}
+	}
+	return c
+}
+
+func majority(rows [][]string, col int, fallback string) string {
+	if col < 0 {
+		return fallback
+	}
+	count := map[string]int{}
+	best, n := fallback, 0
+	for _, r := range rows {
+		if col < len(r) {
+			v := strings.TrimSpace(r[col])
+			if v == "" {
+				continue
+			}
+			count[v]++
+			if count[v] > n {
+				best, n = v, count[v]
+			}
+		}
+	}
+	return best
+}
+
+// cleanLinkedIn: https://www.linkedin.com/in/<handle>, tracking cut off.
+func cleanLinkedIn(u string) string {
+	u = strings.TrimSpace(u)
+	if i := strings.IndexAny(u, "?#"); i >= 0 {
+		u = u[:i]
+	}
+	if i := strings.Index(strings.ToLower(u), "linkedin.com/in/"); i >= 0 {
+		h := strings.Trim(u[i+len("linkedin.com/in/"):], "/")
+		if h != "" {
+			return "https://www.linkedin.com/in/" + h
+		}
+	}
+	return u
+}
+
+// stepPush pushes the event once every talk of the batch is on the sheet,
+// when the website matched the sheet before the new rows.
+func (s *Server) stepPush(t *talk) (string, string, bool) {
+	ev, ok := s.event(t.EventID)
+	if !ok {
+		return "", "Snort no longer lists this event.", true
+	}
+	if t.Commit != "" {
+		return "live", "", false
+	}
+	// Someone pushed meanwhile (the Push button, a batch mate): the
+	// website already names the speaker.
+	if data, err := s.gh.raw(ev.Repo, ev.File); err == nil {
+		all := true
+		names := map[string]bool{}
+		for _, n := range lineupNames(data) {
+			names[normName(n)] = true
+		}
+		for _, p := range t.People {
+			all = all && names[normName(p.Name)]
+		}
+		if all {
+			if p := s.lastPush(ev.ID); p != nil && p.Commit != "" {
+				t.Commit = p.Commit
+			} else {
+				t.Commit = "-"
+			}
+			return "live", "", false
+		}
+	}
+	// Batch mates of the same event still on their way to the sheet: wait.
+	s.sp.mu.Lock()
+	for _, o := range s.sp.st.Talks {
+		if o.ID != t.ID && o.Batch == t.Batch && o.EventID == t.EventID && o.State == tWorking && (o.Step == "headshot" || o.Step == "sheet") {
+			s.sp.mu.Unlock()
+			return "", "waiting for the other speakers of this event", false
+		}
+	}
+	s.sp.mu.Unlock()
+	if t.Synced == nil || !*t.Synced {
+		return "", "On the sheet. The website differed from the sheet before: check the tab, then Push in Snort.", false
+	}
+	a := s.PushLineup(t.EventID)
+	switch a.Result {
+	case "pushed":
+		if p := s.lastPush(t.EventID); p != nil {
+			t.Commit = p.Commit
+		}
+		return "live", "", false
+	case "same":
+		t.Commit = "-"
+		return "live", "", false
+	}
+	return "", "The push was refused: " + a.Note, true
+}
+
+func (s *Server) lastPush(id string) *Push {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if p := s.st.Pushes[id]; p != nil {
+		cp := *p
+		return &cp
+	}
+	return nil
+}
+
+// stepLive waits for the site build, then checks the speaker is listed.
+func (s *Server) stepLive(t *talk) (string, string, bool) {
+	ev, ok := s.event(t.EventID)
+	if !ok {
+		return "", "Snort no longer lists this event.", true
+	}
+	if t.Commit != "" && t.Commit != "-" {
+		switch s.gh.buildState(ev.Repo, t.Commit) {
+		case "failed":
+			return "", "The website build failed.", true
+		case "live":
+		default:
+			return "", "the website is building", false
+		}
+	}
+	return "onboarding", "", false
+}
+
+// stepOnboarding schedules the site's onboarding email an hour ahead.
+func (s *Server) stepOnboarding(t *talk) (string, string, bool) {
+	if !t.OnbDue.IsZero() {
+		return "sent", "", false
+	}
+	ev, ok := s.event(t.EventID)
+	if !ok {
+		return "", "Snort no longer lists this event.", true
+	}
+	var emails []string
+	for _, p := range t.People {
+		if p.Email != "" {
+			emails = append(emails, p.Email)
+		}
+	}
+	if len(emails) == 0 {
+		return "", "No email address for the onboarding.", true
+	}
+	if err := s.scheduleOnboarding(ev, emails); err != nil {
+		return "", err.Error(), true
+	}
+	t.OnbDue = s.now().Add(onboardingDelay)
+	return "sent", "", false
+}
+
+// stepSent waits until the onboarding email went out.
+func (s *Server) stepSent(t *talk) (string, string, bool) {
+	now := s.now()
+	if now.Before(t.OnbDue.Add(3 * time.Minute)) {
+		return "", "onboarding scheduled: deleting the Gmail draft cancels it", false
+	}
+	sent := true
+	for _, p := range t.People {
+		if p.Email == "" {
+			continue
+		}
+		q := fmt.Sprintf(`in:sent bcc:%s subject:"Info for speakers" after:%s`, p.Email, t.OnbDue.Add(-2*time.Hour).Format("2006/01/02"))
+		ok, err := s.sp.mail.MailExists(q)
+		if err != nil {
+			return "", "checking the sent onboarding email", false
+		}
+		sent = sent && ok
+	}
+	if !sent {
+		if now.After(t.OnbDue.Add(48 * time.Hour)) {
+			return "", "The onboarding email never went out (was the draft deleted?).", true
+		}
+		return "", "waiting for the onboarding email to go out", false
+	}
+	t.OnbSentAt = now
+	return "read", "", false
+}
+
+// stepRead marks the speaker's mail read: on the website and onboarded.
+func (s *Server) stepRead(t *talk) (string, string, bool) {
+	if err := s.sp.mail.MarkThreadRead(t.Thread); err != nil {
+		return "", err.Error(), true
+	}
+	t.ReadAt = s.now()
+	s.record(Entry{What: "speaker", Event: t.EventName, Result: "added", Note: "on the website, onboarded, mail read"})
+	return "done", "", false
+}

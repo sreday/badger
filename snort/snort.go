@@ -94,6 +94,11 @@ type Server struct {
 
 	logMu sync.Mutex
 	log   []Entry // what happened, oldest first (log.go)
+
+	sp speakers // the Speakers tab (speakers.go)
+
+	circlesMu sync.Mutex
+	circles   map[string]*circle // the sites' headshot circles, read once
 }
 
 func New(cfg Config) (*Server, error) {
@@ -119,7 +124,7 @@ func New(cfg Config) (*Server, error) {
 			return s
 		},
 	}
-	t, err := template.New("board.html").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/board.html")
+	t, err := template.New("board.html").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/board.html", "templates/speakers.html")
 	if err == nil {
 		t, err = ui.Parse(t)
 	}
@@ -138,6 +143,7 @@ func New(cfg Config) (*Server, error) {
 	if s.st.Pushes == nil {
 		s.st.Pushes = map[string]*Push{}
 	}
+	s.loadSpeakers()
 	return s, nil
 }
 
@@ -149,6 +155,7 @@ func (s *Server) Start() {
 			time.Sleep(eventsTTL)
 		}
 	}()
+	s.startSpeakers()
 }
 
 func (s *Server) refreshEvents() {
@@ -215,6 +222,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /admin/headshots", s.requireAdmin(s.handleUpload))
 	mux.HandleFunc("POST /admin/headshots/add", s.requireAdmin(s.handleAddShots))
 	mux.HandleFunc("GET /shot/{id}", s.requireAdmin(s.handleShot))
+	s.speakerRoutes(mux)
 	return mux
 }
 

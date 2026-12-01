@@ -1,0 +1,349 @@
+package snort
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// The Speakers tab's page and actions (admin login), and the routine's API
+// (bearer token). The page asks /api/speakers every 10 seconds.
+
+func (s *Server) speakerRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /speakers", s.requireAdmin(s.handleSpeakersPage))
+	mux.HandleFunc("GET /api/speakers", s.requireAdmin(s.handleSpeakersJSON))
+	mux.HandleFunc("GET /speakers/pic/{talk}/{file}", s.requireAdmin(func(w http.ResponseWriter, r *http.Request) {
+		s.servePic(w, r, r.PathValue("talk"), r.PathValue("file"))
+	}))
+	mux.HandleFunc("POST /admin/speakers/add", s.requireAdmin(s.handleSpeakersAdd))
+	mux.HandleFunc("POST /admin/speakers/skip", s.requireAdmin(s.handleSpeakersSkip))
+	mux.HandleFunc("POST /admin/speakers/use", s.requireAdmin(s.handleSpeakersUse))
+	mux.HandleFunc("POST /admin/speakers/retry", s.requireAdmin(s.handleSpeakersRetry))
+	mux.HandleFunc("POST /admin/speakers/photo", s.requireAdmin(s.handleSpeakersPhoto))
+	mux.HandleFunc("POST /admin/speakers/refresh", s.requireAdmin(s.handleSpeakersRefresh))
+	mux.HandleFunc("POST /admin/speakers/routine", s.requireAdmin(s.handleSpeakersRoutine))
+
+	mux.HandleFunc("GET /api/shots/queue", s.requireRoutine(s.handleShotQueue))
+	mux.HandleFunc("POST /api/shots/{job}/edit", s.requireRoutine(s.handleShotEdit))
+	mux.HandleFunc("POST /api/shots/{job}/verdict", s.requireRoutine(s.handleShotVerdict))
+	mux.HandleFunc("GET /pic/{talk}/{file}", s.handlePic)
+}
+
+// cardPerson is one speaker on a card.
+type cardPerson struct {
+	Name, Company string
+	Photo         string   // the original's address, "" = none
+	Creations     []string // the composites, when the pictures need Marek
+	Reasons       string
+	Shot          string // the person's headshot state
+}
+
+type card struct {
+	ID, Event, EventID, Brand, Source, Title, Gmail string
+	State, Step, Note                               string
+	People                                          []cardPerson
+	Proposal                                        string
+	Steps                                           []stepPill
+	At                                              time.Time
+}
+
+type stepPill struct{ Name, State string } // done, now, bad, ""
+
+type speakersView struct {
+	Waiting  []eventCards
+	Added    []card
+	Skipped  int
+	Problems []string
+	Token    string // for the routine set-up, shown once Marek opens Set up
+	Routine  routineState
+}
+
+type eventCards struct {
+	EventID, Event, Brand string
+	Cards                 []card
+	Waiting               int
+}
+
+var stepNames = map[string]string{"headshot": "Headshot", "sheet": "Sheet", "push": "Website", "live": "Website", "onboarding": "Onboarding", "sent": "Onboarding", "read": "Email read"}
+var pillOrder = []string{"headshot", "sheet", "push", "onboarding", "read"}
+
+func (s *Server) cardOf(t *talk) card {
+	c := card{ID: t.ID, Event: t.EventName, EventID: t.EventID, Brand: t.Brand, Source: map[string]string{"fasttrack": "Fast track", "cfpninja": "cfp.ninja"}[t.Source],
+		Title: t.Title, State: t.State, Step: t.Step, Note: t.Note, At: t.At,
+		Gmail: "https://mail.google.com/mail/?authuser=mark@sreday.com#all/" + t.Thread}
+	for i, p := range t.People {
+		cp := cardPerson{Name: p.Name, Company: p.Company}
+		if _, err := os.Stat(filepath.Join(s.talkDir(t.ID), fmt.Sprintf("original-%d", i))); err == nil {
+			cp.Photo = fmt.Sprintf("speakers/pic/%s/original-%d", t.ID, i)
+		}
+		if i < len(t.Shots) {
+			j := t.Shots[i]
+			cp.Shot, cp.Reasons = j.State, j.Reasons
+			if j.State == "needs" {
+				for n := 0; n < j.Creations; n++ {
+					cp.Creations = append(cp.Creations, fmt.Sprintf("speakers/pic/%s/hs-%d-%d.png", t.ID, i, n))
+				}
+			}
+		}
+		c.People = append(c.People, cp)
+	}
+	if t.Proposal {
+		c.Proposal = "speakers/pic/" + t.ID + "/proposal.png"
+	}
+	cur := -1
+	for k, st := range pillOrder {
+		if st == t.Step || (t.Step == "live" && st == "push") || (t.Step == "sent" && st == "onboarding") {
+			cur = k
+		}
+	}
+	for k, st := range pillOrder {
+		p := stepPill{Name: stepNames[st]}
+		switch {
+		case t.State == tDone || cur > k:
+			p.State = "done"
+		case cur == k && t.State == tNeeds:
+			p.State = "bad"
+		case cur == k:
+			p.State = "now"
+		}
+		c.Steps = append(c.Steps, p)
+	}
+	return c
+}
+
+func (s *Server) speakersData() speakersView {
+	s.sp.mu.Lock()
+	defer s.sp.mu.Unlock()
+	v := speakersView{Skipped: s.sp.st.Skipped, Routine: s.sp.st.Routine}
+	groups := map[string]*eventCards{}
+	var order []string
+	talks := append([]*talk(nil), s.sp.st.Talks...)
+	sort.SliceStable(talks, func(a, b int) bool { return talks[a].At.Before(talks[b].At) })
+	for _, t := range talks {
+		switch t.State {
+		case tSkipped:
+			continue
+		case tDone:
+			v.Added = append(v.Added, s.cardOf(t))
+			continue
+		}
+		g := groups[t.EventID]
+		if g == nil {
+			g = &eventCards{EventID: t.EventID, Event: t.EventName, Brand: t.Brand}
+			groups[t.EventID] = g
+			order = append(order, t.EventID)
+		}
+		g.Cards = append(g.Cards, s.cardOf(t))
+		if t.State == tWaiting {
+			g.Waiting++
+		}
+	}
+	for _, id := range order {
+		v.Waiting = append(v.Waiting, *groups[id])
+	}
+	sort.SliceStable(v.Added, func(a, b int) bool { return v.Added[a].At.After(v.Added[b].At) })
+	if len(v.Added) > 20 {
+		v.Added = v.Added[:20]
+	}
+	if s.sp.mail == nil {
+		v.Problems = append(v.Problems, "Snap is not connected to Snort.")
+	} else if r := s.sp.mail.MailReady(); r != "" {
+		v.Problems = append(v.Problems, r)
+	} else if r := s.sp.sheet.SheetReady(); r != "" {
+		v.Problems = append(v.Problems, r)
+	}
+	if s.sp.raw != nil {
+		if r := s.sp.raw.RawReady(); r != "" {
+			v.Problems = append(v.Problems, "Raw cut-outs can't be saved to Drive: "+r)
+		}
+	}
+	if s.sp.st.Routine.Trigger == "" {
+		v.Problems = append(v.Problems, "The headshot routine is not set up yet: photo edits wait.")
+	} else if s.sp.st.Routine.Problem != "" {
+		v.Problems = append(v.Problems, s.sp.st.Routine.Problem)
+	}
+	return v
+}
+
+func (s *Server) handleSpeakersPage(w http.ResponseWriter, r *http.Request) {
+	v := s.speakersData()
+	s.render(w, "speakers.html", map[string]any{"V": v, "Token": s.routineToken(), "Base": publicBase()})
+}
+
+func (s *Server) handleSpeakersJSON(w http.ResponseWriter, r *http.Request) {
+	writeJSONResp(w, http.StatusOK, s.speakersData())
+}
+
+func (s *Server) handleSpeakersAdd(w http.ResponseWriter, r *http.Request) {
+	r.ParseForm()
+	ids := r.Form["id"]
+	if ev := r.FormValue("event"); ev != "" {
+		s.sp.mu.Lock()
+		for _, t := range s.sp.st.Talks {
+			if t.EventID == ev && t.State == tWaiting {
+				ids = append(ids, t.ID)
+			}
+		}
+		s.sp.mu.Unlock()
+	}
+	n := s.addTalks(ids)
+	writeJSONResp(w, http.StatusOK, map[string]int{"added": n})
+}
+
+func (s *Server) handleSpeakersSkip(w http.ResponseWriter, r *http.Request) {
+	id := r.FormValue("id")
+	s.sp.mu.Lock()
+	if t := s.talkByID(id); t != nil && t.State != tDone {
+		t.State, t.Updated = tSkipped, s.now()
+		s.saveSpeakersLocked()
+	}
+	s.sp.mu.Unlock()
+	writeJSONResp(w, http.StatusOK, map[string]string{"ok": "skipped"})
+}
+
+// handleSpeakersUse: Marek picks a creation (or the proposal) himself.
+func (s *Server) handleSpeakersUse(w http.ResponseWriter, r *http.Request) {
+	id := r.FormValue("id")
+	if r.FormValue("proposal") == "1" {
+		s.sp.mu.Lock()
+		if t := s.talkByID(id); t != nil && t.Proposal && t.State == tNeeds {
+			t.State, t.Note = tWorking, ""
+			s.saveSpeakersLocked()
+		}
+		s.sp.mu.Unlock()
+		s.kickSpeakers()
+		s.proposalAccepted(id)
+		writeJSONResp(w, http.StatusOK, map[string]string{"ok": "using the proposal"})
+		return
+	}
+	i, _ := strconv.Atoi(r.FormValue("person"))
+	n, _ := strconv.Atoi(r.FormValue("n"))
+	s.sp.mu.Lock()
+	t := s.talkByID(id)
+	if t == nil || i < 0 || i >= len(t.Shots) || n < 0 || n >= t.Shots[i].Creations {
+		s.sp.mu.Unlock()
+		writeJSONResp(w, http.StatusBadRequest, map[string]string{"error": "no such picture"})
+		return
+	}
+	name, brand := strings.TrimSpace(t.People[i].Name), t.Brand
+	s.sp.mu.Unlock()
+	if err := s.usePick(id, i, n, name, brand); err != nil {
+		writeJSONResp(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSONResp(w, http.StatusOK, map[string]string{"ok": "using it"})
+}
+
+// proposalAccepted ships a 3+ people headshot Marek looked at.
+func (s *Server) proposalAccepted(id string) {
+	s.sp.mu.Lock()
+	t := s.talkByID(id)
+	if t == nil {
+		s.sp.mu.Unlock()
+		return
+	}
+	cp := *t
+	s.sp.mu.Unlock()
+	var cuts []*fimg
+	for i := range cp.People {
+		f, err := loadPNG(filepath.Join(s.talkDir(id), fmt.Sprintf("raw-%d.png", i)))
+		if err != nil {
+			return
+		}
+		cuts = append(cuts, f)
+	}
+	err := s.shipComposed(&cp, cp.headshotName(), cuts)
+	s.sp.mu.Lock()
+	if t := s.talkByID(id); t != nil {
+		t.Shipped = cp.Shipped
+		if err == nil {
+			t.Step = "sheet"
+		} else {
+			t.State, t.Note = tNeeds, err.Error()
+		}
+		s.saveSpeakersLocked()
+	}
+	s.sp.mu.Unlock()
+	s.kickSpeakers()
+}
+
+// handleSpeakersRetry runs a stuck talk's step again (after Marek fixed
+// whatever it said). A headshot that needed him gets a fresh pair.
+func (s *Server) handleSpeakersRetry(w http.ResponseWriter, r *http.Request) {
+	id := r.FormValue("id")
+	s.sp.mu.Lock()
+	if t := s.talkByID(id); t != nil && t.State == tNeeds {
+		t.State, t.Note = tWorking, ""
+		for i := range t.Shots {
+			if t.Shots[i].State == "needs" {
+				t.Shots[i].State, t.Shots[i].Tries = jobQueued, 0
+			}
+		}
+		s.saveSpeakersLocked()
+	}
+	s.sp.mu.Unlock()
+	s.kickSpeakers()
+	writeJSONResp(w, http.StatusOK, map[string]string{"ok": "again"})
+}
+
+// handleSpeakersPhoto: Marek drops a photo for a speaker who sent none (or
+// a better one).
+func (s *Server) handleSpeakersPhoto(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseMultipartForm(20 << 20); err != nil {
+		writeJSONResp(w, http.StatusBadRequest, map[string]string{"error": "too big"})
+		return
+	}
+	id := r.FormValue("id")
+	i, _ := strconv.Atoi(r.FormValue("person"))
+	f, _, err := r.FormFile("photo")
+	if err != nil {
+		writeJSONResp(w, http.StatusBadRequest, map[string]string{"error": "no photo"})
+		return
+	}
+	data, _ := io.ReadAll(io.LimitReader(f, 20<<20))
+	s.sp.mu.Lock()
+	defer s.sp.mu.Unlock()
+	t := s.talkByID(id)
+	if t == nil || i < 0 || i >= len(t.People) {
+		writeJSONResp(w, http.StatusBadRequest, map[string]string{"error": "no such speaker"})
+		return
+	}
+	os.MkdirAll(s.talkDir(id), 0o700)
+	os.WriteFile(filepath.Join(s.talkDir(id), fmt.Sprintf("original-%d", i)), data, 0o600)
+	t.People[i].Photo = "dropped"
+	if i < len(t.Shots) {
+		t.Shots[i] = shotJob{Pick: -1}
+	}
+	if t.State == tNeeds && t.Step == "headshot" {
+		t.State, t.Note = tWorking, ""
+	}
+	s.saveSpeakersLocked()
+	go s.kickSpeakers()
+	writeJSONResp(w, http.StatusOK, map[string]string{"ok": "photo in"})
+}
+
+func (s *Server) handleSpeakersRefresh(w http.ResponseWriter, r *http.Request) {
+	go s.intake(true)
+	writeJSONResp(w, http.StatusOK, map[string]string{"ok": "reading the mail"})
+}
+
+// handleSpeakersRoutine stores the headshot routine's trigger and token.
+func (s *Server) handleSpeakersRoutine(w http.ResponseWriter, r *http.Request) {
+	trig, tok := strings.TrimSpace(r.FormValue("trigger")), strings.TrimSpace(r.FormValue("token"))
+	if !strings.HasPrefix(trig, "trig_") || len(tok) < 20 {
+		writeJSONResp(w, http.StatusBadRequest, map[string]string{"error": "That doesn't look like a routine id and token"})
+		return
+	}
+	s.sp.mu.Lock()
+	s.sp.st.Routine.Trigger, s.sp.st.Routine.FireToken, s.sp.st.Routine.Problem = trig, tok, ""
+	s.saveSpeakersLocked()
+	s.sp.mu.Unlock()
+	s.kickSpeakers()
+	writeJSONResp(w, http.StatusOK, map[string]string{"ok": "saved"})
+}
