@@ -172,3 +172,19 @@ func TestRecolour(t *testing.T) {
 		t.Errorf("circleBrand to llmday = %q", got)
 	}
 }
+
+// A person cut by the image's bottom edge, placed small, still reaches the
+// card's bottom: no strip of circle under the torso.
+func TestComposeFillsBottom(t *testing.T) {
+	c := testCircle(sreCol)
+	p := testPerson(800, 640) // body runs off the bottom edge
+	out, ok := composeHeadshot(c, []*fimg{p})
+	if !ok {
+		t.Fatal("not composed")
+	}
+	f := toF(out)
+	q := f.at(500, 960)
+	if q[3] < 0.99 || math.Abs(float64(q[0]-q[2])) > 0.01 {
+		t.Errorf("under the torso at 500,960 shows %v, want the grey body", q)
+	}
+}

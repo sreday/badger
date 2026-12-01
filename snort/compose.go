@@ -58,7 +58,7 @@ func newCircle(img image.Image) *circle {
 // slot is where one person's head goes: by the face (X, FaceTop, FaceW)
 // or, without a face, by the outline (X, Top, Head).
 type slot struct {
-	X, Top, Head    float64 // head centre x, hair top y, hair top to neck
+	X, Top, Head   float64 // head centre x, hair top y, hair top to neck
 	FaceTop, FaceW float64 // hairline y and face width
 }
 
@@ -331,6 +331,13 @@ func composeHeadshot(c *circle, people []*fimg) (*image.NRGBA, bool) {
 			return nil, false
 		}
 		placed := grayTone(cut).resize(w, h)
+		// The AI often cuts the torso at the image's bottom edge; placed
+		// smaller than the card, that edge would end above the circle's
+		// bottom and leave a strip of circle under the person. Continue the
+		// bottom row straight down to the card's edge.
+		if gap := hsSize - (int(math.Round(dy)) + h); gap > 0 {
+			placed = extendBottom(placed, gap)
+		}
 		over(P, placed, int(math.Round(dx)), int(math.Round(dy)))
 	}
 	// Mask the people: the circle's alpha, plus everything above the cut line.
@@ -358,4 +365,26 @@ func composeHeadshot(c *circle, people []*fimg) (*image.NRGBA, bool) {
 		}
 	}
 	return out.toNRGBA(), true
+}
+
+// extendBottom adds n rows under f that repeat its last row, when the person
+// reaches the bottom edge (a cut torso); otherwise f is returned as it is.
+func extendBottom(f *fimg, n int) *fimg {
+	last := f.H - 1
+	solid := 0
+	for x := 0; x < f.W; x++ {
+		if f.at(x, last)[3] > 0.5 {
+			solid++
+		}
+	}
+	if solid < f.W/10 {
+		return f
+	}
+	g := newF(f.W, f.H+n)
+	copy(g.Pix, f.Pix)
+	row := f.Pix[last*f.W*4 : (last+1)*f.W*4]
+	for y := f.H; y < f.H+n; y++ {
+		copy(g.Pix[y*f.W*4:(y+1)*f.W*4], row)
+	}
+	return g
 }
