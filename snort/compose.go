@@ -351,11 +351,14 @@ func composeHeadshot(c *circle, people []*fimg) (*image.NRGBA, bool) {
 		// smaller than the card, that edge would end above the circle's
 		// bottom and leave a strip of circle under the person. Continue the
 		// bottom row straight down to the card's edge.
-		if gap := hsSize - (int(math.Round(dy)) + h); gap > 0 {
+		// Only a few pixels: a longer stretch shows as streaks, and that
+		// headshot needs a redo instead (Marek 2026-12-01), see torsoShort.
+		if gap := hsSize - (int(math.Round(dy)) + h); gap > 0 && float64(int(math.Round(dy))+h) >= c.cy+c.r-maxStretch {
 			placed = extendBottom(placed, gap)
 		}
 		over(P, placed, int(math.Round(dx)), int(math.Round(dy)))
 	}
+	lastShort = torsoShort(P, c)
 	// Mask the people: the circle's alpha, plus everything above the cut line.
 	out := newF(hsSize, hsSize)
 	for y := 0; y < hsSize; y++ {
@@ -478,4 +481,33 @@ func duoPlacement(front, back *fimg, slots []slot) ([2]placement, bool) {
 	eye := slots[0].FaceTop + 0.45*FL
 	out[1] = placement{k: kb, dx: slots[1].X - bf.cx*kb, dy: eye - 0.45*bl*kb - bf.top*kb}
 	return out, true
+}
+
+// maxStretch is how far (px on the card) a cut torso may be continued down
+// unseen; beyond it the stretched rows show as streaks.
+const maxStretch = 12
+
+// lastShort tells whether the last composeHeadshot left the circle showing
+// under the person (read right after the call; composing is not concurrent
+// per talk, and a wrong read only costs a retry).
+var lastShort bool
+
+// torsoShort: the circle shows under the person, at the bottom of the
+// circle around its centre, where a headshot's torso always is. Such a
+// headshot needs a redo (Marek 2026-12-01).
+func torsoShort(P *fimg, c *circle) bool {
+	bottom := int(c.cy + c.r)
+	miss, all := 0, 0
+	for y := bottom - 30; y <= bottom-4; y++ {
+		if y < 0 || y >= P.H {
+			continue
+		}
+		for x := int(c.cx - 0.35*c.r); x <= int(c.cx+0.35*c.r); x++ {
+			all++
+			if P.at(x, y)[3] < 0.5 {
+				miss++
+			}
+		}
+	}
+	return all > 0 && miss*50 > all // over 2% of the strip
 }

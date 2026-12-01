@@ -219,7 +219,7 @@ func (s *Server) handleShotEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dir := s.talkDir(tid)
-	n := 0
+	n, short := 0, 0
 	for _, u := range req.URLs {
 		if n >= 4 || !strings.HasPrefix(u, "https://") {
 			continue
@@ -243,7 +243,12 @@ func (s *Server) handleShotEdit(w http.ResponseWriter, r *http.Request) {
 		png.Encode(&buf, cut.toNRGBA())
 		os.WriteFile(filepath.Join(dir, fmt.Sprintf("c-%d-%d.png", i, n)), buf.Bytes(), 0o600)
 		if c, err := s.circleOf("sreday"); err == nil {
-			if hs, ok := composeHeadshot(c, []*fimg{cut}); ok {
+			hs, ok := composeHeadshot(c, []*fimg{cut})
+			if ok && lastShort {
+				short++
+				continue // the torso ends above the circle's bottom: not usable
+			}
+			if ok {
 				var b2 bytes.Buffer
 				png.Encode(&b2, hs)
 				os.WriteFile(filepath.Join(dir, fmt.Sprintf("hs-%d-%d.png", i, n)), b2.Bytes(), 0o600)
@@ -253,7 +258,11 @@ func (s *Server) handleShotEdit(w http.ResponseWriter, r *http.Request) {
 		n++
 	}
 	if n == 0 {
-		s.shotFailed(tid, i, "No usable cut-out came back from the photo edit.")
+		why := "No usable cut-out came back from the photo edit."
+		if short > 0 {
+			why = "The torso in the edit is too short: the circle shows under the person."
+		}
+		s.shotFailed(tid, i, why)
 		writeJSONResp(w, http.StatusOK, map[string]string{"ok": "noted"})
 		return
 	}

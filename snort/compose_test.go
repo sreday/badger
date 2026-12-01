@@ -173,22 +173,6 @@ func TestRecolour(t *testing.T) {
 	}
 }
 
-// A person cut by the image's bottom edge, placed small, still reaches the
-// card's bottom: no strip of circle under the torso.
-func TestComposeFillsBottom(t *testing.T) {
-	c := testCircle(sreCol)
-	p := testPerson(800, 640) // body runs off the bottom edge
-	out, ok := composeHeadshot(c, []*fimg{p})
-	if !ok {
-		t.Fatal("not composed")
-	}
-	f := toF(out)
-	q := f.at(500, 960)
-	if q[3] < 0.99 || math.Abs(float64(q[0]-q[2])) > 0.01 {
-		t.Errorf("under the torso at 500,960 shows %v, want the grey body", q)
-	}
-}
-
 // In a duo the one behind is never bigger than the one in front, whatever
 // the two cut-outs' sizes: neither in face width nor in face length.
 func TestDuoBackNeverBigger(t *testing.T) {
@@ -201,5 +185,21 @@ func TestDuoBackNeverBigger(t *testing.T) {
 	_, bw, bl, _ := faceSize(back)
 	if bw*pl[1].k > backShare*fw*pl[0].k+0.5 || bl*pl[1].k > backShare*fl*pl[0].k+0.5 {
 		t.Errorf("back face %.0fx%.0f vs front %.0fx%.0f", bw*pl[1].k, bl*pl[1].k, fw*pl[0].k, fl*pl[0].k)
+	}
+}
+
+// A torso that ends well above the circle's bottom is flagged for a redo
+// (not stretched); one cut just a few pixels short is continued unseen.
+func TestTorsoShort(t *testing.T) {
+	c := testCircle(sreCol)
+	full := testPerson(800, 1000)
+	if _, ok := composeHeadshot(c, []*fimg{full}); !ok || lastShort {
+		t.Fatalf("a full torso was flagged short (ok %v)", ok)
+	}
+	// Cut the person off at 70% of the height: the torso ends mid-card.
+	cut := newF(800, 700)
+	copy(cut.Pix, full.Pix[:800*700*4])
+	if _, ok := composeHeadshot(c, []*fimg{cut}); !ok || !lastShort {
+		t.Errorf("a short torso was not flagged (ok %v)", ok)
 	}
 }

@@ -4,7 +4,7 @@ package snort
 // Snort and the routine's own prompt stays short ("work the Snort queue").
 
 // The photo edit: Marek's prompt (2026-11-30) and his tested settings.
-const editPrompt = `Redo a studio-quality headshot with professional lighting, keep clothes and face exactly the same as on the picture. Improve exposure on dark pictures. Do not use back lighting. If the photo lacks detail, add detail. If there's any branding (logos, lanyards, backpacks), remove these elements. If the person has glasses, fix reflections. Create a torso.`
+const editPrompt = `Redo a studio-quality headshot with professional lighting, keep clothes and face exactly the same as on the picture. Improve exposure on dark pictures. Do not use back lighting. If the photo lacks detail, add detail. If there's any branding (logos, lanyards, backpacks), remove these elements. If the person wears glasses, remove every reflection and glare from the lenses: both eyes must be fully and clearly visible through clean, clear lenses, as with anti-reflective glass; keep the frames exactly as they are. Create a torso down to the bottom edge of the image.`
 
 const editModel = "bytedance-seedream-5.5"
 
@@ -31,7 +31,9 @@ First the original:
 Then judge each composite against this checklist, and pick the better-fitting one:
 - the same face as the original (likeness first), the same clothes
 - no logos, lanyards, badges, backpacks
-- no glare on glasses, no back light, exposure fine
+- glasses: any reflection, glare or tint left on the lenses = fail (look at the eyes zoomed in)
+- no back light, exposure fine
+- the torso reaches the bottom edge of the image
 - a torso, head and shoulders in frame, head not cut
 - no extra or missing limbs, fingers or ears, no artefacts or melted details
 - clean edges: no bright line or halo around hair and shoulders (look at the edges image)
