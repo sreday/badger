@@ -21,6 +21,14 @@ import (
 
 const hsSize = 1000
 
+// Face targets of a solo headshot, measured on the framing that matched the
+// sites' headshots (Marek's Seedream sample, 2026-11-30): hairline at y
+// faceTopSolo, face width faceWSolo.
+const (
+	faceTopSolo = 176.0
+	faceWSolo   = 294.0
+)
+
 // The circle of a brand: its picture (1000x1000, see-through corners) and
 // where it sits.
 type circle struct {
@@ -47,19 +55,21 @@ func newCircle(img image.Image) *circle {
 	return c
 }
 
-// slot is where one person's head goes.
+// slot is where one person's head goes: by the face (X, FaceTop, FaceW)
+// or, without a face, by the outline (X, Top, Head).
 type slot struct {
-	X, Top, Head float64 // head centre x, hair top y, hair top to neck
+	X, Top, Head    float64 // head centre x, hair top y, hair top to neck
+	FaceTop, FaceW float64 // hairline y and face width
 }
 
-var soloSlot = []slot{{X: 503, Top: 126, Head: 402}}
+var soloSlot = []slot{{X: 503, Top: 126, Head: 402, FaceTop: faceTopSolo, FaceW: faceWSolo}}
 
 // Duo: first-named speaker on the left (Marek's rule from 2026-11-30); the
 // front one is drawn last.
-var duoSlots = []slot{{X: 342, Top: 150, Head: 374}, {X: 673, Top: 150, Head: 374}}
+var duoSlots = []slot{{X: 342, Top: 150, Head: 374, FaceTop: faceTopSolo + 24, FaceW: faceWSolo * 0.93}, {X: 673, Top: 150, Head: 374, FaceTop: faceTopSolo + 24, FaceW: faceWSolo * 0.93}}
 
 // Trio (rare, only ever proposed): two at the back, one in front.
-var trioSlots = []slot{{X: 270, Top: 170, Head: 300}, {X: 730, Top: 170, Head: 300}, {X: 500, Top: 330, Head: 340}}
+var trioSlots = []slot{{X: 270, Top: 170, Head: 300, FaceTop: faceTopSolo + 44, FaceW: faceWSolo * 0.75}, {X: 730, Top: 170, Head: 300, FaceTop: faceTopSolo + 44, FaceW: faceWSolo * 0.75}, {X: 500, Top: 330, Head: 340, FaceTop: faceTopSolo + 204, FaceW: faceWSolo * 0.85}}
 
 func slotsFor(n int) []slot {
 	switch n {
@@ -71,6 +81,74 @@ func slotsFor(n int) []slot {
 		return trioSlots
 	}
 	return nil
+}
+
+// face is the face found by skin colour in a colour cut-out: its top (the
+// hairline), its width and its centre. Long hair hides the neck, so faces
+// frame better than the outline; the outline is the fallback (black and
+// white photos, unusual light).
+type face struct {
+	top, width, cx float64
+	ok             bool
+}
+
+func isSkin(p []float32) bool {
+	r, g, b := float64(p[0])*255, float64(p[1])*255, float64(p[2])*255
+	cb := 128 - 0.168736*r - 0.331264*g + 0.5*b
+	cr := 128 + 0.5*r - 0.418688*g - 0.081312*b
+	return cb >= 77 && cb <= 127 && cr >= 133 && cr <= 173
+}
+
+func findFace(f *fimg) face {
+	W, H := f.W, f.H
+	sil := readSilhouette(f)
+	if !sil.ok {
+		return face{}
+	}
+	need := int(math.Max(3, float64(W)*0.02))
+	counts := make([]int, H)
+	top := -1
+	for y := sil.top; y < H; y++ {
+		n := 0
+		for x := 0; x < W; x++ {
+			p := f.at(x, y)
+			if p[3] > 0.9 && isSkin(p) {
+				n++
+			}
+		}
+		counts[y] = n
+		if top < 0 && n >= need {
+			top = y
+		}
+		if top >= 0 && y > top+H/4 {
+			break
+		}
+	}
+	if top < 0 {
+		return face{}
+	}
+	// The face band: from the hairline down a quarter of the picture; its
+	// width is the 85th percentile of the rows' skin counts (cheeks), and
+	// its centre the mean x of its skin.
+	band := []int{}
+	var sx, n float64
+	for y := top; y < H && y <= top+H/4; y++ {
+		band = append(band, counts[y])
+	}
+	sort.Ints(band)
+	width := float64(band[len(band)*85/100])
+	for y := top; y < H && y <= top+int(width); y++ {
+		for x := 0; x < W; x++ {
+			if p := f.at(x, y); p[3] > 0.9 && isSkin(p) {
+				sx += float64(x)
+				n++
+			}
+		}
+	}
+	if n == 0 || width < float64(W)*0.05 || width > float64(W)*0.7 {
+		return face{}
+	}
+	return face{top: float64(top), width: width, cx: sx / n, ok: true}
 }
 
 // silhouette is what framing needs from a cut-out.
@@ -241,14 +319,19 @@ func composeHeadshot(c *circle, people []*fimg) (*image.NRGBA, bool) {
 		}
 		s := slots[i]
 		k := s.Head / float64(sil.neck-sil.top)
+		dx := s.X - sil.cx*k
+		dy := s.Top - float64(sil.top)*k
+		if fc := findFace(cut); fc.ok {
+			k = s.FaceW / fc.width
+			dx = s.X - fc.cx*k
+			dy = s.FaceTop - fc.top*k
+		}
 		w, h := int(math.Round(float64(cut.W)*k)), int(math.Round(float64(cut.H)*k))
 		if w < 1 || h < 1 {
 			return nil, false
 		}
 		placed := grayTone(cut).resize(w, h)
-		dx := int(math.Round(s.X - sil.cx*k))
-		dy := int(math.Round(s.Top - float64(sil.top)*k))
-		over(P, placed, dx, dy)
+		over(P, placed, int(math.Round(dx)), int(math.Round(dy)))
 	}
 	// Mask the people: the circle's alpha, plus everything above the cut line.
 	out := newF(hsSize, hsSize)

@@ -67,11 +67,12 @@ func TestComposeSolo(t *testing.T) {
 	if got := circleBrand(out); got != "sreday" {
 		t.Errorf("circleBrand = %q, want sreday", got)
 	}
-	// The person is grey and the head top sits near y 126.
+	// The person is grey; framed by the face (the test person has no hair,
+	// so the face top is the head top): near y 176.
 	f := toF(out)
 	sil := readSilhouette(f)
-	if !sil.ok || sil.top < 110 || sil.top > 140 {
-		t.Errorf("head top at %d, want about 126", sil.top)
+	if !sil.ok || sil.top < 165 || sil.top > 190 {
+		t.Errorf("head top at %d, want about 176", sil.top)
 	}
 	p := f.at(503, 250)
 	if math.Abs(float64(p[0]-p[1])) > 0.01 || math.Abs(float64(p[1]-p[2])) > 0.01 {

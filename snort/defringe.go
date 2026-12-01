@@ -129,5 +129,67 @@ func defringe(f *fimg) int {
 			changed++
 		}
 	}
+	changed += fadeHaze(f, orig)
 	return changed
+}
+
+// fadeHaze handles see-through wisps further out than the edge band (long
+// hair against a light wall leaves a pale haze): a wisp clearly brighter
+// than the solid hair or skin near it takes that colour and fades; a pale
+// wisp with nothing solid nearby fades too. Wisps as dark as the hair stay.
+func fadeHaze(f *fimg, orig []float32) int {
+	const radius = 14
+	W, H := f.W, f.H
+	n := 0
+	for y := 0; y < H; y++ {
+		for x := 0; x < W; x++ {
+			p := f.Pix[(y*W+x)*4:]
+			if p[3] <= 0.004 || p[3] >= 0.9 {
+				continue
+			}
+			var acc [3]float32
+			var wsum float32
+			for dy := -radius; dy <= radius; dy += 2 {
+				ny := y + dy
+				if ny < 0 || ny >= H {
+					continue
+				}
+				for dx := -radius; dx <= radius; dx += 2 {
+					nx := x + dx
+					if nx < 0 || nx >= W {
+						continue
+					}
+					q := orig[(ny*W+nx)*4:]
+					if q[3] < solidAlpha {
+						continue
+					}
+					w := 1 / float32(1+dx*dx+dy*dy)
+					acc[0] += q[0] * w
+					acc[1] += q[1] * w
+					acc[2] += q[2] * w
+					wsum += w
+				}
+			}
+			var in []float32
+			if wsum > 0 {
+				in = []float32{acc[0] / wsum, acc[1] / wsum, acc[2] / wsum}
+			}
+			switch {
+			case in != nil && lum(p) <= lum(in)+brightGap:
+				// as light as the hair next to it (blonde, grey): keep
+			case p[3] < 0.25 && lum(p) > 0.45:
+				// a faint, light wisp: the wall behind the photo, not hair
+				p[3] = 0
+				n++
+			case in != nil:
+				p[0], p[1], p[2] = in[0], in[1], in[2]
+				p[3] *= 0.4
+				n++
+			case lum(p) > 0.7:
+				p[3] *= 0.4
+				n++
+			}
+		}
+	}
+	return n
 }
