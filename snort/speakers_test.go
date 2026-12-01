@@ -418,3 +418,37 @@ func TestSpeakerNotAPerson(t *testing.T) {
 		t.Fatalf("state %s, reasons %q", tk.State, tk.Shots[0].Reasons)
 	}
 }
+
+// Invented people only. A mail often carries a shortened name; the lineup
+// the full one.
+func TestSamePersonOnLineup(t *testing.T) {
+	lineup := []lineupEntry{
+		{name: "Ottilie Brandvold", linkedin: "https://www.linkedin.com/in/ottilie-brandvold/"},
+		{name: "Quentavius Moralez", linkedin: "https://linkedin.com/in/qmoralez?utm_source=share"},
+		{name: "Ysolde Farquhar-Nwosu", email: "ysolde@example.com"},
+		{name: "Bartholomew Penhaligon"},
+	}
+	cases := []struct {
+		p    person
+		want bool
+	}{
+		{person{Name: "Ottilie B"}, true},                                             // initial
+		{person{Name: "Ottilie"}, true},                                               // first name only
+		{person{Name: "OTTILIE BRANDVOLD"}, true},                                     // case
+		{person{Name: "Q M", LinkedIn: "https://www.linkedin.com/in/qmoralez"}, true}, // profile, tracking stripped
+		{person{Name: "Y F", Email: "Ysolde@Example.com"}, true},                      // email
+		{person{Name: "Bartholomew P"}, true},
+		{person{Name: "Ottilie Krantz"}, false},                                              // another surname
+		{person{Name: "Ottilie B", LinkedIn: "https://linkedin.com/in/someone-else"}, false}, // another profile
+		{person{Name: "Bart Penhaligon"}, false},                                             // first names differ
+		{person{Name: "Zebulon Quarry"}, false},
+	}
+	for _, c := range cases {
+		if got := allOnLineup(lineup, []person{c.p}); got != c.want {
+			t.Errorf("%+v: got %v, want %v", c.p, got, c.want)
+		}
+	}
+	if allOnLineup(lineup, []person{{Name: "Ottilie B"}, {Name: "Zebulon Quarry"}}) {
+		t.Error("a duo is on the lineup only when both are")
+	}
+}

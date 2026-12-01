@@ -329,7 +329,7 @@ func (s *Server) handleSpeakersPhoto(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSpeakersRefresh(w http.ResponseWriter, r *http.Request) {
-	go s.intake(true)
+	go func() { s.intake(true); s.dropListed() }()
 	writeJSONResp(w, http.StatusOK, map[string]string{"ok": "reading the mail"})
 }
 

@@ -167,8 +167,13 @@ func (s *Server) kickSpeakers() {
 func (s *Server) startSpeakers() {
 	go func() {
 		time.Sleep(20 * time.Second)
+		var rechecked time.Time
 		for {
 			s.intake(false)
+			if s.now().Sub(rechecked) >= recheckEvery {
+				s.dropListed()
+				rechecked = s.now()
+			}
 			time.Sleep(time.Minute)
 		}
 	}()
@@ -254,6 +259,9 @@ func (s *Server) intake(sweep bool) {
 	}
 }
 
+// recheckEvery is how often waiting speakers are compared with the lineups.
+const recheckEvery = 5 * time.Minute
+
 // readSubmission turns a mail into a talk on the tab, or says why not:
 // "skip" (not ours: unknown, past or Conf42 event) or "known" (already on
 // the lineup, or a reply in an old thread).
@@ -312,31 +320,136 @@ func (s *Server) eventByName(name string) (Event, bool) {
 	return Event{}, false
 }
 
-// onLineup: every speaker of the talk is already named on the website's
-// lineup or the sheet's tab.
-func (s *Server) onLineup(ev Event, people []person) bool {
-	names := map[string]bool{}
-	if data, err := s.gh.raw(ev.Repo, ev.File); err == nil {
-		for _, n := range lineupNames(data) {
-			names[normName(n)] = true
+// lineupEntry is one person on an event's lineup (the website's file or the
+// sheet's tab).
+type lineupEntry struct{ name, linkedin, email string }
+
+// lineupOf reads who is on an event's lineup: the website's talks.csv and,
+// when Snap is connected, the sheet's tab (which also has the emails).
+func (s *Server) lineupOf(ev Event) []lineupEntry {
+	var out []lineupEntry
+	add := func(header []string, rows [][]string) {
+		nc, l1, l2, ec := colIndex(header, "name"), colIndex(header, "linkedin"), colIndex(header, "linkedin2"), colIndex(header, "email")
+		cell := func(r []string, c int) string {
+			if c >= 0 && c < len(r) {
+				return r[c]
+			}
+			return ""
 		}
-	}
-	if s.sp.sheet != nil && s.sp.sheet.SheetReady() == "" {
-		if header, rows, err := s.sp.sheet.TalkRows(ev.ID); err == nil {
-			col := colIndex(header, "name")
-			for _, r := range rows {
-				if col >= 0 && col < len(r) {
-					for _, n := range splitNames(r[col]) {
-						names[normName(n)] = true
-					}
+		for _, r := range rows {
+			names := splitNames(cell(r, nc))
+			links := []string{cell(r, l1), cell(r, l2)}
+			mails := strings.Split(cell(r, ec), ";")
+			for i, n := range names {
+				e := lineupEntry{name: n}
+				if i < len(links) {
+					e.linkedin = links[i]
+				}
+				if i < len(mails) {
+					e.email = strings.TrimSpace(mails[i])
+				}
+				out = append(out, e)
+			}
+			// A duo's second LinkedIn or email may sit in a row whose names
+			// didn't split: keep them as nameless entries too.
+			for _, l := range links[min(len(names), 2):] {
+				if l != "" {
+					out = append(out, lineupEntry{linkedin: l})
 				}
 			}
 		}
 	}
+	if data, err := s.gh.raw(ev.Repo, ev.File); err == nil {
+		if header, rows, err := parseCSV(data); err == nil {
+			add(header, rows)
+		}
+	}
+	if s.sp.sheet != nil && s.sp.sheet.SheetReady() == "" {
+		if header, rows, err := s.sp.sheet.TalkRows(ev.ID); err == nil {
+			add(header, rows)
+		}
+	}
+	return out
+}
+
+// onLineup: every speaker of the talk is already on the website's lineup
+// or on the event's sheet tab.
+func (s *Server) onLineup(ev Event, people []person) bool {
+	return allOnLineup(s.lineupOf(ev), people)
+}
+
+func allOnLineup(lineup []lineupEntry, people []person) bool {
+	if len(people) == 0 {
+		return false
+	}
 	for _, p := range people {
-		if !names[normName(p.Name)] {
+		found := false
+		for _, e := range lineup {
+			if samePerson(p, e) {
+				found = true
+				break
+			}
+		}
+		if !found {
 			return false
 		}
+	}
+	return true
+}
+
+// samePerson matches a speaker from a mail with a lineup entry: the same
+// LinkedIn profile or email, else the same name, where the mail may carry a
+// shortened one ("Ottilie B" = "Ottilie Brandvold", "Ottilie" = "Ottilie
+// Brandvold").
+func samePerson(p person, e lineupEntry) bool {
+	ph, eh := linkedinHandle(p.LinkedIn), linkedinHandle(e.linkedin)
+	if ph != "" && ph == eh {
+		return true
+	}
+	if a, b := strings.ToLower(strings.TrimSpace(p.Email)), strings.ToLower(e.email); a != "" && a == b {
+		return true
+	}
+	if ph != "" && eh != "" {
+		return false // two different profiles: two people, whatever the names
+	}
+	return looseSameName(p.Name, e.name)
+}
+
+func linkedinHandle(u string) string {
+	u = strings.ToLower(strings.TrimSpace(u))
+	i := strings.Index(u, "linkedin.com/in/")
+	if i < 0 {
+		return ""
+	}
+	h := u[i+len("linkedin.com/in/"):]
+	if j := strings.IndexAny(h, "/?#"); j >= 0 {
+		h = h[:j]
+	}
+	return h
+}
+
+// looseSameName: the same first name, and one name is a shortened form of
+// the other: each later part of it is the start (an initial, or the whole
+// word) of the other's later words, in order. "Ottilie B" = "Ottilie
+// Brandvold"; "Ottilie" = "Ottilie Brandvold".
+func looseSameName(a, b string) bool {
+	return shortFor(a, b) || shortFor(b, a)
+}
+
+func shortFor(short, full string) bool {
+	x, y := strings.Fields(normName(short)), strings.Fields(normName(full))
+	if len(x) == 0 || len(y) == 0 || x[0] != y[0] || len(x) > len(y) {
+		return false
+	}
+	j := 1
+	for _, part := range x[1:] {
+		for j < len(y) && !strings.HasPrefix(y[j], part) {
+			j++
+		}
+		if j == len(y) {
+			return false
+		}
+		j++
 	}
 	return true
 }
@@ -354,6 +467,50 @@ func lineupNames(data []byte) []string {
 		}
 	}
 	return out
+}
+
+// dropListed takes waiting speakers off the tab once they are on the
+// lineup by other means (added by hand, pushed from the sheet). Runs every
+// few minutes from the intake.
+func (s *Server) dropListed() int {
+	s.sp.mu.Lock()
+	byEvent := map[string][]*talk{}
+	for _, t := range s.sp.st.Talks {
+		if t.State == tWaiting || t.State == tNeeds && t.Step == "" {
+			byEvent[t.EventID] = append(byEvent[t.EventID], t)
+		}
+	}
+	s.sp.mu.Unlock()
+	gone := map[string]bool{}
+	for id, ts := range byEvent {
+		ev, ok := s.event(id)
+		if !ok {
+			continue
+		}
+		lineup := s.lineupOf(ev)
+		for _, t := range ts {
+			if allOnLineup(lineup, t.People) {
+				gone[t.ID] = true
+			}
+		}
+	}
+	if len(gone) == 0 {
+		return 0
+	}
+	s.sp.mu.Lock()
+	keep := s.sp.st.Talks[:0]
+	for _, t := range s.sp.st.Talks {
+		if gone[t.ID] && (t.State == tWaiting || t.State == tNeeds && t.Step == "") {
+			os.RemoveAll(s.talkDir(t.ID))
+			continue
+		}
+		keep = append(keep, t)
+	}
+	s.sp.st.Talks = keep
+	s.saveSpeakersLocked()
+	s.sp.mu.Unlock()
+	log.Printf("snort: speakers: %d already on the lineup, off the tab", len(gone))
+	return len(gone)
 }
 
 func colIndex(header []string, name string) int {
