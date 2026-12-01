@@ -59,7 +59,8 @@ var talkSteps = []string{"headshot", "sheet", "push", "live", "onboarding", "sen
 type talk struct {
 	ID        string    `json:"id"` // the mail's message id
 	Thread    string    `json:"thread"`
-	Source    string    `json:"source"` // fasttrack, cfpninja
+	MailSeen  bool      `json:"mail_seen,omitempty"` // a cfp.ninja card: its confirmation mail came (the double-check)
+	Source    string    `json:"source"`              // fasttrack, cfpninja
 	EventID   string    `json:"event_id"`
 	EventName string    `json:"event_name"`
 	Brand     string    `json:"brand"`
@@ -112,12 +113,13 @@ type shotJob struct {
 
 // speakersState is what Snort keeps in DataDir/snort/speakers.json.
 type speakersState struct {
-	Talks   []*talk         `json:"talks"`
-	Seen    map[string]bool `json:"seen"` // message ids already looked at
-	History string          `json:"history,omitempty"`
-	Swept   time.Time       `json:"swept,omitempty"`
-	Skipped int             `json:"skipped,omitempty"` // mails for unknown, past or Conf42 events
-	Routine routineState    `json:"routine"`
+	Talks    []*talk         `json:"talks"`
+	Seen     map[string]bool `json:"seen"` // message ids already looked at
+	History  string          `json:"history,omitempty"`
+	Swept    time.Time       `json:"swept,omitempty"`
+	CFPSince time.Time       `json:"cfp_since,omitempty"` // the newest cfp.ninja confirmation read (cfpintake.go)
+	Skipped  int             `json:"skipped,omitempty"`   // mails for unknown, past or Conf42 events
+	Routine  routineState    `json:"routine"`
 }
 
 type speakers struct {
@@ -183,6 +185,7 @@ func (s *Server) startSpeakers() {
 		time.Sleep(20 * time.Second)
 		var rechecked time.Time
 		for {
+			s.cfpIntake()
 			s.intake(false)
 			s.testInbox()
 			if s.now().Sub(rechecked) >= recheckEvery {
@@ -298,6 +301,29 @@ func (s *Server) readSubmission(m bridge.SpeakerMessage) (*talk, string) {
 		files = append(files, mailFile{Name: f.Name, MIME: f.MIME, ID: f.ID})
 	}
 	matchPhotos(people, files)
+	// A cfp.ninja confirmation is normally already a card, made from
+	// cfp.ninja's database a minute after the click (cfpintake.go): the
+	// mail only double-checks it and gives it its thread for "mark read".
+	if source == "cfpninja" {
+		s.sp.mu.Lock()
+		t := s.sameTalkLocked(ev.ID, people)
+		markNow := false
+		if t != nil && t.Thread == "" {
+			t.Thread, t.MailSeen = m.ThreadID, true
+			markNow = t.State == tDone && t.ReadAt.IsZero()
+			s.saveSpeakersLocked()
+		}
+		s.sp.mu.Unlock()
+		if t != nil {
+			if markNow && s.sp.mail.MarkThreadRead(m.ThreadID) == nil {
+				s.sp.mu.Lock()
+				t.ReadAt = s.now()
+				s.saveSpeakersLocked()
+				s.sp.mu.Unlock()
+			}
+			return nil, "known"
+		}
+	}
 	// Already on the lineup (the website's file or the sheet's tab)?
 	if s.onLineup(ev, people) {
 		return nil, "known"
@@ -1304,6 +1330,10 @@ func (s *Server) stepSent(t *talk) (string, string, bool) {
 
 // stepRead marks the speaker's mail read: on the website and onboarded.
 func (s *Server) stepRead(t *talk) (string, string, bool) {
+	if t.Thread == "" { // a cfp.ninja card whose mail has not come yet: it is marked read when it does
+		s.record(Entry{What: "speaker", Event: t.EventName, Result: "added", Note: "on the website, onboarded"})
+		return "done", "", false
+	}
 	if err := s.sp.mail.MarkThreadRead(t.Thread); err != nil {
 		return s.retry(t, err)
 	}
