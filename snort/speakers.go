@@ -79,6 +79,7 @@ type talk struct {
 	Auto       bool      `json:"auto,omitempty"`
 	Redo       bool      `json:"redo,omitempty"`        // a headshot made again from a new photo: replaces the files
 	PECRefused bool      `json:"pec_refused,omitempty"` // PEC's GitHub refused the file (the others have it)
+	NamesDone  bool      `json:"names_done,omitempty"`  // the names were matched with the sites' headshots
 	HeadReady  bool      `json:"head_ready,omitempty"`
 	Shots      []shotJob `json:"shots,omitempty"`     // one per person
 	Photo      string    `json:"photo,omitempty"`     // the headshot's file name, "A & B.png"
@@ -773,6 +774,9 @@ func (s *Server) existingHeadshots(name string) (have []string, data []byte, fro
 
 // stepHeadshot: reuse, recolour, or edit with the routine and compose.
 func (s *Server) stepHeadshot(t *talk) (next, note string, stuck bool) {
+	if !t.NamesDone && !t.Redo && t.Shots == nil {
+		s.matchSiteNames(t)
+	}
 	name := t.headshotName()
 	t.Photo = name
 	dir := s.talkDir(t.ID)

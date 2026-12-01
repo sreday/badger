@@ -669,3 +669,52 @@ func TestRetryBeforeAddStaysWaiting(t *testing.T) {
 		t.Fatal("a sheet row was written without Add")
 	}
 }
+
+// A returning speaker who leaves out a middle name: the site's headshot is
+// found and reused under the site's name; no new edit, no second file.
+func TestSiteNameWithMiddleName(t *testing.T) {
+	s, gh, _, _, _, _ := speakerWorld(t)
+	sre, _ := s.circleOf("sreday")
+	old, _ := composeHeadshot(sre, []*fimg{testPerson(700, 1000)})
+	var b bytes.Buffer
+	png.Encode(&b, old)
+	gh.put("sreday/sreday", "speakers/Ottilie Maria Brandvold.png", b.Bytes())
+	add := func(id, name string) *talk {
+		tk := &talk{ID: id, EventID: "sreday/2027-testville-q1", EventName: "SREday Testville 2027 Q1", Brand: "sreday",
+			People: []person{{Name: name, Photo: "x"}}, State: tWaiting, Auto: true, At: s.now()}
+		os.MkdirAll(s.talkDir(id), 0o700)
+		os.WriteFile(filepath.Join(s.talkDir(id), "original-0"), []byte("photo"), 0o600)
+		s.sp.mu.Lock()
+		s.sp.st.Talks = append(s.sp.st.Talks, tk)
+		s.sp.mu.Unlock()
+		return tk
+	}
+	add("m8", "Ottilie Brandvold")
+	s.runSteps()
+	s.sp.mu.Lock()
+	tk := *s.talkByID("m8")
+	s.sp.mu.Unlock()
+	if !tk.HeadReady || tk.People[0].Name != "Ottilie Maria Brandvold" {
+		t.Fatalf("not matched: ready %v name %q note %q shots %v", tk.HeadReady, tk.People[0].Name, tk.Note, tk.Shots)
+	}
+	if gh.files["sreday/sreday"]["speakers/Ottilie Brandvold.png"] != nil || gh.files["sreday/llmday"]["speakers/Ottilie Brandvold.png"] != nil {
+		t.Fatal("a second file was made under the short name")
+	}
+	if gh.files["sreday/llmday"]["speakers/Ottilie Maria Brandvold.png"] == nil {
+		t.Fatal("the other sites did not get the existing headshot")
+	}
+
+	// Two possible matches with the same surname: no guess.
+	gh.put("sreday/sreday", "speakers/Quentin Alder Pike.png", b.Bytes())
+	gh.put("sreday/sreday", "speakers/Quentin Bram Pike.png", b.Bytes())
+	s.redoMu.Lock()
+	s.redoIdx = headshotIndex{} // read the list again
+	s.redoMu.Unlock()
+	add("m9", "Quentin Pike")
+	s.runSteps()
+	s.sp.mu.Lock()
+	defer s.sp.mu.Unlock()
+	if n := s.talkByID("m9").People[0].Name; n != "Quentin Pike" {
+		t.Fatalf("guessed %q among two candidates", n)
+	}
+}

@@ -366,3 +366,76 @@ func (s *Server) handleRedoPhoto(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", http.DetectContentType(p.data))
 	w.Write(p.data)
 }
+
+// --- Names as on the sites (Marek 2026-12-01: speakers leave out middle
+// names here and there) ---------------------------------------------------
+
+// matchSiteNames: when the talk's file name is not on the sites, look for a
+// headshot whose names match loosely ("Ottilie Brandvold" = "Ottilie Maria
+// Brandvold" = "Ottilie B"), person by person in order. Exactly one match,
+// or one with the same surname among several: the talk takes the site's
+// spelling, so the existing file is reused and the sheet row names it.
+// Several candidates and no surname to tell them apart: no guess.
+func (s *Server) matchSiteNames(t *talk) {
+	t.NamesDone = true
+	idx := s.headshotNames()
+	if len(idx) == 0 {
+		t.NamesDone = false // the list could not be read: try again next time
+		return
+	}
+	if _, ok := idx[strings.TrimSuffix(t.headshotName(), ".png")]; ok {
+		return // the exact file is there
+	}
+	var cands []string
+	for n := range idx {
+		names := splitNames(n)
+		if len(names) != len(t.People) {
+			continue
+		}
+		all := true
+		for i, p := range t.People {
+			if !looseSameName(p.Name, names[i]) {
+				all = false
+				break
+			}
+		}
+		if all {
+			cands = append(cands, n)
+		}
+	}
+	if len(cands) > 1 { // keep those with the same surnames
+		var same []string
+		for _, c := range cands {
+			names, ok := splitNames(c), true
+			for i, p := range t.People {
+				if lastWord(p.Name) == "" || lastWord(p.Name) != lastWord(names[i]) {
+					ok = false
+				}
+			}
+			if ok {
+				same = append(same, c)
+			}
+		}
+		cands = same
+	}
+	switch len(cands) {
+	case 0:
+	case 1:
+		names := splitNames(cands[0])
+		for i := range t.People {
+			t.People[i].Name = names[i]
+		}
+		t.Note = "Named as on the sites: " + cands[0] + "."
+	default:
+		sort.Strings(cands)
+		t.Note = "Several headshots could be this speaker (" + strings.Join(cands, ", ") + "): made as new."
+	}
+}
+
+func lastWord(n string) string {
+	f := strings.Fields(normName(n))
+	if len(f) < 2 {
+		return ""
+	}
+	return f[len(f)-1]
+}
