@@ -61,17 +61,6 @@
         <h2>Added</h2>
         <table class="added" id="added"></table>
     </section>
-    <section class="panel glass">
-        <details class="setup">
-            <summary>Set up the headshot routine</summary>
-            <p class="lead">A Claude Code routine ("Snort: headshots", with the ElevenLabs connector) edits the photos. Its prompt only says: work the queue at <code>{{.Base}}/api/shots/queue</code> with the header <code>Authorization: Bearer {{.Token}}</code>, following the instructions the queue returns. Add an API trigger to the routine and paste its id and token here; Snort starts it when a photo waits.</p>
-            <form method="post" action="admin/speakers/routine" id="routineform">
-                <input type="text" name="trigger" placeholder="trig_..." value="{{.V.Routine.Trigger}}">
-                <input type="text" name="token" placeholder="the trigger's token">
-                <button class="open">Save</button>
-            </form>
-        </details>
-    </section>
 </main>
 <input type="file" id="photopick" accept="image/*" hidden>
 <div id="toast"></div>
@@ -168,11 +157,6 @@
     });
     document.getElementById('refresh').addEventListener('click', function () {
         post('admin/speakers/refresh', {}).then(function () { toast('Looking for new mail'); setTimeout(load, 8000); });
-    });
-    document.getElementById('routineform').addEventListener('submit', function (e) {
-        e.preventDefault();
-        var f = new FormData(this);
-        fetch('admin/speakers/routine', { method: 'POST', body: f, credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (j) { toast(j.error || 'Saved'); });
     });
 })();
 </script>

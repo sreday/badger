@@ -23,7 +23,9 @@ Push a website's lineup, or speaker headshots, without the sheets or GitHub. At 
 
 The second tab, at `/snort/speakers`. Speakers who send a site's fast-track form, or confirm a talk on cfp.ninja, show up here within about a minute (SREday, LLMday and PLATFORMday; Conf42 and past events are left out). Snort checks the mailbox every minute through Snap's Google connection and only reads: the mail stays unread until the very end.
 
-**Add to the website** (or **Add all to the website** for an event) runs, per talk:
+The headshot is made as soon as the mail lands, before anyone clicks: step 1 below runs on its own and the headshot goes to the sites' `speakers/` while the card still waits ("Headshot on the sites"). An unused photo in a repo is fine; when the speaker is added, only the sheet row and the rest are left. If the pictures need a decision, the card shows **Needs you** and goes back to waiting once a creation is picked or a photo dropped.
+
+**Add to the website** (or **Add all to the website** for an event) runs the rest, per talk (from step 1 when the headshot is not ready yet):
 
 1. **Headshot.** An existing headshot is reused: the talk's own file on any of the four sites (SREday, LLMday, PLATFORMday, PEC), the speaker's raw cut-out on Drive, or, for a solo speaker, their own file. Otherwise the headshot routine edits the photo with ElevenLabs (Seedream 5.5, 1:1, 2K, transparent background, two creations, the prompt in `prompt.go`). Snort cleans the cut-outs' edges (`defringe.go`: no bright line around hair and shoulders) and puts each on the SREday circle; the routine looks at both and picks one, or says neither works (then one more pair, then **Needs you**: use creation 1 or 2, or skip). A photo that does not show a person, or a face too small to keep the likeness, goes straight to Needs you.
    - The picked raw cut-out (and the other one, as "(alt)") goes to a private Drive folder, "Snort raw headshots", through Snoop's Google connection. It is the source for every later headshot of that speaker.
@@ -35,7 +37,7 @@ The second tab, at `/snort/speakers`. Speakers who send a site's fast-track form
 5. **Onboarding.** The site's own onboarding form (`/<event>/onboarding/`) schedules the email an hour ahead: a Gmail draft, deleting it cancels the send.
 6. **Read.** Once the onboarding email is in Sent, the speaker's mail is marked read (never archived).
 
-Set up: `SNORT_ONBOARDING` (`sreday=<passphrase>,llmday=...,platformday=...`) for the onboarding form; the headshot routine's trigger id and token (the tab's **Set up the headshot routine**, or `SNORT_ROUTINE=trig_...:<token>`). The routine's own prompt only points it at `GET /snort/api/shots/queue` with Snort's bearer token; the instructions come with the queue. Mail, sheets and Drive come from Snap's and Snoop's Google connections.
+Set up: `SNORT_ONBOARDING` (`sreday=<passphrase>,llmday=...,platformday=...`) for the onboarding form; the headshot routine's trigger id and token in `SNORT_ROUTINE=trig_...:<token>` (server settings only, nothing to set up in the page). The routine's own prompt only points it at `GET /snort/api/shots/queue` with Snort's bearer token; the instructions come with the queue. Mail, sheets and Drive come from Snap's and Snoop's Google connections.
 
 ## Log
 

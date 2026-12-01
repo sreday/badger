@@ -464,3 +464,63 @@ func TestShotQueueEmptyIsList(t *testing.T) {
 		t.Fatalf("code %d, body %.200s", rec.Code, rec.Body.String())
 	}
 }
+
+// The headshot is made as soon as the mail lands (Marek 2026-12-01): edited,
+// checked and on the sites while the card still waits; Add then starts at the
+// sheet row.
+func TestHeadshotBeforeAdd(t *testing.T) {
+	s, gh, mail, sheet, _, _ := speakerWorld(t)
+	mail.files["att1"] = []byte("original photo bytes")
+	mail.msgs = []bridge.SpeakerMessage{{ID: "m5", ThreadID: "th5", Subject: "Confirmed - Cy Placeholder - SREday Testville 2027 Q1", Text: cfpText, At: s.now(),
+		Files: []bridge.MailFile{{Name: "Cy Placeholder.jpg", MIME: "image/jpeg", ID: "att1"}}}}
+	s.intake(true)
+	s.runSteps() // nobody clicked Add
+
+	tok := s.routineToken()
+	call := func(method, path string, body any) map[string]any {
+		b, _ := json.Marshal(body)
+		req := httptest.NewRequest(method, path, bytes.NewReader(b))
+		req.Header.Set("Authorization", "Bearer "+tok)
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, req)
+		var out map[string]any
+		json.Unmarshal(rec.Body.Bytes(), &out)
+		return out
+	}
+	jobs, _ := call("GET", "/api/shots/queue", nil)["jobs"].([]any)
+	if len(jobs) != 1 {
+		t.Fatalf("no edit job before Add: %v", jobs)
+	}
+	job := jobs[0].(map[string]any)["job"].(string)
+	cut := pngBytes(t, testPerson(900, 1100))
+	files := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(cut) }))
+	defer files.Close()
+	picClient = files.Client()
+	defer func() { picClient = &http.Client{Timeout: 90 * time.Second} }()
+	call("POST", "/api/shots/"+job+"/edit", map[string]any{"urls": []string{files.URL + "/1.png", files.URL + "/2.png"}})
+	call("POST", "/api/shots/"+job+"/verdict", map[string]any{"pick": 0, "reasons": "fine"})
+	s.runSteps()
+
+	if gh.files["sreday/sreday"]["speakers/Cy Placeholder.png"] == nil {
+		t.Fatal("the headshot is not on the site before Add")
+	}
+	s.sp.mu.Lock()
+	tk := *s.talkByID("m5")
+	s.sp.mu.Unlock()
+	if tk.State != tWaiting || !tk.HeadReady {
+		t.Fatalf("before Add: state %s ready %v note %q", tk.State, tk.HeadReady, tk.Note)
+	}
+	if len(sheet.rows) != 1 {
+		t.Fatal("the sheet changed before Add")
+	}
+	s.addTalks([]string{"m5"})
+	s.sp.mu.Lock()
+	if st := s.talkByID("m5").Step; st != "sheet" {
+		t.Errorf("Add started at %q, want sheet", st)
+	}
+	s.sp.mu.Unlock()
+	s.runSteps()
+	if len(sheet.rows) != 2 {
+		t.Fatalf("no sheet row after Add: %v", sheet.rows)
+	}
+}

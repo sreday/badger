@@ -320,9 +320,7 @@ func (s *Server) handleSpeakersPhoto(w http.ResponseWriter, r *http.Request) {
 	if i < len(t.Shots) {
 		t.Shots[i] = shotJob{Pick: -1}
 	}
-	if t.State == tNeeds && t.Step == "headshot" {
-		t.State, t.Note = tWorking, ""
-	}
+	backFromNeeds(t)
 	s.saveSpeakersLocked()
 	go s.kickSpeakers()
 	writeJSONResp(w, http.StatusOK, map[string]string{"ok": "photo in"})

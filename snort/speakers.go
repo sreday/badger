@@ -73,6 +73,11 @@ type talk struct {
 	Batch   string    `json:"batch,omitempty"` // Add all: the talks pushed together
 	Updated time.Time `json:"updated"`
 
+	// Auto: the headshot is made as soon as the mail lands, before Add
+	// (Marek 2026-12-01: worst case an unused photo in the repo, best case
+	// Add only has to write the sheet row). HeadReady: it is on the sites.
+	Auto      bool      `json:"auto,omitempty"`
+	HeadReady bool      `json:"head_ready,omitempty"`
 	Shots     []shotJob `json:"shots,omitempty"`     // one per person
 	Photo     string    `json:"photo,omitempty"`     // the headshot's file name, "A & B.png"
 	OnFile    []string  `json:"on_file,omitempty"`   // brands that had it already
@@ -288,7 +293,7 @@ func (s *Server) readSubmission(m bridge.SpeakerMessage) (*talk, string) {
 		return nil, "known"
 	}
 	t := &talk{ID: m.ID, Thread: m.ThreadID, Source: source, EventID: ev.ID, EventName: ev.Name, Brand: ev.Brand,
-		Title: title, Abstract: abstract, People: people, At: m.At, State: tWaiting, Updated: s.now()}
+		Title: title, Abstract: abstract, People: people, At: m.At, State: tWaiting, Updated: s.now(), Auto: true}
 	// The photos, kept with the talk.
 	dir := s.talkDir(t.ID)
 	os.MkdirAll(dir, 0o700)
@@ -545,7 +550,11 @@ func (s *Server) addTalks(ids []string) int {
 	for _, t := range s.sp.st.Talks {
 		for _, id := range ids {
 			if t.ID == id && (t.State == tWaiting || t.State == tNeeds && t.Step == "") {
-				t.State, t.Step, t.Note, t.Batch, t.Updated = tWorking, "headshot", "", batch, s.now()
+				step := "headshot"
+				if t.HeadReady {
+					step = "sheet" // made when the mail landed
+				}
+				t.State, t.Step, t.Note, t.Batch, t.Updated, t.Auto = tWorking, step, "", batch, s.now(), false
 				n++
 			}
 		}
@@ -567,16 +576,24 @@ func (s *Server) talkByID(id string) *talk {
 
 // --- The steps ----------------------------------------------------------------
 
-// runSteps moves every working talk on as far as it can go now.
+// runSteps moves every working talk on as far as it can go now, and makes
+// the headshots of the talks still waiting for Add.
 func (s *Server) runSteps() {
 	s.sp.mu.Lock()
-	var work []string
+	var work, early []string
 	for _, t := range s.sp.st.Talks {
 		if t.State == tWorking {
 			work = append(work, t.ID)
 		}
+		if t.State == tWaiting && !t.HeadReady {
+			t.Auto = true // also the talks that were waiting before this rule
+			early = append(early, t.ID)
+		}
 	}
 	s.sp.mu.Unlock()
+	for _, id := range early {
+		s.earlyHeadshot(id)
+	}
 	for _, id := range work {
 		for i := 0; i < len(talkSteps); i++ {
 			if !s.step(id) {
@@ -638,6 +655,58 @@ func (s *Server) step(id string) bool {
 	}
 	s.saveSpeakersLocked()
 	return next != "" && !stuck && t.State == tWorking
+}
+
+// earlyHeadshot runs the headshot step for a talk that waits for Add. The
+// talk stays waiting; when the pictures need Marek it shows Needs you (and
+// goes back to waiting once he picks or drops a photo).
+func (s *Server) earlyHeadshot(id string) {
+	s.sp.mu.Lock()
+	t := s.talkByID(id)
+	if t == nil || t.State != tWaiting || t.HeadReady {
+		s.sp.mu.Unlock()
+		return
+	}
+	cp := *t
+	s.sp.mu.Unlock()
+
+	next, note, stuck := s.stepHeadshot(&cp)
+
+	s.sp.mu.Lock()
+	defer s.sp.mu.Unlock()
+	t = s.talkByID(id)
+	if t == nil || t.State != tWaiting {
+		return // skipped or added meanwhile
+	}
+	*t = cp
+	t.State, t.Updated = tWaiting, s.now()
+	switch {
+	case stuck:
+		t.State, t.Step, t.Note = tNeeds, "headshot", note
+	case next == "sheet":
+		t.HeadReady, t.Step, t.Note = true, "", "Headshot on the sites."
+	default:
+		t.Step, t.Note = "headshot", note
+	}
+	s.saveSpeakersLocked()
+}
+
+// inHeadshot: the talk's headshot is being made (after Add, or early).
+func inHeadshot(t *talk) bool {
+	return t.State == tWorking && t.Step == "headshot" || t.Auto && t.State == tWaiting && !t.HeadReady
+}
+
+// backFromNeeds: after Marek settled the pictures, an early talk waits for
+// Add again, an added one goes on working.
+func backFromNeeds(t *talk) {
+	if t.State == tNeeds && t.Step == "headshot" {
+		if t.Auto {
+			t.State = tWaiting
+		} else {
+			t.State = tWorking
+		}
+		t.Note = ""
+	}
 }
 
 // headshotName is the file name of the talk's headshot: "A & B.png".

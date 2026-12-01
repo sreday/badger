@@ -164,7 +164,7 @@ func (s *Server) handleShotQueue(w http.ResponseWriter, r *http.Request) {
 	s.sp.st.Routine.LastFetch = s.now()
 	jobs := []queueJob{} // never null: the routine reads "jobs" as a list
 	for _, t := range s.sp.st.Talks {
-		if t.State != tWorking || t.Step != "headshot" {
+		if !inHeadshot(t) {
 			continue
 		}
 		for i := range t.Shots {
@@ -410,9 +410,7 @@ func (s *Server) usePick(talkID string, i, n int, name, brand string) error {
 	s.sp.mu.Lock()
 	if t := s.talkByID(talkID); t != nil && i < len(t.Shots) {
 		t.Shots[i].State, t.Shots[i].Pick = "picked", n
-		if t.State == tNeeds && t.Step == "headshot" {
-			t.State, t.Note = tWorking, ""
-		}
+		backFromNeeds(t)
 		s.saveSpeakersLocked()
 	}
 	s.sp.mu.Unlock()
@@ -425,7 +423,7 @@ func (s *Server) fireRoutineIfNeeded() {
 	s.sp.mu.Lock()
 	waiting := 0
 	for _, t := range s.sp.st.Talks {
-		if t.State == tWorking && t.Step == "headshot" {
+		if inHeadshot(t) {
 			for _, j := range t.Shots {
 				if j.State == jobQueued || j.State == jobChecking {
 					waiting++
