@@ -1,5 +1,7 @@
 package snort
 
+import "math"
+
 // Edge clean-up of an AI cut-out (Marek 2026-11-30: "photos edited with
 // Seedream often come with a thin line of bright pixels on the edge, clean
 // these up"). On the brand circle, in black and white, a light rim around
@@ -27,6 +29,7 @@ func lum(p []float32) float32 { return 0.2126*p[0] + 0.7152*p[1] + 0.0722*p[2] }
 // defringe cleans the edge of a cut-out in place and returns how many edge
 // pixels it changed (for the tests and the log).
 func defringe(f *fimg) int {
+	smoothOutline(f)
 	W, H := f.W, f.H
 	alpha := func(x, y int) float32 { return f.Pix[(y*W+x)*4+3] }
 	// Distance (in pixels, chessboard) to the nearest pixel that is not solid.
@@ -192,4 +195,88 @@ func fadeHaze(f *fimg, orig []float32) int {
 		}
 	}
 	return n
+}
+
+// smoothOutline rounds the outline of an AI cut-out (Marek 2026-12-01:
+// edges are "how we tell a poor photoshop from a good edit"). Seedream's
+// mask is drawn coarser than the picture: its outline is a polygon of
+// straight runs with corners, soft only across ~3 px. The alpha is blurred
+// (outlineSigma, at 2048 px; scaled with the size) and pulled back to a
+// thin anti-aliased edge, which turns the corners into curves. Fine detail
+// away from the body mass (strands of hair, wisps) keeps its own alpha: where
+// the original is clearly more opaque than the smoothed one and the blurred
+// mass there is thin. Run before the colour pull-in, so pixels it fills
+// take their colour from inside.
+const (
+	outlineSigma = 3.0  // px at 2048
+	outlineGain  = 2.2  // steepness of the edge after blurring
+	strandMass   = 0.25 // blurred alpha below this = thin detail, keep it
+)
+
+func smoothOutline(f *fimg) {
+	W, H := f.W, f.H
+	sigma := outlineSigma * float64(max(W, H)) / 2048
+	if sigma < 0.8 {
+		return
+	}
+	a := make([]float32, W*H)
+	for i := range a {
+		a[i] = f.Pix[i*4+3]
+	}
+	b := gaussBlur(a, W, H, sigma)
+	for i := range a {
+		s := clamp01((b[i]-0.5)*outlineGain + 0.5)
+		if a[i] > s+0.3 && b[i] < strandMass {
+			continue // a strand of hair: keep it
+		}
+		f.Pix[i*4+3] = s
+	}
+}
+
+// gaussBlur: separable Gaussian blur of a W x H plane.
+func gaussBlur(src []float32, W, H int, sigma float64) []float32 {
+	r := int(math.Ceil(3 * sigma))
+	k := make([]float32, 2*r+1)
+	var sum float32
+	for i := -r; i <= r; i++ {
+		k[i+r] = float32(math.Exp(-float64(i*i) / (2 * sigma * sigma)))
+		sum += k[i+r]
+	}
+	for i := range k {
+		k[i] /= sum
+	}
+	tmp := make([]float32, W*H)
+	out := make([]float32, W*H)
+	for y := 0; y < H; y++ {
+		row := src[y*W : (y+1)*W]
+		for x := 0; x < W; x++ {
+			var v float32
+			for i := -r; i <= r; i++ {
+				xx := x + i
+				if xx < 0 {
+					xx = 0
+				} else if xx >= W {
+					xx = W - 1
+				}
+				v += row[xx] * k[i+r]
+			}
+			tmp[y*W+x] = v
+		}
+	}
+	for y := 0; y < H; y++ {
+		for x := 0; x < W; x++ {
+			var v float32
+			for i := -r; i <= r; i++ {
+				yy := y + i
+				if yy < 0 {
+					yy = 0
+				} else if yy >= H {
+					yy = H - 1
+				}
+				v += tmp[yy*W+x] * k[i+r]
+			}
+			out[y*W+x] = v
+		}
+	}
+	return out
 }

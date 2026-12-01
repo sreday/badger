@@ -277,26 +277,168 @@ func autoLevels(grays []float64, t tones) tones {
 	return out
 }
 
-// grayTone turns a cut-out black and white (Rec.709) with the house look.
+// toneFn is the tone step compose uses (swappable in trials).
+var toneFn = grayTone
+
+// grayTone turns a cut-out black and white (Rec.709) with the house look,
+// tone proposal E (Marek 2026-12-01): darker skin gets its shadows lifted,
+// some more exposure and a little contrast, with deeper blacks, so it keeps
+// its contrast; light skin stays at the house look. Guardrails, which only
+// ever pull back: the person's brightest 1% at most 245 and at most 1% pure
+// white (a soft roll-off above 220 first, so white shirts keep their folds
+// and faces are untouched), at most 3% pure black, the face's median grey at
+// most 195.
 func grayTone(f *fimg) *fimg {
-	out := newF(f.W, f.H)
-	var samples []float64
+	var person []float64
 	for i := 0; i < len(f.Pix); i += 4 * 5 {
 		if f.Pix[i+3] >= 0.98 {
-			samples = append(samples, 255*float64(0.2126*f.Pix[i]+0.7152*f.Pix[i+1]+0.0722*f.Pix[i+2]))
+			person = append(person, 255*float64(0.2126*f.Pix[i]+0.7152*f.Pix[i+1]+0.0722*f.Pix[i+2]))
 		}
 	}
-	t := autoLevels(samples, houseLook)
+	face, skin := faceGreys(f)
+	k := toneE(person, face, skin)
 	var lut [256]float32
 	for v := 0; v < 256; v++ {
-		lut[v] = float32(math.Round(toneValue(float64(v), t)) / 255)
+		lut[v] = float32(math.Round(k.value(float64(v))) / 255)
 	}
+	out := newF(f.W, f.H)
 	for i := 0; i < len(f.Pix); i += 4 {
 		g := 0.2126*f.Pix[i] + 0.7152*f.Pix[i+1] + 0.0722*f.Pix[i+2]
 		v := lut[int(math.Round(float64(clamp01(g))*255))]
 		out.Pix[i], out.Pix[i+1], out.Pix[i+2], out.Pix[i+3] = v, v, v, f.Pix[i+3]
 	}
 	return out
+}
+
+// curve is the tones plus a highlight roll-off: above kneeAt, values are
+// compressed by knee (1 = none).
+type curve struct {
+	t    tones
+	knee float64
+}
+
+const kneeAt = 220.0
+
+func (k curve) value(v float64) float64 {
+	o := toneValue(v, k.t)
+	if o > kneeAt && k.knee < 1 {
+		o = kneeAt + (o-kneeAt)*k.knee
+	}
+	return o
+}
+
+// faceGreys: the grey values of the face's skin (cheeks, nose, chin) and
+// the median of its brightest channel (how dark the skin is; ~175+ = light).
+func faceGreys(f *fimg) ([]float64, float64) {
+	fc := findFace(f)
+	if !fc.ok {
+		return nil, 0
+	}
+	var grey, bright []float64
+	x0, x1 := int(fc.cx-0.3*fc.width), int(fc.cx+0.3*fc.width)
+	y0, y1 := int(fc.top+0.35*fc.width), int(fc.top+0.9*fc.width)
+	for y := max(0, y0); y < y1 && y < f.H; y += 2 {
+		for x := max(0, x0); x < x1 && x < f.W; x += 2 {
+			p := f.at(x, y)
+			if p[3] > 0.98 && isSkin(p) {
+				grey = append(grey, 255*float64(0.2126*p[0]+0.7152*p[1]+0.0722*p[2]))
+				bright = append(bright, 255*float64(max(p[0], max(p[1], p[2]))))
+			}
+		}
+	}
+	if len(bright) == 0 {
+		return nil, 0
+	}
+	sort.Float64s(bright)
+	return grey, bright[len(bright)/2]
+}
+
+// toneE picks the curve: the house look; for skin darker than 175 (brightest
+// channel) shadows +0.6 and exposure +0.006 per level below, contrast +10;
+// deeper auto levels; then the guardrails.
+func toneE(person, face []float64, skin float64) curve {
+	t := houseLook
+	lift := 0.0
+	if skin > 0 && skin < 175 {
+		lift = 175 - skin
+	}
+	t.exp = math.Min(0.7, 0.3+lift*0.006)
+	t.sha = math.Min(60, 20+lift*0.6)
+	t.con = 10
+	t = levelsE(person, t)
+	k := curve{t, 1}
+	for i := 0; i < 120; i++ {
+		hiClip, loClip, p99 := clips(person, k)
+		hot := hiClip > 0.01 || p99 > 245
+		faceHot := len(face) > 0 && medianOf(face, k) > 195
+		switch {
+		case hot && k.knee > 0.3:
+			k.knee -= 0.05
+		case (hot || faceHot) && k.t.exp > 0:
+			k.t.exp -= 0.05
+		case loClip > 0.03:
+			k.t.blk += 5
+		default:
+			return k
+		}
+	}
+	return k
+}
+
+// levelsE: auto levels with a deeper black target (near-black at 4, blacks
+// down to -50), only as far as needed.
+func levelsE(person []float64, t tones) tones {
+	if len(person) < 200 {
+		return t
+	}
+	s := append([]float64(nil), person...)
+	sort.Float64s(s)
+	p1, p99 := s[int(0.01*float64(len(s)-1))], s[int(0.99*float64(len(s)-1))]
+	const lo, hi = 4.0, 238.0
+	best, out := math.Inf(1), t
+	sq := func(v float64) float64 { return v * v }
+	for blk := -50.0; blk <= 0; blk += 5 {
+		for wht := -20.0; wht <= 40; wht += 5 {
+			t.blk, t.wht = blk, wht
+			a, b := toneValue(p1, t), toneValue(p99, t)
+			c := sq(math.Max(0, a-lo)) + sq(math.Max(0, lo-3-a))*0.5 + sq(math.Max(0, hi-b)) + sq(math.Max(0, b-250))*2 + 0.25*(blk*blk+wht*wht)/25
+			if c < best {
+				best, out = c, t
+			}
+		}
+	}
+	return out
+}
+
+// clips: share of the person at pure white (>= 252) and pure black (<= 3),
+// and its 99th percentile, after the curve.
+func clips(person []float64, k curve) (hi, lo, p99 float64) {
+	if len(person) == 0 {
+		return
+	}
+	var nh, nl int
+	o := make([]float64, len(person))
+	for i, v := range person {
+		o[i] = k.value(v)
+		if o[i] >= 252 {
+			nh++
+		}
+		if o[i] <= 3 {
+			nl++
+		}
+	}
+	sort.Float64s(o)
+	n := float64(len(o))
+	return float64(nh) / n, float64(nl) / n, o[int(0.99*(n-1))]
+}
+
+func medianOf(v []float64, k curve) float64 {
+	o := make([]float64, len(v))
+	for i, x := range v {
+		o[i] = k.value(x)
+	}
+	sort.Float64s(o)
+	return o[len(o)/2]
 }
 
 // composeHeadshot puts one or more cut-outs (in name order) on the circle.
@@ -346,7 +488,7 @@ func composeHeadshot(c *circle, people []*fimg) (*image.NRGBA, bool) {
 		if w < 1 || h < 1 {
 			return nil, false
 		}
-		placed := grayTone(cut).resize(w, h)
+		placed := toneFn(cut).resize(w, h)
 		// The AI often cuts the torso at the image's bottom edge; placed
 		// smaller than the card, that edge would end above the circle's
 		// bottom and leave a strip of circle under the person. Continue the
@@ -370,15 +512,21 @@ func composeHeadshot(c *circle, people []*fimg) (*image.NRGBA, bool) {
 				m = 1
 			}
 			pa := P.Pix[i+3] * m
-			// The circle with the people cut out of it, then the people on top:
-			// on the rim the colour comes from the people only.
-			cb := ca * (1 - P.Pix[i+3])
-			oa := pa + cb*(1-pa)
+			// The circle fills only what the people leave uncovered: inside the
+			// circle (ca = 1) a soft edge sits on the full circle, so there is
+			// no see-through line around a person (Marek 2026-12-01, the
+			// "poor photoshop" rim); on the circle's own anti-aliased rim the
+			// colour comes from the people only, so no orange line either.
+			cb := ca - pa
+			if cb < 0 {
+				cb = 0
+			}
+			oa := pa + cb
 			if oa <= 0 {
 				continue
 			}
 			for ch := 0; ch < 3; ch++ {
-				out.Pix[i+ch] = (P.Pix[i+ch]*pa + c.img.Pix[i+ch]*cb*(1-pa)) / oa
+				out.Pix[i+ch] = (P.Pix[i+ch]*pa + c.img.Pix[i+ch]*cb) / oa
 			}
 			out.Pix[i+3] = oa
 		}

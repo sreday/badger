@@ -203,3 +203,29 @@ func TestTorsoShort(t *testing.T) {
 		t.Errorf("a short torso was not flagged (ok %v)", ok)
 	}
 }
+
+// Inside the circle a person's soft edge sits on the full circle: no
+// see-through line around the person.
+func TestNoSeeThroughRim(t *testing.T) {
+	c := testCircle(sreCol)
+	p := testPerson(800, 1000)
+	for i := 3; i < len(p.Pix); i += 4 { // soften the whole outline a little
+		if p.Pix[i] > 0 && p.Pix[i] < 1 {
+			p.Pix[i] = 0.5
+		}
+	}
+	defringe(p)
+	out, ok := composeHeadshot(c, []*fimg{p})
+	if !ok {
+		t.Fatal("not composed")
+	}
+	f := toF(out)
+	for y := 380; y < 900; y++ {
+		for x := 200; x < 800; x++ {
+			dx, dy := float64(x)+0.5-499.5, float64(y)+0.5-598.5
+			if dx*dx+dy*dy < 360*360 && f.at(x, y)[3] < 0.999 {
+				t.Fatalf("see-through pixel inside the circle at %d,%d: alpha %.3f", x, y, f.at(x, y)[3])
+			}
+		}
+	}
+}
