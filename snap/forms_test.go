@@ -61,7 +61,7 @@ func TestMarksOtherAddresses(t *testing.T) {
 	}
 	// A message from mark@llmday.com with no SENT label is still Mark's.
 	g := gThread{ID: "t", HistoryID: "1", Messages: []gMessage{{ID: "m", LabelIDs: []string{"INBOX"}, InternalDate: "1794600000000", Snippet: "Sounds good!",
-		Payload: gPart{Headers: []gHeader{{"From", "Mark Pawlikowski <mark@llmday.com>"}, {"To", "seb@mindpeak.ai"}, {"Subject", "Re: Info"}}}}}}
+		Payload: gPart{Headers: []gHeader{{"From", "Mark Pawlikowski <mark@llmday.com>"}, {"To", "lou@initech.com"}, {"Subject", "Re: Info"}}}}}}
 	if p := parseThread(g); len(p.Mails) != 1 || !p.Mails[0].FromMe {
 		t.Fatalf("his other address wasn't taken for him: %+v", p.Mails)
 	}

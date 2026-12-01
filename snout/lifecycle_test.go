@@ -555,7 +555,7 @@ func TestCheckIn(t *testing.T) {
 	site := &EventSite{
 		Sponsors: []sites.Sponsor{{Name: "Harness", URL: "https://www.harness.io/"}, {Name: "Grafana Labs", URL: "https://grafana.com"}},
 		Speakers: parseLiveTalks([]byte("status,name,linkedin,linkedin2" + "\n" +
-			"keynote,Peter Marshall,https://www.linkedin.com/in/petermarshallio/," + "\n" +
+			"keynote,Paula Mendes,https://www.linkedin.com/in/paulamendesio/," + "\n" +
 			"talk,Ana Lima & Bo Chen,,https://linkedin.com/in/bo-chen" + "\n" +
 			"noshow,Ghost Speaker,https://www.linkedin.com/in/ghost/," + "\n" +
 			"draft,Draft Person,," + "\n" +
@@ -568,7 +568,7 @@ func TestCheckIn(t *testing.T) {
 	}{
 		{luma.Guest{Name: "Early Bird", CheckedInAt: day.Add(9*time.Hour + 30*time.Minute)}, CheckInMorning},
 		{luma.Guest{Name: "Late Lunch", CheckedInAt: day.Add(12 * time.Hour)}, CheckInAfternoon},
-		{luma.Guest{Name: "Peter M", LinkedIn: "https://www.linkedin.com/in/PeterMarshallIO"}, CheckInThere},
+		{luma.Guest{Name: "Paula M", LinkedIn: "https://www.linkedin.com/in/PaulaMendesIO"}, CheckInThere},
 		{luma.Guest{FirstName: "Ana", LastName: "Lima"}, CheckInThere},
 		{luma.Guest{Name: "Bo", LinkedIn: "https://www.linkedin.com/in/bo-chen"}, CheckInThere},
 		{luma.Guest{Name: "Ghost Speaker", LinkedIn: "https://www.linkedin.com/in/ghost"}, CheckInNo},
@@ -705,7 +705,7 @@ func TestRatingsNotesAndHotIntros(t *testing.T) {
 
 func TestFindRater(t *testing.T) {
 	guests := []luma.Guest{
-		{FirstName: "Peter", LastName: "Marshall", Email: "peter@imply.io", Company: "Imply"},
+		{FirstName: "Paula", LastName: "Mendes", Email: "paula@imply.io", Company: "Imply"},
 		{FirstName: "Peter", LastName: "Parker", Email: "peter@dailybugle.com", Company: "Daily Bugle"},
 		{FirstName: "Anna", LastName: "Nowak", Email: "anna@harness.io", Company: "Freelance"},
 		{FirstName: "Tom", LastName: "Lee", Email: "tom@grafana.com", Company: "Grafana Labs"},
@@ -715,8 +715,8 @@ func TestFindRater(t *testing.T) {
 		by, sponsor, domain string
 		name, email, check  string
 	}{
-		{"Peter", "Imply", "imply.io", "Peter Marshall", "peter@imply.io", ""},
-		{"peter marshall", "Imply", "", "Peter Marshall", "peter@imply.io", ""},
+		{"Paula", "Imply", "imply.io", "Paula Mendes", "paula@imply.io", ""},
+		{"paula mendes", "Imply", "", "Paula Mendes", "paula@imply.io", ""},
 		{"Anna", "Harness", "harness.io", "Anna Nowak", "anna@harness.io", ""},
 		{"John", "Imply", "imply.io", "", "", "John: no Imply registrant by that name"},
 		{"Tom", "Grafana Labs", "grafana.com", "", "", "Tom: 2 possible (tom@grafana.com, twu@grafana.com)"},

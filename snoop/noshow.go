@@ -82,7 +82,51 @@ func (s *Server) outsideGuests(c *Call) []bridge.Person {
 
 // noShowCase: the call is a message left to an empty call.
 func (s *Server) noShowCase(c *Call, now time.Time) bool {
-	return c.NoShowTalk(now, len(s.outsideGuests(c)))
+	guests := s.outsideGuests(c)
+	if len(guests) == 0 || len(guests) > noShowMaxGuests {
+		return false // a group call: someone may well have listened in silence
+	}
+	for _, g := range guests {
+		if mineStep.MatchString(guestName(g)) {
+			return false // a guest called Mark: "only Mark spoke" proves nothing
+		}
+	}
+	for _, l := range c.Lines() {
+		if speakerIsGuest(l.Speaker, guests) {
+			return false // the label is one of the guests: they were there
+		}
+	}
+	return c.NoShowTalk(now, len(guests))
+}
+
+// noShowMaxGuests: a no-show email only for a one-to-one or a pair; with more
+// outside people a silent listener is too likely.
+const noShowMaxGuests = 2
+
+// guestName: the display name, else the address before the @ ("jane.doe").
+func guestName(p bridge.Person) string {
+	if n := strings.TrimSpace(p.Name); n != "" {
+		return n
+	}
+	at := strings.IndexByte(p.Email, '@')
+	if at < 0 {
+		return p.Email
+	}
+	return strings.NewReplacer(".", " ", "_", " ", "-", " ").Replace(p.Email[:at])
+}
+
+// speakerIsGuest: a transcript label that carries any 3+ letter word of a
+// guest's name (Meet labels people by display name).
+func speakerIsGuest(speaker string, guests []bridge.Person) bool {
+	sp := " " + strings.ToLower(speaker) + " "
+	for _, g := range guests {
+		for _, w := range strings.Fields(strings.ToLower(guestName(g))) {
+			if len(w) >= 3 && !mineStep.MatchString(w) && strings.Contains(sp, " "+w+" ") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // sponsorCall: the guest came as a sponsor (their Calendly answer says so).

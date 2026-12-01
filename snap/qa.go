@@ -251,7 +251,7 @@ Mark also talks to these people on calls. "thread" may carry "calls": the calls 
 
 // mailBlock is a thread's emails for the routine.
 func (s *Server) mailBlock(p *ParsedThread, textLimit int) []map[string]any {
-	var out []map[string]any
+	out := []map[string]any{} // lists stay lists in the JSON, never null
 	for _, m := range p.Mails {
 		who := m.From.Address
 		if m.From.Name != "" {
@@ -260,7 +260,7 @@ func (s *Server) mailBlock(p *ParsedThread, textLimit int) []map[string]any {
 		if m.FromMe {
 			who = "Mark (" + m.From.Address + ")"
 		}
-		var to []string
+		to := []string{}
 		for _, a := range m.To {
 			to = append(to, a.Address)
 		}
@@ -279,7 +279,7 @@ func (s *Server) mailBlock(p *ParsedThread, textLimit int) []map[string]any {
 
 // defaultSearches: the people's work domains and the company, a year back.
 func defaultSearches(t Thread) []string {
-	var out []string
+	out := []string{}
 	for _, d := range workDomains(t.People) {
 		out = append(out, fmt.Sprintf("(from:%s OR to:%s) newer_than:400d", d, d))
 	}
@@ -309,7 +309,7 @@ func (s *Server) handleQAQueue(w http.ResponseWriter, r *http.Request) {
 					th["calls"] = calls // Mark's calls with these people (Snoop, through the bridge)
 				}
 			}()
-			th = map[string]any{"id": t.ID, "subject": t.Subject, "headline": t.Label, "status": t.Why, "summary": t.Summary, "waiting": t.Waiting, "priority": t.Priority, "follow_up_on": t.FollowUp, "company": t.Company, "event": t.Event, "people": t.People, "actions": t.Actions, "known_context": t.Context}
+			th = map[string]any{"id": t.ID, "subject": t.Subject, "headline": t.Label, "status": t.Why, "summary": t.Summary, "waiting": t.Waiting, "priority": t.Priority, "follow_up_on": t.FollowUp, "company": t.Company, "event": t.Event, "people": append([]Person{}, t.People...), "actions": orEmpty(t.Actions), "known_context": orEmpty(t.Context)}
 			if p, err := s.gmail.Thread(t.ID, true); err == nil {
 				th["mails"] = s.mailBlock(p, 2500)
 			} else {
@@ -338,7 +338,7 @@ func (s *Server) handleQAQueue(w http.ResponseWriter, r *http.Request) {
 	}
 	instructions := qaInstructions + enrichInstructions
 	if ex := s.exportItems(now, func(t Thread) map[string]any {
-		th := map[string]any{"id": t.ID, "subject": t.Subject, "headline": t.Label, "status": t.Why, "summary": t.Summary, "company": t.Company, "known_context": t.Context}
+		th := map[string]any{"id": t.ID, "subject": t.Subject, "headline": t.Label, "status": t.Why, "summary": t.Summary, "company": t.Company, "known_context": orEmpty(t.Context)}
 		if p, err := s.gmail.Thread(t.ID, true); err == nil {
 			th["mails"] = s.mailBlock(p, 2500)
 		}
@@ -470,4 +470,12 @@ func (t *Thread) Asking(now time.Time) bool {
 		}
 	}
 	return t.Enrich.Working(now)
+}
+
+// orEmpty: a list for the JSON, never null.
+func orEmpty[T any](xs []T) []T {
+	if xs == nil {
+		return []T{}
+	}
+	return xs
 }

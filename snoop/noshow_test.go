@@ -146,3 +146,19 @@ func TestNoShowNotAfterMarkWrote(t *testing.T) {
 		t.Error("Mark already emailed them: nothing to draft")
 	}
 }
+
+// A no-show email never goes to someone who was there: a label carrying a
+// guest's name, or a guest who is a Mark too, rules the call out.
+func TestNoShowGuestChecks(t *testing.T) {
+	jane := bridge.Person{Name: "Jane Doe", Email: "jane@acme.example"}
+	bob := bridge.Person{Email: "bob.stone@acme.example"}
+	if !speakerIsGuest("Jane Doe", []bridge.Person{jane}) || !speakerIsGuest("Stone", []bridge.Person{bob}) {
+		t.Fatal("a guest's own label not recognised")
+	}
+	if speakerIsGuest("Mark Pawlikowski", []bridge.Person{jane, bob}) {
+		t.Fatal("Mark's label taken for a guest")
+	}
+	if !mineStep.MatchString(guestName(bridge.Person{Name: "Mark Smith", Email: "mark@acme.example"})) {
+		t.Fatal("a guest called Mark not caught")
+	}
+}

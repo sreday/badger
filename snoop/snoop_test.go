@@ -726,8 +726,8 @@ func TestPills(t *testing.T) {
 	if got := pillText(in.Pills()); got != "Internal" || in.Company() != "" {
 		t.Errorf("internal: %q, company %q", got, in.Company())
 	}
-	m := Call{Title: "Marius Zaharia and Mark Pawlikowski", Attendees: []Attendee{{Email: "mark@sreday.com"}, {Email: "marius.zaharia@socgen.com"}}}
-	if got := pillText(m.Pills()); got != "1:1" || m.Company() != "Socgen" {
+	m := Call{Title: "Dana Novak and Mark Pawlikowski", Attendees: []Attendee{{Email: "mark@sreday.com"}, {Email: "dana.novak@globex.com"}}}
+	if got := pillText(m.Pills()); got != "1:1" || m.Company() != "Globex" {
 		t.Errorf("company from email: pills %q, company %q", got, m.Company())
 	}
 	if got := pillText((&Call{Title: "SRE & LLM - Ambassador Catchup"}).Pills()); got != "Ambassadors|Catch-up" {

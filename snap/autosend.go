@@ -40,19 +40,37 @@ func (s *Server) sponsorHold(c Compose, thread string) string {
 	if c.Sponsor {
 		return "sponsor"
 	}
-	if t, ok := s.store.Get(thread); ok && (t.Category == "sponsors" || t.MovedTo == "sponsors") {
-		return "sponsor"
+	if t, ok := s.store.Get(thread); ok && (t.Category == "sponsors" || t.MovedTo == "sponsors" || t.Sponsor) {
+		return "sponsor" // t.Sponsor: looks like sponsorship even before Claude has read it
 	}
 	m := bridge.NewMatcher(c.People, c.Company, s.cfg.TeamDomains)
 	if m.Empty() {
 		return ""
 	}
 	for _, t := range s.store.All() {
-		if (t.Category == "sponsors" || t.MovedTo == "sponsors") && m.Hit(emailsOf(t.People), t.Company) {
+		if (t.Category == "sponsors" || t.MovedTo == "sponsors" || t.Sponsor) && m.Hit(emailsOf(t.People), t.Company) {
 			return "sponsor"
 		}
 	}
 	return ""
+}
+
+// mailedSince: any thread with the draft's people has a real message (drafts
+// don't count) newer than the draft. Then the auto email would be stale.
+func (s *Server) mailedSince(c Compose) bool {
+	if c.Ready.IsZero() {
+		return false
+	}
+	m := bridge.NewMatcher(c.People, "", s.cfg.TeamDomains)
+	for _, t := range s.store.All() {
+		if !t.LastAt.After(c.Ready) {
+			continue
+		}
+		if t.ID == c.Thread || (!m.Empty() && m.Hit(emailsOf(t.People), "")) {
+			return true
+		}
+	}
+	return false
 }
 
 // autoSend sends the drafts whose time has come. Runs with checkSends.
@@ -94,6 +112,9 @@ func (s *Server) sendCheck(c Compose) string {
 	}
 	if h := s.sponsorHold(c, c.Thread); h != "" {
 		return h
+	}
+	if s.mailedSince(c) {
+		return "newer mail with them" // Mark wrote by hand, or they replied or rebooked: this one is stale
 	}
 	ds, err := s.gmail.Drafts()
 	if err != nil {

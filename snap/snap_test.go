@@ -426,11 +426,11 @@ func TestSyncEndToEnd(t *testing.T) {
 
 func TestCalendarAndReactionsAreNotReplies(t *testing.T) {
 	for _, s := range []string{"Accepted: SREday catch-up @ Mon", "Geweigerd: SRE & LLM - Ambassador Catchup", "Updated invitation with note: Sai and Mark", "[Host Copy] New message in SREday SF"} {
-		if !automated(map[string]string{"subject": s}, "rod@kyndryl.com") {
+		if !automated(map[string]string{"subject": s}, "rod.k@globex.com") {
 			t.Errorf("%q counted as a reply", s)
 		}
 	}
-	if automated(map[string]string{"subject": "Re: Accepted talks for NYC"}, "rod@kyndryl.com") {
+	if automated(map[string]string{"subject": "Re: Accepted talks for NYC"}, "rod.k@globex.com") {
 		t.Error("a real reply about accepted talks counted as a calendar answer")
 	}
 	if !automated(map[string]string{}, "markpawlikowski@user.luma-mail.com") {

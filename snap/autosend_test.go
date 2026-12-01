@@ -86,6 +86,15 @@ func TestAutoSendHolds(t *testing.T) {
 			r.s.store.Update("t9", func(x *Thread) { *x = flagged("acme", "sponsors", "high", now) })
 		}, "sponsor"},
 		"no send permission": {func(r *autoRig) { r.s.google.tok.Scope = "openid" }, "no permission to send"},
+		"newer mail": {func(r *autoRig) { // Jane wrote (or Mark did by hand) after the draft was made
+			r.s.store.Update("t8", func(x *Thread) { *x = flagged("acme", "events", "low", now) })
+		}, "newer mail with them"},
+		"sponsor-looking thread not read yet": {func(r *autoRig) {
+			r.s.store.Update("t7", func(x *Thread) {
+				*x = flagged("acme", "", "", now.Add(-5*time.Hour))
+				x.Sponsor, x.Category, x.AnalyzedBy = true, "", "rules"
+			})
+		}, "sponsor"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
