@@ -645,3 +645,27 @@ func TestHeadshotRedoFindsThePhoto(t *testing.T) {
 	}
 	t.Error("no redo card")
 }
+
+// Try again on a card stuck before Add makes the headshot again and
+// nothing else: no sheet row until Add.
+func TestRetryBeforeAddStaysWaiting(t *testing.T) {
+	s, _, _, sheet, _, _ := speakerWorld(t)
+	tk := &talk{ID: "m7", EventID: "sreday/2027-testville-q1", EventName: "SREday Testville 2027 Q1", Brand: "sreday",
+		People: []person{{Name: "Cy Placeholder"}}, State: tNeeds, Step: "headshot", Auto: true, Note: "refused", At: s.now()}
+	s.sp.mu.Lock()
+	s.sp.st.Talks = append(s.sp.st.Talks, tk)
+	s.sp.mu.Unlock()
+	form := strings.NewReader("id=m7")
+	if rec := do(t, s.Handler(), "POST", "/admin/speakers/retry", form, "application/x-www-form-urlencoded", true); rec.Code != 200 {
+		t.Fatalf("retry: %d", rec.Code)
+	}
+	s.runSteps()
+	s.sp.mu.Lock()
+	defer s.sp.mu.Unlock()
+	if st := s.talkByID("m7").State; st == tWorking || st == tDone {
+		t.Fatalf("state after Try again: %s (Add was never clicked)", st)
+	}
+	if len(sheet.rows) != 1 {
+		t.Fatal("a sheet row was written without Add")
+	}
+}

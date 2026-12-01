@@ -284,7 +284,11 @@ func (s *Server) handleSpeakersRetry(w http.ResponseWriter, r *http.Request) {
 	id := r.FormValue("id")
 	s.sp.mu.Lock()
 	if t := s.talkByID(id); t != nil && t.State == tNeeds {
-		t.State, t.Note = tWorking, ""
+		if t.Auto && t.Step == "headshot" {
+			t.State, t.Note = tWaiting, "" // before Add: only the headshot runs again
+		} else {
+			t.State, t.Note = tWorking, ""
+		}
 		for i := range t.Shots {
 			if t.Shots[i].State == "needs" {
 				t.Shots[i].State, t.Shots[i].Tries = jobQueued, 0
