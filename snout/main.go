@@ -24,6 +24,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"sort"
 	"strconv"
 	"strings"
@@ -1718,6 +1719,12 @@ Disallow: /
 
 func main() {
 	log.Printf("snout %s starting", version)
+	// The server is a 1 GB e2-micro. A soft memory limit makes the Go runtime
+	// collect hard before the box runs out (it froze on 2026-12-01 while
+	// making headshots). GOMEMLIMIT in the env overrides it.
+	if os.Getenv("GOMEMLIMIT") == "" {
+		debug.SetMemoryLimit(450 << 20)
+	}
 
 	cfg := loadConfig()
 	if cfg.LumaAPIKey == "" {

@@ -628,7 +628,9 @@ func (s *Server) step(id string) bool {
 	next, note, stuck := "", "", false
 	switch cp.Step {
 	case "headshot":
+		imageWork.Lock()
 		next, note, stuck = s.stepHeadshot(&cp)
+		imageWork.Unlock()
 	case "sheet":
 		next, note, stuck = s.stepSheet(&cp)
 	case "push":
@@ -683,7 +685,9 @@ func (s *Server) earlyHeadshot(id string) {
 	cp := *t
 	s.sp.mu.Unlock()
 
+	imageWork.Lock()
 	next, note, stuck := s.stepHeadshot(&cp)
+	imageWork.Unlock()
 
 	s.sp.mu.Lock()
 	defer s.sp.mu.Unlock()

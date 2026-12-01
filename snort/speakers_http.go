@@ -258,15 +258,19 @@ func (s *Server) proposalAccepted(id string) {
 	}
 	cp := *t
 	s.sp.mu.Unlock()
+	imageWork.Lock()
 	var cuts []*fimg
 	for i := range cp.People {
 		f, err := loadPNG(filepath.Join(s.talkDir(id), fmt.Sprintf("raw-%d.png", i)))
 		if err != nil {
+			imageWork.Unlock()
 			return
 		}
 		cuts = append(cuts, f)
 	}
 	err := s.shipComposed(&cp, cp.headshotName(), cuts)
+	cuts = nil
+	imageWork.Unlock()
 	s.sp.mu.Lock()
 	if t := s.talkByID(id); t != nil {
 		t.Shipped = cp.Shipped

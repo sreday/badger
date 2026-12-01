@@ -225,7 +225,9 @@ func (s *Server) handleShotEdit(w http.ResponseWriter, r *http.Request) {
 		writeJSONResp(w, http.StatusOK, map[string]any{"ok": "cutting"})
 		return
 	}
+	imageWork.Lock()
 	n := s.finishCuts(tid, i, fetchCuts(req.URLs), true)
+	imageWork.Unlock()
 	writeJSONResp(w, http.StatusOK, map[string]any{"ok": "check next", "creations": n})
 }
 

@@ -202,6 +202,8 @@ func (s *Server) handleCutoutPost(w http.ResponseWriter, r *http.Request) {
 	dir := s.talkDir(tid)
 	os.WriteFile(cutFile(dir, i, k), data, 0o600)
 	// All of the job's cut-outs in: on to the headshots and the check.
+	imageWork.Lock()
+	defer imageWork.Unlock()
 	var cuts []*fimg
 	for m := 0; m < n; m++ {
 		b, err := os.ReadFile(cutFile(dir, i, m))
@@ -254,6 +256,8 @@ func (s *Server) cutoutTimeouts() {
 	s.sp.mu.Unlock()
 	for _, l := range todo {
 		log.Printf("snort: cut-out run late, ElevenLabs' cut-out used")
+		imageWork.Lock()
 		s.finishCuts(l.tid, l.i, fetchCuts(l.fallback), true)
+		imageWork.Unlock()
 	}
 }

@@ -4,7 +4,14 @@ import (
 	"image"
 	"image/draw"
 	"math"
+	"sync"
 )
+
+// imageWork lets one heavy picture job run at a time. A 2K cut-out is ~50 MB
+// as float RGBA and a job holds several plus their resizes; two or three at
+// once filled the 1 GB server and froze it (2026-12-01, a dry test's cut-outs
+// arriving together with a retry).
+var imageWork sync.Mutex
 
 // Small image helpers for the headshot pipeline: a float RGBA picture with
 // straight (not premultiplied) colour, an area resampler, and PNG-friendly
