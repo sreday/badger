@@ -39,7 +39,7 @@ const (
 	jobChecking = "checking" // creations in, composites made, waiting for the verdict
 	shotTTL     = 2 * time.Hour
 	fireGapShot = 4 * time.Minute
-	maxTries    = 2 // a second failed pair: Needs you
+	maxTries    = 3 // a third failed pair: Needs you (rarely: Marek wants as few as possible)
 )
 
 type routineState struct {

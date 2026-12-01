@@ -43,6 +43,7 @@ Then judge each composite against this checklist, and pick the better-fitting on
 - curly or voluminous hair: the curls kept, tidier is fine (up to about 20% smaller), but it must look clean
 - for a duo job ("duo": true) the person must also face the camera, no hands or microphones, no hat past the circle
 POST /snort/api/shots/{job}/verdict {"pick": 0 or 1, "reasons": "<one short line: why this one>"}.
-If neither passes, {"pick": -1, "reasons": "<one short line: what is wrong>"}: Snort asks for one more pair, then hands it to Marek.
+Marek wants as few hand-offs as possible: pick the better of the two whenever it has no hard fault. Hard faults are: not the same person, an added accessory, extra or missing limbs or melted details, the torso not reaching the bottom, the background not removed, a grey web or halo in the hair. Smaller flaws (slightly soft detail, a little glare, a tidy hair change) do not stop a pick: say them in the reasons.
+Only if both have a hard fault: {"pick": -1, "reasons": "<one short line: what is wrong>"}: Snort makes another pair (up to three), then hands it to Marek.
 
 Keep every reason short and plain. Never put a speaker's name, email or any mail content anywhere but in these API calls.`

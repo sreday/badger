@@ -80,6 +80,7 @@ type talk struct {
 	Redo       bool      `json:"redo,omitempty"`        // a headshot made again from a new photo: replaces the files
 	PECRefused bool      `json:"pec_refused,omitempty"` // PEC's GitHub refused the file (the others have it)
 	NamesDone  bool      `json:"names_done,omitempty"`  // the names were matched with the sites' headshots
+	FailSince  time.Time `json:"fail_since,omitempty"`  // a step keeps failing since then (retried quietly)
 	HeadReady  bool      `json:"head_ready,omitempty"`
 	Shots      []shotJob `json:"shots,omitempty"`     // one per person
 	Photo      string    `json:"photo,omitempty"`     // the headshot's file name, "A & B.png"
@@ -648,6 +649,9 @@ func (s *Server) step(id string) bool {
 	t.State = keep
 	t.Note = note
 	t.Updated = s.now()
+	if next != "" {
+		t.FailSince = time.Time{} // it moved on: any earlier failure is over
+	}
 	switch {
 	case stuck:
 		t.State = tNeeds
@@ -683,6 +687,9 @@ func (s *Server) earlyHeadshot(id string) {
 	}
 	*t = cp
 	t.State, t.Updated = tWaiting, s.now()
+	if next != "" {
+		t.FailSince = time.Time{}
+	}
 	// keep what the name match said ("Named as on the sites: ...")
 	names := ""
 	if strings.HasPrefix(cp.Note, "Named as on the sites") || strings.HasPrefix(cp.Note, "Several headshots") {
@@ -717,6 +724,23 @@ func backFromNeeds(t *talk) {
 		}
 		t.Note = ""
 	}
+}
+
+// retryFor: how long a failing step (GitHub, the sheet, Gmail, the
+// onboarding form) is retried quietly before it asks Marek (2026-12-01:
+// "I don't want to ever see Needs you unless it's really necessary").
+const retryFor = 2 * time.Hour
+
+// retry keeps a step that failed for a passing reason going: the card says
+// it tries again, and only after retryFor does it ask Marek.
+func (s *Server) retry(t *talk, err error) (string, string, bool) {
+	if t.FailSince.IsZero() {
+		t.FailSince = s.now()
+	}
+	if s.now().Sub(t.FailSince) < retryFor {
+		return "", "Trying again: " + err.Error(), false
+	}
+	return "", err.Error(), true
 }
 
 // headshotName is the file name of the talk's headshot: "A & B.png".
@@ -791,7 +815,7 @@ func (s *Server) stepHeadshot(t *talk) (next, note string, stuck bool) {
 		if data != nil {
 			t.OnFile = have
 			if err := s.shipRecoloured(t, name, data, from, have); err != nil {
-				return "", err.Error(), true
+				return s.retry(t, err)
 			}
 			return "sheet", "", false
 		}
@@ -822,13 +846,20 @@ func (s *Server) stepHeadshot(t *talk) (next, note string, stuck bool) {
 				if have, data, from := s.existingHeadshots(strings.TrimSpace(t.People[i].Name) + ".png"); data != nil {
 					t.OnFile = have
 					if err := s.shipRecoloured(t, name, data, from, have); err != nil {
-						return "", err.Error(), true
+						return s.retry(t, err)
 					}
 					return "sheet", "", false
 				}
 			}
 			if _, err := os.Stat(filepath.Join(dir, fmt.Sprintf("original-%d", i))); err != nil {
-				return "", fmt.Sprintf("%s sent no photo: drop one on the card.", firstName(t.People[i].Name)), true
+				// No photo with this mail: look for one (an earlier card,
+				// cfp.ninja, the speaker's other mails) before asking Marek.
+				if p, ok := s.findBasePhoto(strings.TrimSpace(t.People[i].Name)); ok {
+					os.MkdirAll(dir, 0o700)
+					os.WriteFile(filepath.Join(dir, fmt.Sprintf("original-%d", i)), p.data, 0o600)
+				} else {
+					return "", fmt.Sprintf("%s sent no photo and none was found in cfp.ninja or the mail: drop one on the card.", firstName(t.People[i].Name)), true
+				}
 			}
 			j.State = "queued"
 		}
@@ -859,7 +890,7 @@ func (s *Server) stepHeadshot(t *talk) (next, note string, stuck bool) {
 		return "", "Three or more people: look at the proposed headshot.", true
 	}
 	if err := s.shipComposed(t, name, cuts); err != nil {
-		return "", err.Error(), true
+		return s.retry(t, err)
 	}
 	return "sheet", "", false
 }
@@ -1004,7 +1035,7 @@ func (s *Server) stepSheet(t *talk) (string, string, bool) {
 	}
 	header, rows, err := s.sp.sheet.TalkRows(t.EventID)
 	if err != nil {
-		return "", err.Error(), true
+		return s.retry(t, err)
 	}
 	for _, r := range rows {
 		if c := colIndex(header, "name"); c >= 0 && c < len(r) && sameName(r[c], joinNames(t.People)) {
@@ -1014,7 +1045,7 @@ func (s *Server) stepSheet(t *talk) (string, string, bool) {
 	}
 	row, err := s.sp.sheet.AppendTalk(t.EventID, talkCells(t, header, rows))
 	if err != nil {
-		return "", err.Error(), true
+		return s.retry(t, err)
 	}
 	t.SheetRow = row
 	return "push", "", false
@@ -1210,7 +1241,7 @@ func (s *Server) stepOnboarding(t *talk) (string, string, bool) {
 		return "", "No email address for the onboarding.", true
 	}
 	if err := s.scheduleOnboarding(ev, emails); err != nil {
-		return "", err.Error(), true
+		return s.retry(t, err)
 	}
 	t.OnbDue = s.now().Add(onboardingDelay)
 	return "sent", "", false
@@ -1247,7 +1278,7 @@ func (s *Server) stepSent(t *talk) (string, string, bool) {
 // stepRead marks the speaker's mail read: on the website and onboarded.
 func (s *Server) stepRead(t *talk) (string, string, bool) {
 	if err := s.sp.mail.MarkThreadRead(t.Thread); err != nil {
-		return "", err.Error(), true
+		return s.retry(t, err)
 	}
 	t.ReadAt = s.now()
 	s.record(Entry{What: "speaker", Event: t.EventName, Result: "added", Note: "on the website, onboarded, mail read"})
