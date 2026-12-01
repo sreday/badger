@@ -46,7 +46,7 @@ func (s *Server) LineupSynced(id string) (bool, error) {
 }
 
 // PushLineup pushes the event's tab, one push of an event at a time.
-func (s *Server) PushLineup(id, who string) bridge.LineupPush {
+func (s *Server) PushLineup(id string) bridge.LineupPush {
 	ev, ok := s.event(id)
 	if !ok {
 		return bridge.LineupPush{Result: "refused", Note: errNoEvent.Error()}
@@ -64,7 +64,7 @@ func (s *Server) PushLineup(id, who string) bridge.LineupPush {
 		s.mu.Unlock()
 	}()
 	a := s.push(ev)
-	e := Entry{Who: who, What: "push", Event: ev.Name, Result: a.Result, Note: a.Note}
+	e := Entry{What: "push", Event: ev.Name, Result: a.Result, Note: a.Note}
 	if a.Commit != "" {
 		e.Repo, e.Commit = ev.Repo, a.Commit
 	}

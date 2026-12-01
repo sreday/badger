@@ -2,7 +2,6 @@ package snort
 
 import (
 	"fmt"
-	"net/http"
 	"path/filepath"
 	"strings"
 	"time"
@@ -16,7 +15,6 @@ const logKeep = 500
 // anything read from a sheet.
 type Entry struct {
 	At     time.Time
-	Who    string // the admin login that did it; "" = Snort itself
 	What   string // push, headshots, refresh, build
 	Event  string // event name, for push and build
 	Result string // pushed, same, refused, added, sorted, live, failed, read
@@ -53,16 +51,8 @@ func (s *Server) recent(n int) []Entry {
 // logShow is how many entries the board shows.
 const logShow = 60
 
-// who is the admin login of a request.
-func who(r *http.Request) string {
-	if u, _, ok := r.BasicAuth(); ok && u != "" {
-		return u
-	}
-	return "admin"
-}
-
 // uploadEntry says how a drop of headshots was sorted.
-func uploadEntry(by string, out []*shot) Entry {
+func uploadEntry(out []*shot) Entry {
 	var ok, bad []string
 	for _, sh := range out {
 		if sh.Error != "" {
@@ -71,7 +61,7 @@ func uploadEntry(by string, out []*shot) Entry {
 			ok = append(ok, sh.Upload)
 		}
 	}
-	e := Entry{Who: by, What: "headshots", Result: "sorted"}
+	e := Entry{What: "headshots", Result: "sorted"}
 	var parts []string
 	if len(ok) > 0 {
 		parts = append(parts, fmt.Sprintf("%d sorted: %s", len(ok), strings.Join(ok, ", ")))

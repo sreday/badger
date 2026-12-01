@@ -28,14 +28,14 @@ func TestBridgeSyncedAndPush(t *testing.T) {
 	if ok, err := s.LineupSynced(id); err != nil || ok {
 		t.Fatalf("the sheet moved on: %v %v", ok, err)
 	}
-	p := s.PushLineup(id, "Snap")
+	p := s.PushLineup(id)
 	if p.Result != "pushed" || !strings.Contains(p.URL, "/commit/") {
 		t.Fatalf("push: %+v", p)
 	}
 	if ok, _ := s.LineupSynced(id); !ok {
 		t.Fatal("after the push the site matches again")
 	}
-	if l := s.recent(1); len(l) != 1 || l[0].Who != "Snap" || l[0].Result != "pushed" {
+	if l := s.recent(1); len(l) != 1 || l[0].Result != "pushed" {
 		t.Fatalf("Snort's log: %+v", l)
 	}
 	if _, err := s.LineupSynced("llmday/nope"); err == nil {

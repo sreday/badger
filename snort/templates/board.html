@@ -58,10 +58,8 @@
     .log { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: .82rem; }
     .log td { padding: 8px 10px; border-top: 1px solid rgba(20,28,37,.08); vertical-align: top; }
     .log td.t { white-space: nowrap; color: var(--muted); font-weight: 600; }
-    .log td.w { white-space: nowrap; font-weight: 700; }
     .log td.n { word-break: break-word; }
     .log a { text-decoration: underline; }
-    @media (max-width: 640px) { .log td.w { display: none; } }
 </style>
 </head>
 <body>
@@ -110,7 +108,6 @@
         <table class="log">
             {{range .}}<tr>
                 <td class="t">{{when .At}}</td>
-                <td class="w">{{if .Who}}{{.Who}}{{else}}Snort{{end}}</td>
                 <td>{{template "logwhat" .}}</td>
                 <td class="n">{{if .Event}}<b>{{.Event}}</b> · {{end}}{{.Note}}{{if .Commit}} · <a href="https://github.com/{{.Repo}}/commit/{{.Commit}}" target="_blank" rel="noopener">{{short .Commit}}</a>{{end}}</td>
             </tr>{{end}}

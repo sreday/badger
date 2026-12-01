@@ -283,7 +283,7 @@ func writeJSONResp(w http.ResponseWriter, code int, v any) {
 
 func (s *Server) handleRefresh(w http.ResponseWriter, r *http.Request) {
 	s.refreshEvents()
-	e := Entry{Who: who(r), What: "refresh", Result: "read", Note: "events read again from the websites"}
+	e := Entry{What: "refresh", Result: "read", Note: "events read again from the websites"}
 	s.mu.Lock()
 	if s.eventErr != "" {
 		e.Result, e.Note = "refused", "some brands could not be read, they keep their old list"
@@ -323,7 +323,7 @@ func (s *Server) handlePush(w http.ResponseWriter, r *http.Request) {
 		s.mu.Unlock()
 	}()
 	a := s.push(ev)
-	e := Entry{Who: who(r), What: "push", Event: ev.Name, Result: a.Result, Note: a.Note}
+	e := Entry{What: "push", Event: ev.Name, Result: a.Result, Note: a.Note}
 	if a.Commit != "" {
 		e.Repo, e.Commit = ev.Repo, a.Commit
 	}
@@ -484,7 +484,7 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	s.shotsMu.Unlock()
 	if len(out) > 0 {
-		s.record(uploadEntry(who(r), out))
+		s.record(uploadEntry(out))
 	}
 	writeJSONResp(w, http.StatusOK, map[string]any{"shots": out})
 }
@@ -667,7 +667,7 @@ func (s *Server) handleAddShots(w http.ResponseWriter, r *http.Request) {
 		for _, sh := range shotsOf[repo] {
 			files = append(files, sh.Name)
 		}
-		e := Entry{Who: who(r), What: "headshots", Result: "added", Repo: repo, Commit: sha, Note: fmt.Sprintf("%d %s: %s", n, word, strings.Join(files, ", "))}
+		e := Entry{What: "headshots", Result: "added", Repo: repo, Commit: sha, Note: fmt.Sprintf("%d %s: %s", n, word, strings.Join(files, ", "))}
 		if err != nil {
 			e.Result, e.Commit, e.Note = "refused", "", "GitHub did not take "+e.Note
 		}

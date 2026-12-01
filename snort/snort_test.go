@@ -326,9 +326,9 @@ func TestLog(t *testing.T) {
 	got := s.recent(10)
 	var seq []string
 	for _, e := range got {
-		seq = append(seq, e.What+":"+e.Result+":"+e.Who)
+		seq = append(seq, e.What+":"+e.Result)
 	}
-	if strings.Join(seq, " ") != "build:live: push:same:admin push:pushed:admin" {
+	if strings.Join(seq, " ") != "build:live push:same push:pushed" {
 		t.Fatalf("log, newest first: %v", seq)
 	}
 	if got[2].Event != "LLMday Hamburg 2026 Q4" || got[2].Commit == "" || got[2].Repo != "sreday/llmday" {

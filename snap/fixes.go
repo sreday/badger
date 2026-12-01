@@ -257,7 +257,7 @@ func (s *Server) runFixes(j fixJob) {
 		case !synced[id]:
 			r.Site, r.Note = "waiting", "The sheet is right, but it holds other changes that are not on the website yet. Push "+events[id].Name+" in Snort and Snap finishes this."
 		case changed[id]:
-			p := s.site.PushLineup(id, "Snap")
+			p := s.site.PushLineup(id)
 			switch p.Result {
 			case "pushed", "same":
 				r.Site, r.SiteURL = p.Result, p.URL

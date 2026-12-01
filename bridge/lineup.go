@@ -11,7 +11,7 @@ type Lineups interface {
 	// byte. An error means it could not be told (no key, feed down, ...).
 	LineupSynced(id string) (bool, error)
 	// PushLineup pushes the event's tab as it is, like the Push button.
-	PushLineup(id, who string) LineupPush
+	PushLineup(id string) LineupPush
 }
 
 // LineupEvent is one event of a site, as its repo describes it.

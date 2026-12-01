@@ -32,10 +32,10 @@ func (f *fakeSite) LineupSynced(id string) (bool, error) {
 	defer f.mu.Unlock()
 	return f.synced, f.syncErr
 }
-func (f *fakeSite) PushLineup(id, who string) bridge.LineupPush {
+func (f *fakeSite) PushLineup(id string) bridge.LineupPush {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.pushes = append(f.pushes, id+" by "+who)
+	f.pushes = append(f.pushes, id)
 	return bridge.LineupPush{Result: "pushed", URL: "https://github.com/x/y/commit/abc"}
 }
 
@@ -224,7 +224,7 @@ func TestFixEditPushesReactsAndCloses(t *testing.T) {
 	if row[3] != "Director" || row[4] != "Newco" {
 		t.Fatalf("the sheet row is %v", row)
 	}
-	if len(r.site.pushes) != 1 || r.site.pushes[0] != "conf42/topic2026 by Snap" {
+	if len(r.site.pushes) != 1 || r.site.pushes[0] != "conf42/topic2026" {
 		t.Fatalf("pushes: %v", r.site.pushes)
 	}
 	l := r.log()
