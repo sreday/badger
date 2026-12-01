@@ -189,7 +189,19 @@ func listEventDirs(repo string) ([]string, error) {
 // Get fetches a file from GitHub (or the sites), at most 1 MB.
 func Get(url string) ([]byte, error) {
 	client := &http.Client{Timeout: 15 * time.Second}
-	resp, err := client.Get(url)
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	// GitHub's API allows 60 anonymous requests an hour per address, shared
+	// by everything on the server; logged in it is 5,000. Any of Snort's
+	// site keys can read public repos.
+	if strings.HasPrefix(url, APIURL) {
+		if tok := readToken(); tok != "" {
+			req.Header.Set("Authorization", "Bearer "+tok)
+		}
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -305,4 +317,18 @@ func Repos() []string {
 		return repos
 	}
 	return defaultSiteRepos
+}
+
+// readToken: a GitHub key for reading, from SITES_GITHUB_TOKEN or the first
+// of Snort's site keys (SNORT_GITHUB_TOKENS="owner=token,...").
+func readToken() string {
+	if t := strings.TrimSpace(os.Getenv("SITES_GITHUB_TOKEN")); t != "" {
+		return t
+	}
+	for _, kv := range strings.Split(os.Getenv("SNORT_GITHUB_TOKENS"), ",") {
+		if _, t, ok := strings.Cut(kv, "="); ok && strings.TrimSpace(t) != "" {
+			return strings.TrimSpace(t)
+		}
+	}
+	return ""
 }

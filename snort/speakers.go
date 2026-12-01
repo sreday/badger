@@ -76,20 +76,21 @@ type talk struct {
 	// Auto: the headshot is made as soon as the mail lands, before Add
 	// (Marek 2026-12-01: worst case an unused photo in the repo, best case
 	// Add only has to write the sheet row). HeadReady: it is on the sites.
-	Auto      bool      `json:"auto,omitempty"`
-	Redo      bool      `json:"redo,omitempty"` // a headshot made again from a new photo: replaces the files
-	HeadReady bool      `json:"head_ready,omitempty"`
-	Shots     []shotJob `json:"shots,omitempty"`     // one per person
-	Photo     string    `json:"photo,omitempty"`     // the headshot's file name, "A & B.png"
-	OnFile    []string  `json:"on_file,omitempty"`   // brands that had it already
-	Shipped   []string  `json:"shipped,omitempty"`   // brands it was added to
-	Proposal  bool      `json:"proposal,omitempty"`  // 3+ people: the composite waits for Marek
-	Synced    *bool     `json:"synced,omitempty"`    // the website matched the sheet before the row
-	SheetRow  int       `json:"sheet_row,omitempty"` // 0 = not yet
-	Commit    string    `json:"commit,omitempty"`
-	OnbDue    time.Time `json:"onb_due,omitempty"`
-	OnbSentAt time.Time `json:"onb_sent_at,omitempty"`
-	ReadAt    time.Time `json:"read_at,omitempty"`
+	Auto       bool      `json:"auto,omitempty"`
+	Redo       bool      `json:"redo,omitempty"`        // a headshot made again from a new photo: replaces the files
+	PECRefused bool      `json:"pec_refused,omitempty"` // PEC's GitHub refused the file (the others have it)
+	HeadReady  bool      `json:"head_ready,omitempty"`
+	Shots      []shotJob `json:"shots,omitempty"`     // one per person
+	Photo      string    `json:"photo,omitempty"`     // the headshot's file name, "A & B.png"
+	OnFile     []string  `json:"on_file,omitempty"`   // brands that had it already
+	Shipped    []string  `json:"shipped,omitempty"`   // brands it was added to
+	Proposal   bool      `json:"proposal,omitempty"`  // 3+ people: the composite waits for Marek
+	Synced     *bool     `json:"synced,omitempty"`    // the website matched the sheet before the row
+	SheetRow   int       `json:"sheet_row,omitempty"` // 0 = not yet
+	Commit     string    `json:"commit,omitempty"`
+	OnbDue     time.Time `json:"onb_due,omitempty"`
+	OnbSentAt  time.Time `json:"onb_sent_at,omitempty"`
+	ReadAt     time.Time `json:"read_at,omitempty"`
 }
 
 // shotJob is the headshot work for one person.
@@ -688,6 +689,9 @@ func (s *Server) earlyHeadshot(id string) {
 		t.HeadReady, t.State, t.Step, t.Note = true, tDone, "", "New headshot on the sites."
 	case next == "sheet":
 		t.HeadReady, t.Step, t.Note = true, "", "Headshot on the sites."
+		if t.PECRefused {
+			t.Note = "Headshot on the sites, except PEC: its GitHub key still needs the organisation's approval."
+		}
 	default:
 		t.Step, t.Note = "headshot", note
 	}
@@ -954,7 +958,11 @@ func (s *Server) shipFiles(t *talk, name string, files map[string][]byte) error 
 		if err != nil {
 			e.Result, e.Commit = "refused", ""
 			s.record(e)
-			return fmt.Errorf("GitHub did not take the headshot, Snort tries again.")
+			if b == "pec" { // PEC never holds up the other sites
+				t.PECRefused = true
+				continue
+			}
+			return fmt.Errorf("GitHub did not take the headshot on %s: try again.", b)
 		}
 		s.record(e)
 		t.Shipped = append(t.Shipped, b)
