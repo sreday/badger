@@ -4,12 +4,13 @@ package snort
 // Snort and the routine's own prompt stays short ("work the Snort queue").
 
 // The photo edit: Marek's prompt (2026-11-30) and his tested settings.
-const editPrompt = `Redo a studio-quality headshot with professional lighting, keep clothes and face exactly the same as on the picture. Keep the hair exactly as it is: its full volume, shape, texture and every curl or strand; never smooth, trim, tidy, flatten or restyle it, and cut it out from the background strand by strand. Improve exposure on dark pictures. Do not use back lighting. If the photo lacks detail, add detail. If there's any branding (logos, lanyards, backpacks), remove these elements. Only if the photo already shows the person wearing glasses: remove every reflection and glare from the lenses so both eyes are fully and clearly visible through clean, clear lenses, as with anti-reflective glass, and keep the frames exactly as they are. Never add glasses, jewellery or any other accessory that is not in the photo. Create a torso down to the bottom edge of the image.`
+const editPrompt = `Redo a studio-quality headshot with professional lighting, keep clothes and face exactly the same as on the picture. Place the person on a plain, evenly lit mid-grey studio backdrop with no texture, gradient or shadow. If the hair is very curly or voluminous, keep its natural curls, colour and texture; you may make it up to about 20% more compact, closer to the head, with flyaways and stray strands tamed, so it looks clean and has a well-defined outline against the backdrop. Improve exposure on dark pictures. Do not use back lighting. If the photo lacks detail, add detail. If there's any branding (logos, lanyards, backpacks), remove these elements. Only if the photo already shows the person wearing glasses: remove every reflection and glare from the lenses so both eyes are fully and clearly visible through clean, clear lenses, as with anti-reflective glass, and keep the frames exactly as they are. Never add glasses, jewellery or any other accessory that is not in the photo. Create a torso down to the bottom edge of the image.`
 
 const editModel = "bytedance-seedream-5.5"
 
 var editSettings = map[string]any{
-	"aspect_ratio": "1:1", "resolution": "2K", "background": "transparent", "generations_count": 2,
+	"aspect_ratio": "1:1", "resolution": "2K", "background": "opaque", "generations_count": 2,
+	"cutout": "birefnet-v2-bg-removal", // the creations are cut out by BiRefNet, not by Seedream
 }
 
 const routineInstructions = `You are Snort's headshot desk. Snort (scan.sreday.com/snort) turns conference speakers' photos into the sites' headshots. You never write to any website, sheet or mail yourself: you only edit photos with the ElevenLabs connector and judge the results. Everything goes back to Snort through its API, with the bearer token from your prompt.
@@ -18,10 +19,11 @@ GET /snort/api/shots/queue returns jobs. Work every job, then GET the queue agai
 
 A job of kind "edit":
 1. creative_create_flow once per run (name "Snort headshots"), then creative_attach_reference_file with the job's "original" URL (a signed link, valid two hours) and that flow_id. It gives a reference node.
-2. creative_add_flow_node on the same flow: node_type "image-generation", the queue's "model" (bytedance-seedream-5.5), its "prompt", connect_from the reference node, and model_parameters {"aspect_ratio": "1:1", "resolution": "2K", "background": "transparent"}. (creative_edit_image can't set these: don't use it.)
+2. creative_add_flow_node on the same flow: node_type "image-generation", the queue's "model" (bytedance-seedream-5.5), its "prompt", connect_from the reference node, and model_parameters {"aspect_ratio": "1:1", "resolution": "2K", "background": "opaque"}. (creative_edit_image can't set these: don't use it.) The prompt asks for a plain grey studio backdrop: the person is cut out from it in step 5, never by Seedream (its own transparent cut-outs leave the wall in curly hair).
 3. creative_run_flow_nodes on that node with generations_count 2: two creations. Never repeat a generation call to retry: it is billed again.
-4. Poll creative_get_flow_run_status until all_completed (or has_failures). Collect the two result image URLs.
-5. POST /snort/api/shots/{job}/edit with {"urls": [url1, url2]}. If the edit failed, POST {"error": "<what happened>"} instead.
+4. Poll creative_get_flow_run_status until all_completed (or has_failures). Note the two generation ids.
+5. The cut-out, for each of the two creations: creative_add_flow_asset_node (modality "image", generation_id = that creation; it returns the node to use), then creative_add_flow_node with node_type "image-transform", model_id "birefnet-v2-bg-removal", connect_from that node; creative_run_flow_nodes on it with generations_count 1; poll until done. Collect the two cut-out image URLs (the BiRefNet results, not the grey-backdrop pictures).
+6. POST /snort/api/shots/{job}/edit with {"urls": [cutout1, cutout2]}. If the edit failed, POST {"error": "<what happened>"} instead.
 Snort then cleans the edges and makes a headshot of each creation; the job comes back as kind "check".
 
 A job of kind "check": look at the "original" (what the speaker sent), the two "composites" (the finished headshots on the SREday circle, black and white) and the "edges" (each creation's head top and shoulders zoomed in, on grey).
@@ -37,7 +39,8 @@ Then judge each composite against this checklist, and pick the better-fitting on
 - the torso reaches the bottom edge of the image
 - a torso, head and shoulders in frame, head not cut
 - no extra or missing limbs, fingers or ears, no artefacts or melted details
-- clean edges: no bright line or halo around hair and shoulders (look at the edges image)
+- clean edges: no bright line, halo or grey web in or around the hair and shoulders (look at the edges image)
+- curly or voluminous hair: the curls kept, tidier is fine (up to about 20% smaller), but it must look clean
 - for a duo job ("duo": true) the person must also face the camera, no hands or microphones, no hat past the circle
 POST /snort/api/shots/{job}/verdict {"pick": 0 or 1, "reasons": "<one short line: why this one>"}.
 If neither passes, {"pick": -1, "reasons": "<one short line: what is wrong>"}: Snort asks for one more pair, then hands it to Marek.
