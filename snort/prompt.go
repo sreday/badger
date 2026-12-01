@@ -9,7 +9,7 @@ const editPrompt = `Redo a studio-quality headshot with professional lighting, k
 const editModel = "bytedance-seedream-5.5"
 
 var editSettings = map[string]any{
-	"aspect_ratio": "1:1", "resolution": "2K", "background": "opaque", "generations_count": 2,
+	"aspect_ratio": "3:4", "resolution": "2K", "background": "opaque", "generations_count": 2,
 	"cutout": "birefnet-v2-bg-removal", // the creations are cut out by BiRefNet, not by Seedream
 }
 
@@ -19,7 +19,7 @@ GET /snort/api/shots/queue returns jobs. Work every job, then GET the queue agai
 
 A job of kind "edit":
 1. creative_create_flow once per run (name "Snort headshots"), then creative_attach_reference_file with the job's "original" URL (a signed link, valid two hours) and that flow_id. It gives a reference node.
-2. creative_add_flow_node on the same flow: node_type "image-generation", the queue's "model" (bytedance-seedream-5.5), its "prompt", connect_from the reference node, and model_parameters {"aspect_ratio": "1:1", "resolution": "2K", "background": "opaque"}. (creative_edit_image can't set these: don't use it.) The prompt asks for a plain grey studio backdrop: the person is cut out from it in step 5, never by Seedream (its own transparent cut-outs leave the wall in curly hair).
+2. creative_add_flow_node on the same flow: node_type "image-generation", the queue's "model" (bytedance-seedream-5.5), its "prompt", connect_from the reference node, and model_parameters {"aspect_ratio": "3:4", "resolution": "2K", "background": "opaque"}. (creative_edit_image can't set these: don't use it.) 3:4 on purpose: a taller picture leaves torso below the circle even when big hair makes the person smaller (Marek 2026-12-01: taller images by default, to limit errors). The prompt asks for a plain grey studio backdrop: the person is cut out from it in step 5, never by Seedream (its own transparent cut-outs leave the wall in curly hair).
 3. creative_run_flow_nodes on that node with generations_count 2: two creations. Never repeat a generation call to retry: it is billed again.
 4. Poll creative_get_flow_run_status until all_completed (or has_failures). Note the two generation ids.
 5. The cut-out, for each of the two creations: creative_add_flow_asset_node (modality "image", generation_id = that creation; it returns the node to use), then creative_add_flow_node with node_type "image-transform", model_id "birefnet-v2-bg-removal", connect_from that node; creative_run_flow_nodes on it with generations_count 1; poll until done. Collect the two cut-out image URLs (the BiRefNet results, not the grey-backdrop pictures).
