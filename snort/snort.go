@@ -344,6 +344,7 @@ func (s *Server) handlePush(w http.ResponseWriter, r *http.Request) {
 // push reads the event's tab through the feed and commits it as the site's
 // lineup file. Nothing from the sheet goes into the answer.
 func (s *Server) push(ev Event) pushAnswer {
+	ev = s.located(ev)
 	file, err := s.lineupFor(ev)
 	if err != nil {
 		return s.note(ev, &Push{Result: "refused", Note: err.Error()})

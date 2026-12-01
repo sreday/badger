@@ -34,6 +34,7 @@ func (s *Server) LineupSynced(id string) (bool, error) {
 	if !ok {
 		return false, errNoEvent
 	}
+	ev = s.located(ev)
 	file, err := s.lineupFor(ev)
 	if err != nil {
 		return false, err

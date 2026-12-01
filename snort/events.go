@@ -2,6 +2,7 @@ package snort
 
 import (
 	"encoding/json"
+	"errors"
 	"net/url"
 	"path"
 	"regexp"
@@ -344,4 +345,33 @@ func (ev Event) feedQuery() url.Values {
 		q.Set("quarter", strconv.Itoa(ev.Quarter))
 	}
 	return q
+}
+
+// located is ev with its lineup file where the site keeps it now. Finished
+// events move to past/<event>/ the day after they end (site CI), while the
+// event list is cached for hours: a push must never write the old top-level
+// path and bring the folder back. A file found under past/ also fixes the
+// cached list.
+func (s *Server) located(ev Event) Event {
+	if strings.HasPrefix(ev.File, "past/") {
+		return ev
+	}
+	if _, err := s.gh.raw(ev.Repo, ev.File); !errors.Is(err, errNotFound) {
+		return ev
+	}
+	moved := "past/" + ev.File
+	if _, err := s.gh.raw(ev.Repo, moved); err != nil {
+		return ev
+	}
+	ev.File = moved
+	s.mu.Lock()
+	for _, l := range s.events {
+		for i := range l {
+			if l[i].ID == ev.ID {
+				l[i].File = moved
+			}
+		}
+	}
+	s.mu.Unlock()
+	return ev
 }
