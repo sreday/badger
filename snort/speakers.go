@@ -683,16 +683,20 @@ func (s *Server) earlyHeadshot(id string) {
 	}
 	*t = cp
 	t.State, t.Updated = tWaiting, s.now()
+	// keep what the name match said ("Named as on the sites: ...")
+	names := ""
+	if strings.HasPrefix(cp.Note, "Named as on the sites") || strings.HasPrefix(cp.Note, "Several headshots") {
+		names = cp.Note + " "
+	}
 	switch {
 	case stuck:
-		t.State, t.Step, t.Note = tNeeds, "headshot", note
+		t.State, t.Step, t.Note = tNeeds, "headshot", names+note
 	case next == "sheet" && t.Redo:
 		t.HeadReady, t.State, t.Step, t.Note = true, tDone, "", "New headshot on the sites."
 	case next == "sheet":
-		t.HeadReady, t.Step, t.Note = true, "", "Headshot on the sites."
-
+		t.HeadReady, t.Step, t.Note = true, "", names+"Headshot on the sites."
 	default:
-		t.Step, t.Note = "headshot", note
+		t.Step, t.Note = "headshot", strings.TrimSpace(names+note)
 	}
 	s.saveSpeakersLocked()
 }

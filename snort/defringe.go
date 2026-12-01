@@ -1,6 +1,9 @@
 package snort
 
-import "math"
+import (
+	"math"
+	"sort"
+)
 
 // Edge clean-up of an AI cut-out (Marek 2026-11-30: "photos edited with
 // Seedream often come with a thin line of bright pixels on the edge, clean
@@ -28,8 +31,13 @@ func lum(p []float32) float32 { return 0.2126*p[0] + 0.7152*p[1] + 0.0722*p[2] }
 
 // defringe cleans the edge of a cut-out in place and returns how many edge
 // pixels it changed (for the tests and the log).
+// smoothOn switches the outline smoothing (on; trials may turn it off).
+var smoothOn = true
+
 func defringe(f *fimg) int {
-	smoothOutline(f)
+	if smoothOn {
+		smoothOutline(f)
+	}
 	W, H := f.W, f.H
 	alpha := func(x, y int) float32 { return f.Pix[(y*W+x)*4+3] }
 	// Distance (in pixels, chessboard) to the nearest pixel that is not solid.
@@ -133,7 +141,112 @@ func defringe(f *fimg) int {
 		}
 	}
 	changed += fadeHaze(f, orig)
+	changed += unwall(f)
 	return changed
+}
+
+// unwall (2026-12-01, curly hair test): in big curly hair the AI keeps the
+// light wall behind the outer curls as solid pixels, a pale web around the
+// head. In the hair's outer band (wallBand px of the see-through area, at
+// 2048), above the chin, a pixel that is not skin, sits in dark hair (most
+// of its neighbours dark) and is clearly brighter than that hair (its 25th
+// percentile) fades out. Grey or blonde
+// hair is as light as its neighbours and stays; collars and shirts are below
+// the chin; earrings sit deeper inside the hair.
+const (
+	wallBand = 60   // px at 2048
+	wallGap  = 0.25 // brighter than the local hair by this much (0..1)
+	wallFade = 0.2  // over this much more it is fully gone
+	wallDark = 0.3  // most of the neighbours must be darker than this (dark hair)
+)
+
+func unwall(f *fimg) int {
+	W, H := f.W, f.H
+	scale := float64(max(W, H)) / 2048
+	band := int(wallBand * scale)
+	// the chin: below it nothing is touched
+	chin := H * 45 / 100
+	fc := findFace(f)
+	if fc.ok {
+		chin = min(H, int(fc.top+1.3*fc.width))
+	}
+	// the face itself, ears and glasses arms included: never touched
+	nearFace := func(x, y int) bool {
+		return fc.ok && float64(y) >= fc.top-0.1*fc.width && math.Abs(float64(x)-fc.cx) < 0.75*fc.width
+	}
+	// distance (chessboard) to the see-through area, up to band
+	const far = 1 << 20
+	dist := make([]int, W*H)
+	queue := make([]int, 0, W*H/8)
+	for i := 0; i < W*H; i++ {
+		if f.Pix[i*4+3] < 0.5 {
+			queue = append(queue, i)
+		} else {
+			dist[i] = far
+		}
+	}
+	for qi := 0; qi < len(queue); qi++ {
+		i := queue[qi]
+		x, y, d := i%W, i/W, dist[i]
+		if d >= band {
+			continue
+		}
+		for dy := -1; dy <= 1; dy++ {
+			for dx := -1; dx <= 1; dx++ {
+				nx, ny := x+dx, y+dy
+				if nx < 0 || ny < 0 || nx >= W || ny >= H {
+					continue
+				}
+				if j := ny*W + nx; dist[j] > d+1 {
+					dist[j] = d + 1
+					queue = append(queue, j)
+				}
+			}
+		}
+	}
+	lumAt := func(i int) float64 { return float64(lum(f.Pix[i*4:])) }
+	r := max(4, int(12*scale))
+	step := max(1, r/4)
+	n := 0
+	var neigh []float64
+	for y := 0; y < chin; y++ {
+		for x := 0; x < W; x++ {
+			i := y*W + x
+			p := f.Pix[i*4:]
+			if p[3] < 0.5 || dist[i] == 0 || dist[i] > band || isSkin(p) || nearFace(x, y) {
+				continue
+			}
+			l := lumAt(i)
+			if l < 0.4 {
+				continue
+			}
+			neigh = neigh[:0]
+			for dy := -r; dy <= r; dy += step {
+				for dx := -r; dx <= r; dx += step {
+					nx, ny := x+dx, y+dy
+					if nx < 0 || ny < 0 || nx >= W || ny >= H {
+						continue
+					}
+					if j := ny*W + nx; f.Pix[j*4+3] >= 0.5 {
+						neigh = append(neigh, lumAt(j))
+					}
+				}
+			}
+			if len(neigh) < 6 {
+				continue
+			}
+			sort.Float64s(neigh)
+			if neigh[len(neigh)/2] > wallDark {
+				continue // not inside dark hair (an ear, a collar, light hair)
+			}
+			hair := neigh[len(neigh)/4]
+			if over := l - hair - wallGap; over > 0 {
+				p[3] *= float32(math.Max(0, 1-over/wallFade))
+				n++
+			}
+		}
+	}
+	return n
 }
 
 // fadeHaze handles see-through wisps further out than the edge band (long

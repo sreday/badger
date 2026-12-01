@@ -104,6 +104,10 @@ func isSkin(p []float32) bool {
 	return cb >= 77 && cb <= 127 && cr >= 133 && cr <= 173
 }
 
+// faceLumShare: skin darker than this share of the picture's brighter skin
+// is not taken as face (see findFace).
+var faceLumShare = 0.40
+
 func findFace(f *fimg) face {
 	W, H := f.W, f.H
 	sil := readSilhouette(f)
@@ -111,26 +115,99 @@ func findFace(f *fimg) face {
 		return face{}
 	}
 	need := int(math.Max(3, float64(W)*0.02))
-	counts := make([]int, H)
-	top := -1
-	for y := sil.top; y < H; y++ {
+	// Skin-coloured hair is much darker than the face it frames (dark curls
+	// ~55 against a face ~140, 2026-12-01): only skin at least 40% as bright
+	// as the picture's brighter skin (90th percentile) counts.
+	var lums []float64
+	for y := sil.top; y < H; y += 4 {
+		for x := 0; x < W; x += 4 {
+			if p := f.at(x, y); p[3] > 0.9 && isSkin(p) {
+				lums = append(lums, 255*float64(0.299*p[0]+0.587*p[1]+0.114*p[2]))
+			}
+		}
+	}
+	minLum := 0.0
+	if len(lums) > 50 {
+		sort.Float64s(lums)
+		minLum = faceLumShare * lums[len(lums)*9/10]
+	}
+	faceSkin := func(p []float32) bool {
+		return p[3] > 0.9 && isSkin(p) && 255*float64(0.299*p[0]+0.587*p[1]+0.114*p[2]) >= minLum
+	}
+	plainSkin := func(p []float32) bool { return p[3] > 0.9 && isSkin(p) }
+	// skinCount: all skin in a row (the calibrated measure of a face's width).
+	skinCount := func(y int) int {
 		n := 0
 		for x := 0; x < W; x++ {
-			p := f.at(x, y)
-			if p[3] > 0.9 && isSkin(p) {
+			if plainSkin(f.at(x, y)) {
 				n++
 			}
 		}
-		counts[y] = n
-		if top < 0 && n >= need {
+		return n
+	}
+	// longestRun: the longest run of skin in a row (gaps of up to 3 px
+	// bridged): a face is one solid band, while dark curly hair with a warm
+	// tint passes the skin test only in scattered pixels (2026-12-01).
+	longestRun := func(y int, skin func([]float32) bool) int {
+		n, run, gap := 0, 0, 0
+		for x := 0; x < W; x++ {
+			if skin(f.at(x, y)) {
+				run += 1 + gap
+				gap = 0
+				if run > n {
+					n = run
+				}
+			} else if run > 0 && gap < 3 {
+				gap++
+			} else {
+				run, gap = 0, 0
+			}
+		}
+		return n
+	}
+	// Where the face starts: bright enough skin (the hair can't pass). How
+	// wide it is: all skin on those rows (a shadowed cheek still counts).
+	counts := make([]int, H)
+	top := -1
+	for y := sil.top; y < H; y++ {
+		if top < 0 {
+			if longestRun(y, faceSkin) < need {
+				continue
+			}
 			top = y
 		}
+		counts[y] = skinCount(y)
 		if top >= 0 && y > top+H/4 {
 			break
 		}
 	}
 	if top < 0 {
 		return face{}
+	}
+	// A darker forehead under the hairline still belongs to the face: when
+	// plain skin starts a little higher (within 0.2 face widths), the face
+	// starts there; much higher is skin-coloured hair (curls), not face.
+	plainTop, hairAbove := -1, true // hairAbove: the face starts below skin-coloured hair
+	for y := sil.top; y < top; y++ {
+		if skinCount(y) >= need {
+			plainTop = y
+			break
+		}
+	}
+	if plainTop >= 0 {
+		est := 0
+		for y := top; y < H && y <= top+H/8; y++ {
+			est = max(est, counts[y])
+		}
+		if float64(top-plainTop) <= 0.2*float64(est) {
+			for y := plainTop; y < top; y++ {
+				counts[y] = skinCount(y)
+			}
+			top = plainTop
+			hairAbove = false
+		}
+	} else {
+		hairAbove = false
 	}
 	// The face band: from the hairline down a quarter of the picture; its
 	// width is the 85th percentile of the rows' skin counts (cheeks), and
@@ -144,7 +221,7 @@ func findFace(f *fimg) face {
 	width := float64(band[len(band)*85/100])
 	for y := top; y < H && y <= top+int(width); y++ {
 		for x := 0; x < W; x++ {
-			if p := f.at(x, y); p[3] > 0.9 && isSkin(p) {
+			if p := f.at(x, y); plainSkin(p) && (!hairAbove || faceSkin(p)) {
 				sx += float64(x)
 				n++
 			}
@@ -466,8 +543,9 @@ func composeHeadshot(c *circle, people []*fimg) (*image.NRGBA, bool) {
 	if len(people) == 2 {
 		duo, duoOK = duoPlacement(people[0], people[1], slots)
 	}
-	for _, i := range order {
-		cut := people[i]
+	// Where each person goes, worked out before anything is drawn.
+	pl := make([]placement, len(people))
+	for i, cut := range people {
 		sil := readSilhouette(cut)
 		if !sil.ok {
 			return nil, false
@@ -484,6 +562,19 @@ func composeHeadshot(c *circle, people []*fimg) (*image.NRGBA, bool) {
 		if duoOK {
 			k, dx, dy = duo[i].k, duo[i].dx, duo[i].dy
 		}
+		pl[i] = placement{k, dx, dy}
+		if len(people) == 1 { // duos keep their measured layout (heads sit near the circle's edges)
+			pl[i] = fitHair(cut, c, pl[i])
+		}
+	}
+	// A duo: the one behind stays at most backShare of the one in front,
+	// also after the fit made the front one smaller.
+	if duoOK && pl[1].k > duo[1].k*pl[0].k/duo[0].k {
+		pl[1] = scaleAround(people[1], pl[1], duo[1].k*pl[0].k/duo[0].k/pl[1].k)
+	}
+	for _, i := range order {
+		cut := people[i]
+		k, dx, dy := pl[i].k, pl[i].dx, pl[i].dy
 		w, h := int(math.Round(float64(cut.W)*k)), int(math.Round(float64(cut.H)*k))
 		if w < 1 || h < 1 {
 			return nil, false
@@ -658,4 +749,103 @@ func torsoShort(P *fimg, c *circle) bool {
 		}
 	}
 	return all > 0 && miss*50 > all // over 2% of the strip
+}
+
+// --- Big hair (2026-12-01, curly hair test) ---------------------------------
+
+// hairFitMin is how far fitHair may shrink a person; hairSlack how many px
+// of stray hair may cross the circle's edge.
+const (
+	hairFitMin = 0.7
+	hairSlack  = 8.0
+	hairBand   = 0.45 // in circle radii under the cut line, where hair would be chopped
+	hairDrop   = 140  // px the person may move down to fit big hair
+)
+
+// fitHair: hair wider than the circle would be chopped straight along the
+// line above which a head may leave the circle. Everything above the chin
+// must fit inside the circle below that line (a few px of stray hair
+// aside); if not, the person is made smaller around the eyes until it fits,
+// at most to hairFitMin. Hair that fits is left as it is.
+func fitHair(cut *fimg, c *circle, p placement) placement {
+	fc := findFace(cut)
+	sil := readSilhouette(cut)
+	if !sil.ok {
+		return p
+	}
+	chin := cut.H - 1
+	if fc.ok {
+		chin = min(cut.H-1, int(fc.top+1.3*fc.width))
+	} else {
+		chin = min(cut.H-1, sil.neck)
+	}
+	// each row's solid extent, once
+	type span struct{ l, r int }
+	rows := make([]span, chin+1)
+	for y := 0; y <= chin; y++ {
+		l, r := -1, -1
+		for x := 0; x < cut.W; x++ {
+			if cut.Pix[(y*cut.W+x)*4+3] > 0.5 {
+				if l < 0 {
+					l = x
+				}
+				r = x
+			}
+		}
+		rows[y] = span{l, r}
+	}
+	over := func(q placement) bool {
+		for y := 0; y <= chin; y++ {
+			sp := rows[y]
+			if sp.l < 0 {
+				continue
+			}
+			cy := q.dy + float64(y)*q.k
+			if cy < c.cutLine || cy > c.cutLine+hairBand*c.r {
+				continue // the chop shows just under the line; shoulders sit lower
+			}
+			half := math.Sqrt(math.Max(0, c.r*c.r-(cy-c.cy)*(cy-c.cy)))
+			if q.dx+float64(sp.l)*q.k < c.cx-half-hairSlack || q.dx+float64(sp.r)*q.k > c.cx+half+hairSlack {
+				return true
+			}
+		}
+		return false
+	}
+	if !over(p) {
+		return p
+	}
+	// First move the person down (the circle is widest at its middle, and the
+	// torso then reaches the bottom too), then make them smaller as well.
+	best := p
+	for f := 1.0; f >= hairFitMin-1e-9; f -= 0.03 {
+		q := scaleAround(cut, p, f)
+		for d := 0.0; d <= hairDrop; d += 10 {
+			best = placement{k: q.k, dx: q.dx, dy: q.dy + d}
+			if !over(best) {
+				// Big hair fitted: also close a gap under the torso, within
+				// the same allowance, as long as the hair still fits.
+				for e := d + 10; e <= hairDrop && best.dy+float64(cut.H)*best.k < c.cy+c.r; e += 10 {
+					next := placement{k: q.k, dx: q.dx, dy: q.dy + e}
+					if over(next) {
+						break
+					}
+					best = next
+				}
+				return best
+			}
+		}
+	}
+	return best
+}
+
+// scaleAround makes a placed person f times the size, keeping the eyes
+// (or, without a face, the head centre) where they are on the card.
+func scaleAround(cut *fimg, p placement, f float64) placement {
+	ax, ay := float64(cut.W)/2, float64(cut.H)*0.3
+	if fc := findFace(cut); fc.ok {
+		ax, ay = fc.cx, fc.top+0.45*fc.width
+	}
+	cx, cy := p.dx+ax*p.k, p.dy+ay*p.k
+	k := p.k * f
+	return placement{k: k, dx: cx - ax*k, dy: cy - ay*k}
 }
