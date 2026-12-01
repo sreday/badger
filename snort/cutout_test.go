@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -140,5 +142,70 @@ func TestCutoutRun(t *testing.T) {
 	s.sp.mu.Unlock()
 	if j.State != jobChecking || j.Creations != 2 {
 		t.Fatalf("fallback: %+v", j)
+	}
+}
+
+// A dry test runs the real path and ships nothing.
+func TestDryTestShipsNothing(t *testing.T) {
+	s, gh, _, _, raw, _ := speakerWorld(t)
+	in := filepath.Join(s.dir, "test-inbox")
+	os.MkdirAll(in, 0o700)
+	os.WriteFile(filepath.Join(in, "photo.jpg"), []byte("a photo"), 0o600)
+	s.testInbox()
+	s.runSteps()
+	var id string
+	s.sp.mu.Lock()
+	for _, tk := range s.sp.st.Talks {
+		if tk.Test {
+			id = tk.ID
+		}
+	}
+	s.sp.mu.Unlock()
+	if id == "" {
+		t.Fatal("no test card")
+	}
+	// The routine's work, done by hand: a creation, then the pick.
+	s.sp.mu.Lock()
+	tk := s.talkByID(id)
+	if tk.Shots == nil || tk.Shots[0].State != jobQueued {
+		s.sp.mu.Unlock()
+		t.Fatalf("test card not queued: %+v", tk.Shots)
+	}
+	s.sp.mu.Unlock()
+	s.finishCuts(id, 0, []*fimg{testPerson(900, 1200)}, false)
+	if err := s.usePick(id, 0, 0, "Test person", "sreday"); err != nil {
+		t.Fatal(err)
+	}
+	s.sp.mu.Lock()
+	s.talkByID(id).Shots[0].State = "picked"
+	s.sp.mu.Unlock()
+	s.runSteps()
+	s.sp.mu.Lock()
+	tk = s.talkByID(id)
+	state := tk.State
+	s.sp.mu.Unlock()
+	if state != tDone {
+		t.Fatalf("state %s", state)
+	}
+	for _, b := range headshotSites {
+		if _, err := os.Stat(filepath.Join(s.talkDir(id), "test-"+b+".png")); err != nil {
+			t.Errorf("no %s test headshot", b)
+		}
+	}
+	for repo, files := range gh.files {
+		for p := range files {
+			if strings.HasPrefix(p, "speakers/Test person") {
+				t.Errorf("shipped to %s", repo)
+			}
+		}
+	}
+	if len(raw.saved) != 0 {
+		t.Errorf("saved to the Drive store: %d", len(raw.saved))
+	}
+	s.addTalks([]string{id})
+	s.sp.mu.Lock()
+	defer s.sp.mu.Unlock()
+	if s.talkByID(id).State != tDone {
+		t.Error("Add must not touch a dry test")
 	}
 }

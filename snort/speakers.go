@@ -78,6 +78,7 @@ type talk struct {
 	// Add only has to write the sheet row). HeadReady: it is on the sites.
 	Auto       bool      `json:"auto,omitempty"`
 	Redo       bool      `json:"redo,omitempty"`        // a headshot made again from a new photo: replaces the files
+	Test       bool      `json:"test,omitempty"`        // a dry test (testinbox.go): the real headshot path, nothing shipped
 	PECRefused bool      `json:"pec_refused,omitempty"` // PEC's GitHub refused the file (the others have it)
 	NamesDone  bool      `json:"names_done,omitempty"`  // the names were matched with the sites' headshots
 	FailSince  time.Time `json:"fail_since,omitempty"`  // a step keeps failing since then (retried quietly)
@@ -182,6 +183,7 @@ func (s *Server) startSpeakers() {
 		var rechecked time.Time
 		for {
 			s.intake(false)
+			s.testInbox()
 			if s.now().Sub(rechecked) >= recheckEvery {
 				s.dropListed()
 				rechecked = s.now()
@@ -556,7 +558,7 @@ func (s *Server) addTalks(ids []string) int {
 	s.sp.mu.Lock()
 	for _, t := range s.sp.st.Talks {
 		for _, id := range ids {
-			if t.ID == id && !t.Redo && (t.State == tWaiting || t.State == tNeeds && t.Step == "") {
+			if t.ID == id && !t.Redo && !t.Test && (t.State == tWaiting || t.State == tNeeds && t.Step == "") {
 				step := "headshot"
 				if t.HeadReady {
 					step = "sheet" // made when the mail landed
@@ -702,6 +704,8 @@ func (s *Server) earlyHeadshot(id string) {
 	switch {
 	case stuck:
 		t.State, t.Step, t.Note = tNeeds, "headshot", names+note
+	case next == "sheet" && t.Test:
+		t.HeadReady, t.State, t.Step, t.Note = true, tDone, "", "Dry test done: headshots made, nothing shipped."
 	case next == "sheet" && t.Redo:
 		t.HeadReady, t.State, t.Step, t.Note = true, tDone, "", "New headshot on the sites."
 	case next == "sheet":
@@ -806,7 +810,7 @@ func (s *Server) existingHeadshots(name string) (have []string, data []byte, fro
 
 // stepHeadshot: reuse, recolour, or edit with the routine and compose.
 func (s *Server) stepHeadshot(t *talk) (next, note string, stuck bool) {
-	if !t.NamesDone && !t.Redo && t.Shots == nil {
+	if !t.NamesDone && !t.Redo && !t.Test && t.Shots == nil {
 		s.matchSiteNames(t)
 	}
 	name := t.headshotName()
@@ -814,7 +818,7 @@ func (s *Server) stepHeadshot(t *talk) (next, note string, stuck bool) {
 	dir := s.talkDir(t.ID)
 
 	// 1. The talk's own file on any site: reuse and fill in the others.
-	if t.Shots == nil && !t.Redo {
+	if t.Shots == nil && !t.Redo && !t.Test {
 		have, data, from := s.existingHeadshots(name)
 		if data != nil {
 			t.OnFile = have
@@ -838,7 +842,7 @@ func (s *Server) stepHeadshot(t *talk) (next, note string, stuck bool) {
 			continue
 		}
 		if j.State == "" {
-			if !t.Redo && s.sp.raw != nil && s.sp.raw.RawReady() == "" {
+			if !t.Redo && !t.Test && s.sp.raw != nil && s.sp.raw.RawReady() == "" {
 				if data, ok, err := s.sp.raw.FindRaw(strings.TrimSpace(t.People[i].Name)); err == nil && ok {
 					os.WriteFile(filepath.Join(dir, fmt.Sprintf("raw-%d.png", i)), data, 0o600)
 					j.State = "raw"
@@ -846,7 +850,7 @@ func (s *Server) stepHeadshot(t *talk) (next, note string, stuck bool) {
 				}
 			}
 			// A solo speaker with a site headshot but no raw: recolour it.
-			if len(t.People) == 1 && !t.Redo {
+			if len(t.People) == 1 && !t.Redo && !t.Test {
 				if have, data, from := s.existingHeadshots(strings.TrimSpace(t.People[i].Name) + ".png"); data != nil {
 					t.OnFile = have
 					if err := s.shipRecoloured(t, name, data, from, have); err != nil {
@@ -892,6 +896,14 @@ func (s *Server) stepHeadshot(t *talk) (next, note string, stuck bool) {
 			os.WriteFile(filepath.Join(dir, "proposal.png"), out, 0o600)
 		}
 		return "", "Three or more people: look at the proposed headshot.", true
+	}
+	if t.Test { // a dry test: the headshots stay in Snort, nothing is shipped
+		for _, b := range headshotSites {
+			if out, err := s.composeFor(t, b, cuts); err == nil {
+				os.WriteFile(filepath.Join(dir, "test-"+b+".png"), out, 0o600)
+			}
+		}
+		return "sheet", "", false
 	}
 	if err := s.shipComposed(t, name, cuts); err != nil {
 		return s.retry(t, err)

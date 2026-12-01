@@ -435,7 +435,7 @@ func (s *Server) usePick(talkID string, i, n int, name, brand string) error {
 		return fmt.Errorf("the creation is gone")
 	}
 	os.WriteFile(filepath.Join(dir, fmt.Sprintf("raw-%d.png", i)), data, 0o600)
-	if s.sp.raw != nil && s.sp.raw.RawReady() == "" {
+	if s.sp.raw != nil && s.sp.raw.RawReady() == "" && !strings.HasPrefix(talkID, testPrefix) {
 		if err := s.sp.raw.SaveRaw(brand, name, data); err != nil {
 			log.Printf("snort: raw store: saving failed")
 		}
