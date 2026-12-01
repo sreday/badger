@@ -476,18 +476,20 @@ func (s *Server) usePick(talkID string, i, n int, name, brand string) error {
 // fireRoutineIfNeeded starts the routine when an edit waits.
 func (s *Server) fireRoutineIfNeeded() {
 	s.sp.mu.Lock()
+	now := s.now()
 	waiting := 0
 	for _, t := range s.sp.st.Talks {
 		if inHeadshot(t) {
 			for _, j := range t.Shots {
-				if j.State == jobQueued || j.State == jobChecking {
+				// A run that died mid-edit leaves its job "editing": after
+				// 30 minutes it is handed out again, so it counts as waiting.
+				if j.State == jobQueued || j.State == jobChecking || j.State == jobEditing && now.Sub(j.Fired) > 30*time.Minute {
 					waiting++
 				}
 			}
 		}
 	}
 	rs := s.sp.st.Routine
-	now := s.now()
 	busy := now.Sub(rs.LastFire) < fireGapShot || now.Sub(rs.LastFetch) < 2*time.Minute
 	if waiting == 0 || busy || rs.Trigger == "" || rs.FireToken == "" {
 		s.sp.mu.Unlock()
