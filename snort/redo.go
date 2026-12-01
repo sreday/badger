@@ -159,7 +159,8 @@ type foundPhoto struct {
 	at     time.Time
 }
 
-// findBasePhoto looks for a person's photo: Snort's own earlier cards, then
+// findBasePhoto looks for a person's photo (names match loosely: a mail's
+// "Ottilie" or "Ottilie B" is the site's "Ottilie Brandvold"): Snort's own earlier cards, then
 // cfp.ninja (the newest proposal with that speaker and a photo), then the
 // newest speaker mail with that name and a photo attached.
 func (s *Server) findBasePhoto(name string) (foundPhoto, bool) {
@@ -182,7 +183,7 @@ func (s *Server) photoFromCards(name string) (foundPhoto, bool) {
 	sort.SliceStable(talks, func(a, b int) bool { return talks[a].At.After(talks[b].At) })
 	for _, t := range talks {
 		for i, p := range t.People {
-			if !sameName(p.Name, name) {
+			if !looseSameName(p.Name, name) {
 				continue
 			}
 			if data, err := os.ReadFile(filepath.Join(s.talkDir(t.ID), fmt.Sprintf("original-%d", i))); err == nil && len(data) > 0 {
@@ -215,7 +216,7 @@ func (s *Server) photoFromCFP(name string) (foundPhoto, bool) {
 	defer tx.Rollback(context.Background())
 	rows, err := tx.Query(ctx, `SELECT p.speakers, p.created_at FROM proposals p
 		WHERE p.deleted_at IS NULL AND p.speakers::text ILIKE '%' || $1 || '%' AND p.speakers::text LIKE '%"photo"%'
-		ORDER BY p.created_at DESC LIMIT 20`, strings.TrimSpace(name))
+		ORDER BY p.created_at DESC LIMIT 40`, firstName(name))
 	if err != nil {
 		return foundPhoto{}, false
 	}
@@ -232,7 +233,7 @@ func (s *Server) photoFromCFP(name string) (foundPhoto, bool) {
 		}
 		json.Unmarshal(raw, &sp)
 		for _, p := range sp {
-			if p.Photo == "" || !sameName(p.Name, name) {
+			if p.Photo == "" || !looseSameName(p.Name, name) {
 				continue
 			}
 			if data, ok := dataURLBytes(p.Photo); ok {
@@ -257,8 +258,8 @@ func (s *Server) photoFromMail(name string) (foundPhoto, bool) {
 	if s.sp.mail == nil || s.sp.mail.MailReady() != "" {
 		return foundPhoto{}, false
 	}
-	q := `(subject:"fast track" OR (from:notifications@updates.cfp.ninja subject:"confirmed")) has:attachment "` + strings.ReplaceAll(strings.TrimSpace(name), `"`, "") + `"`
-	msgs, err := s.sp.mail.SpeakerMails(q, 10)
+	q := `(subject:"fast track" OR (from:notifications@updates.cfp.ninja subject:"confirmed")) has:attachment "` + strings.ReplaceAll(firstName(name), `"`, "") + `"` // mails often carry a short name
+	msgs, err := s.sp.mail.SpeakerMails(q, 30)
 	if err != nil {
 		return foundPhoto{}, false
 	}
@@ -275,7 +276,7 @@ func (s *Server) photoFromMail(name string) (foundPhoto, bool) {
 		}
 		matchPhotos(people, files)
 		for _, p := range people {
-			if p.Photo == "" || !sameName(p.Name, name) {
+			if p.Photo == "" || !looseSameName(p.Name, name) {
 				continue
 			}
 			if data, err := s.sp.mail.Attachment(m.ID, p.Photo); err == nil && len(data) > 0 {
