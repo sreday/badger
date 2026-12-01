@@ -817,14 +817,14 @@ func fitHair(cut *fimg, c *circle, p placement) placement {
 	// First move the person down (the circle is widest at its middle, and the
 	// torso then reaches the bottom too), then make them smaller as well.
 	best := p
-	for f := 1.0; f >= hairFitMin-1e-9; f -= 0.03 {
+	for f := 1.0; f >= hairFitMin-1e-9; f -= 0.01 {
 		q := scaleAround(cut, p, f)
-		for d := 0.0; d <= hairDrop; d += 10 {
+		for d := 0.0; d <= hairDrop; d += 2 {
 			best = placement{k: q.k, dx: q.dx, dy: q.dy + d}
 			if !over(best) {
 				// Big hair fitted: also close a gap under the torso, within
 				// the same allowance, as long as the hair still fits.
-				for e := d + 10; e <= hairDrop && best.dy+float64(cut.H)*best.k < c.cy+c.r; e += 10 {
+				for e := d + 2; e <= hairDrop && best.dy+float64(cut.H)*best.k < c.cy+c.r; e += 2 {
 					next := placement{k: q.k, dx: q.dx, dy: q.dy + e}
 					if over(next) {
 						break
