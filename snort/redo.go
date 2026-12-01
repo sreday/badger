@@ -21,10 +21,10 @@ import (
 // Headshot redo (Marek 2026-12-01): pick a speaker who already has a
 // headshot on the sites (type, then choose from the list), upload a new base
 // photo, and the headshot is made again the usual way (Seedream, the check,
-// compose) and REPLACES the files on all four sites. The old files stay in
+// compose) and REPLACES the files on all three sites. The old files stay in
 // the repos' history.
 
-// headshotIndex: every headshot file name on the four sites, with the sites
+// headshotIndex: every headshot file name on the three sites, with the sites
 // that have it. Cached for a few minutes.
 type headshotIndex struct {
 	at    time.Time

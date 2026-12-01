@@ -689,9 +689,7 @@ func (s *Server) earlyHeadshot(id string) {
 		t.HeadReady, t.State, t.Step, t.Note = true, tDone, "", "New headshot on the sites."
 	case next == "sheet":
 		t.HeadReady, t.Step, t.Note = true, "", "Headshot on the sites."
-		if t.PECRefused {
-			t.Note = "Headshot on the sites, except PEC: its GitHub key still needs the organisation's approval."
-		}
+
 	default:
 		t.Step, t.Note = "headshot", note
 	}
@@ -728,9 +726,10 @@ func (t *talk) headshotName() string {
 	return strings.Join(names, " & ") + ".png"
 }
 
-// The four sites a headshot goes to (democratised headshots, PEC included
-// since 2026-11-30).
-var headshotSites = []string{"sreday", "llmday", "platformday", "pec"}
+// The sites a headshot goes to (democratised headshots). PEC is out of
+// Snort's flow for now (Marek 2026-12-01: "we'll trigger it differently");
+// its repo stays known below so the line can come back.
+var headshotSites = []string{"sreday", "llmday", "platformday"}
 
 var headshotRepos = map[string]string{
 	"sreday": "sreday/sreday", "llmday": "sreday/llmday", "platformday": "sreday/platformday",
