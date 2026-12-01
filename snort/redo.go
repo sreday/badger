@@ -1,15 +1,21 @@
 package snort
 
 import (
+	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // Headshot redo (Marek 2026-12-01): pick a speaker who already has a
@@ -108,15 +114,18 @@ func (s *Server) handleHeadshotRedo(w http.ResponseWriter, r *http.Request) {
 	names := splitNames(name)
 	var photos [][]byte
 	for i := range names {
-		f, _, err := r.FormFile(fmt.Sprintf("photo%d", i))
-		if err != nil {
-			writeJSONResp(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("Add a photo of %s.", firstName(names[i]))})
-			return
+		var data []byte
+		if f, _, err := r.FormFile(fmt.Sprintf("photo%d", i)); err == nil { // an upload wins
+			data, _ = io.ReadAll(io.LimitReader(f, 20<<20))
+			f.Close()
 		}
-		data, _ := io.ReadAll(io.LimitReader(f, 20<<20))
-		f.Close()
 		if len(data) == 0 {
-			writeJSONResp(w, http.StatusBadRequest, map[string]string{"error": "An empty photo."})
+			if p, ok := s.basePhotoCached(names[i]); ok {
+				data = p.data
+			}
+		}
+		if len(data) == 0 {
+			writeJSONResp(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("No photo of %s in cfp.ninja or the mail: upload one.", firstName(names[i]))})
 			return
 		}
 		photos = append(photos, data)
@@ -138,4 +147,221 @@ func (s *Server) handleHeadshotRedo(w http.ResponseWriter, r *http.Request) {
 	s.record(Entry{What: "headshots", Result: "redo", Note: "a headshot redo was started"})
 	go s.kickSpeakers()
 	writeJSONResp(w, http.StatusOK, map[string]string{"ok": "making the new headshot"})
+}
+
+// --- Finding the base photo (Marek 2026-12-01: "ask for a picture only if
+// cfp.ninja nor my email have one - which they should") ---------------------
+
+// foundPhoto is a base photo found for one person of a redo.
+type foundPhoto struct {
+	data   []byte
+	source string // "an earlier card", "cfp.ninja", "the fast-track mail", "the cfp.ninja confirmation"
+	at     time.Time
+}
+
+// findBasePhoto looks for a person's photo: Snort's own earlier cards, then
+// cfp.ninja (the newest proposal with that speaker and a photo), then the
+// newest speaker mail with that name and a photo attached.
+func (s *Server) findBasePhoto(name string) (foundPhoto, bool) {
+	if p, ok := s.photoFromCards(name); ok {
+		return p, true
+	}
+	if p, ok := s.photoFromCFP(name); ok {
+		return p, true
+	}
+	if p, ok := s.photoFromMail(name); ok {
+		return p, true
+	}
+	return foundPhoto{}, false
+}
+
+func (s *Server) photoFromCards(name string) (foundPhoto, bool) {
+	s.sp.mu.Lock()
+	talks := append([]*talk(nil), s.sp.st.Talks...)
+	s.sp.mu.Unlock()
+	sort.SliceStable(talks, func(a, b int) bool { return talks[a].At.After(talks[b].At) })
+	for _, t := range talks {
+		for i, p := range t.People {
+			if !sameName(p.Name, name) {
+				continue
+			}
+			if data, err := os.ReadFile(filepath.Join(s.talkDir(t.ID), fmt.Sprintf("original-%d", i))); err == nil && len(data) > 0 {
+				return foundPhoto{data: data, source: "an earlier card", at: t.At}, true
+			}
+		}
+	}
+	return foundPhoto{}, false
+}
+
+// cfpDB is the read-only login Snore uses for cfp.ninja.
+var cfpDB = func() string { return os.Getenv("SNORE_CFP_DB") }
+
+func (s *Server) photoFromCFP(name string) (foundPhoto, bool) {
+	dsn := cfpDB()
+	if dsn == "" || strings.TrimSpace(name) == "" {
+		return foundPhoto{}, false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		return foundPhoto{}, false
+	}
+	defer conn.Close(context.Background())
+	tx, err := conn.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return foundPhoto{}, false
+	}
+	defer tx.Rollback(context.Background())
+	rows, err := tx.Query(ctx, `SELECT p.speakers, p.created_at FROM proposals p
+		WHERE p.deleted_at IS NULL AND p.speakers::text ILIKE '%' || $1 || '%' AND p.speakers::text LIKE '%"photo"%'
+		ORDER BY p.created_at DESC LIMIT 20`, strings.TrimSpace(name))
+	if err != nil {
+		return foundPhoto{}, false
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var raw []byte
+		var at time.Time
+		if rows.Scan(&raw, &at) != nil {
+			continue
+		}
+		var sp []struct {
+			Name  string `json:"name"`
+			Photo string `json:"photo"`
+		}
+		json.Unmarshal(raw, &sp)
+		for _, p := range sp {
+			if p.Photo == "" || !sameName(p.Name, name) {
+				continue
+			}
+			if data, ok := dataURLBytes(p.Photo); ok {
+				return foundPhoto{data: data, source: "cfp.ninja", at: at}, true
+			}
+		}
+	}
+	return foundPhoto{}, false
+}
+
+// dataURLBytes decodes "data:image/...;base64,...".
+func dataURLBytes(u string) ([]byte, bool) {
+	head, body, ok := strings.Cut(u, ",")
+	if !ok || !strings.HasPrefix(head, "data:image/") || !strings.HasSuffix(head, ";base64") {
+		return nil, false
+	}
+	data, err := base64.StdEncoding.DecodeString(body)
+	return data, err == nil && len(data) > 0
+}
+
+func (s *Server) photoFromMail(name string) (foundPhoto, bool) {
+	if s.sp.mail == nil || s.sp.mail.MailReady() != "" {
+		return foundPhoto{}, false
+	}
+	q := `(subject:"fast track" OR (from:notifications@updates.cfp.ninja subject:"confirmed")) has:attachment "` + strings.ReplaceAll(strings.TrimSpace(name), `"`, "") + `"`
+	msgs, err := s.sp.mail.SpeakerMails(q, 10)
+	if err != nil {
+		return foundPhoto{}, false
+	}
+	sort.SliceStable(msgs, func(a, b int) bool { return msgs[a].At.After(msgs[b].At) })
+	for _, m := range msgs {
+		source, _, _, ok := parseSubject(m.Subject)
+		if !ok {
+			continue
+		}
+		_, _, people := parseBody(m.Text)
+		var files []mailFile
+		for _, f := range m.Files {
+			files = append(files, mailFile{Name: f.Name, MIME: f.MIME, ID: f.ID})
+		}
+		matchPhotos(people, files)
+		for _, p := range people {
+			if p.Photo == "" || !sameName(p.Name, name) {
+				continue
+			}
+			if data, err := s.sp.mail.Attachment(m.ID, p.Photo); err == nil && len(data) > 0 {
+				src := "the fast-track mail"
+				if source == "cfpninja" {
+					src = "the cfp.ninja confirmation"
+				}
+				return foundPhoto{data: data, source: src, at: m.At}, true
+			}
+		}
+	}
+	return foundPhoto{}, false
+}
+
+// The photos found for the redo field, kept for a while so the page can
+// show them and the redo can use them without searching again.
+type foundCache struct {
+	mu sync.Mutex
+	m  map[string]foundEntry
+}
+
+type foundEntry struct {
+	p  foundPhoto
+	ok bool
+	at time.Time
+}
+
+var redoFound = foundCache{m: map[string]foundEntry{}}
+
+func (s *Server) basePhotoCached(name string) (foundPhoto, bool) {
+	k := normName(name)
+	redoFound.mu.Lock()
+	e, hit := redoFound.m[k]
+	redoFound.mu.Unlock()
+	ttl := 30 * time.Minute
+	if !e.ok {
+		ttl = 5 * time.Minute // nothing found: look again soon (a mail may arrive)
+	}
+	if hit && s.now().Sub(e.at) < ttl {
+		return e.p, e.ok
+	}
+	p, ok := s.findBasePhoto(name)
+	redoFound.mu.Lock()
+	redoFound.m[k] = foundEntry{p, ok, s.now()}
+	redoFound.mu.Unlock()
+	return p, ok
+}
+
+// handleRedoPhotos: for a picked name, which people already have a photo
+// (and where it came from), so the page asks only for the missing ones.
+func (s *Server) handleRedoPhotos(w http.ResponseWriter, r *http.Request) {
+	name := strings.TrimSpace(r.URL.Query().Get("name"))
+	if _, ok := s.headshotNames()[name]; !ok || name == "" {
+		writeJSONResp(w, http.StatusBadRequest, map[string]string{"error": "Pick a name from the list."})
+		return
+	}
+	type who struct {
+		Name    string `json:"name"`
+		Found   bool   `json:"found"`
+		Source  string `json:"source,omitempty"`
+		When    string `json:"when,omitempty"`
+		Preview string `json:"preview,omitempty"`
+	}
+	var out []who
+	for _, n := range splitNames(name) {
+		p, ok := s.basePhotoCached(n)
+		h := who{Name: n, Found: ok}
+		if ok {
+			h.Source, h.Preview = p.source, "speakers/redophoto?name="+url.QueryEscape(n)
+			if !p.at.IsZero() {
+				h.When = p.at.Format("2 Jan 2006")
+			}
+		}
+		out = append(out, h)
+	}
+	writeJSONResp(w, http.StatusOK, out)
+}
+
+// handleRedoPhoto serves a found photo to the page (admin only).
+func (s *Server) handleRedoPhoto(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.basePhotoCached(r.URL.Query().Get("name"))
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", http.DetectContentType(p.data))
+	w.Write(p.data)
 }

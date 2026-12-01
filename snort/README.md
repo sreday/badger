@@ -25,7 +25,7 @@ The second tab, at `/snort/speakers`. Speakers who send a site's fast-track form
 
 The headshot is made as soon as the mail lands, before anyone clicks: step 1 below runs on its own and the headshot goes to the sites' `speakers/` while the card still waits ("Headshot on the sites"). An unused photo in a repo is fine; when the speaker is added, only the sheet row and the rest are left. If the pictures need a decision, the card shows **Needs you** and goes back to waiting once a creation is picked or a photo dropped.
 
-**Redo a headshot**: type a speaker's name and pick it from the list (every headshot file on the four sites), upload a new photo (one per person for a duo), and the headshot is made again the same way (Seedream, the check, all four circles). It replaces the files on the sites (commit "Snort: 1 headshot redone"; the old ones stay in the history); nothing goes to the sheet.
+**Redo a headshot**: type a speaker's name and pick it from the list (every headshot file on the four sites), Snort takes each person's base photo itself (an earlier card, then cfp.ninja's newest proposal with a photo, then the newest fast-track or cfp.ninja mail with the photo attached; the page shows which) and asks for an upload only when it finds none (an upload also replaces a found photo). The headshot is made again the same way (Seedream, the check, all four circles). It replaces the files on the sites (commit "Snort: 1 headshot redone"; the old ones stay in the history); nothing goes to the sheet.
 
 **Add to the website** (or **Add all to the website** for an event) runs the rest, per talk (from step 1 when the headshot is not ready yet):
 

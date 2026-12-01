@@ -43,6 +43,9 @@
     form.redo #redophotos:empty { display: none; }
     form.redo label { display: grid; grid-template-columns: 150px 1fr; align-items: center; gap: 8px; font-size: .85rem; font-weight: 600; }
     form.redo button { grid-row: 1; grid-column: 2; }
+    form.redo .found { display: grid; grid-template-columns: 72px 1fr; gap: 12px; align-items: center; padding: 8px; border-radius: 14px; background: rgba(255,255,255,.6); }
+    form.redo .found img, form.redo .nophoto { width: 72px; height: 72px; object-fit: cover; border-radius: 12px; background: rgba(20,28,37,.06); }
+    form.redo .swap { display: inline-flex; gap: 8px; margin-top: 6px; font-size: .8rem; font-weight: 600; grid-template-columns: none; }
     details.setup summary { cursor: pointer; font-weight: 800; }
     details.setup code { font-size: .78rem; background: rgba(255,255,255,.8); padding: 2px 6px; border-radius: 6px; word-break: break-all; }
     details.setup form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; margin-top: 10px; }
@@ -64,7 +67,7 @@
     </section>
     <section class="panel glass" id="redobox">
         <div class="evhead"><div><h2>Redo a headshot</h2></div></div>
-        <p class="lead">Type a speaker's name and pick it from the list, then upload a new photo. The headshot is made again (Seedream, the check, all four circles) and replaces the files on the sites; the old ones stay in the repos' history.</p>
+        <p class="lead">Type a speaker's name and pick it from the list. Snort takes their photo from cfp.ninja or their fast-track mail and asks for an upload only if it finds none. The headshot is made again (Seedream, the check, all four circles) and replaces the files on the sites; the old ones stay in the repos' history.</p>
         <form id="redoform" class="redo">
             <input type="text" id="redoname" list="redonames" placeholder="Speaker's name, as on the sites" autocomplete="off">
             <datalist id="redonames"></datalist>
@@ -184,13 +187,32 @@
             pickName();
         }).catch(function () { redoNames = null; toast('Could not read the headshot list, try again'); });
     }
+    // A picked name: Snort looks for each person's photo (earlier cards, cfp.ninja, the mail) and asks only for
+    // the ones it could not find; a found photo can still be swapped for an upload.
+    function redoReady() {
+        var rows = redoPhotos.querySelectorAll('[data-need]'), ok = rows.length > 0;
+        rows.forEach(function (row) { var f = row.querySelector('input[type=file]'); if (row.dataset.need === '1' && !(f && f.files.length)) ok = false; });
+        redoGo.disabled = !ok;
+    }
     function pickName() {
         var n = redoName.value.trim(), known = redoNames && redoNames[n];
-        if (!known) { redoPhotos.innerHTML = ''; redoGo.disabled = true; return; }
+        if (!known) { redoPhotos.innerHTML = ''; delete redoPhotos.dataset.name; redoGo.disabled = true; return; }
         if (redoPhotos.dataset.name === n) return;
         redoPhotos.dataset.name = n;
-        redoPhotos.innerHTML = splitNames(n).map(function (p, i) { return '<label>Photo of ' + esc(p) + '<input type="file" accept="image/*" name="photo' + i + '"></label>'; }).join('');
-        redoGo.disabled = false;
+        redoGo.disabled = true;
+        redoPhotos.innerHTML = '<div class="sub">Looking for a photo in cfp.ninja and the mail...</div>';
+        fetch('api/speakers/redo-photos?name=' + encodeURIComponent(n), { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (list) {
+            if (redoPhotos.dataset.name !== n) return;
+            if (!Array.isArray(list)) { redoPhotos.innerHTML = '<div class="sub">' + esc(list.error || 'Could not look for photos.') + '</div>'; return; }
+            redoPhotos.innerHTML = list.map(function (p, i) {
+                if (p.found) return '<div class="found" data-need="0"><img src="' + esc(p.preview) + '" alt=""><div><b>' + esc(p.name) + '</b><div class="sub">Photo from ' + esc(p.source) + (p.when ? ', ' + esc(p.when) : '') + '</div>' +
+                    '<label class="swap">Use another photo<input type="file" accept="image/*" name="photo' + i + '"></label></div></div>';
+                return '<div class="found" data-need="1"><div class="nophoto"></div><div><b>' + esc(p.name) + '</b><div class="sub">No photo found in cfp.ninja or the mail: upload one.</div>' +
+                    '<input type="file" accept="image/*" name="photo' + i + '"></div></div>';
+            }).join('');
+            redoPhotos.querySelectorAll('input[type=file]').forEach(function (f) { f.addEventListener('change', redoReady); });
+            redoReady();
+        }).catch(function () { redoPhotos.innerHTML = '<div class="sub">Could not look for photos, try again.</div>'; delete redoPhotos.dataset.name; });
     }
     redoName.addEventListener('focus', loadNames);
     redoName.addEventListener('input', pickName);

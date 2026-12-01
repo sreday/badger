@@ -9,6 +9,9 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -600,4 +603,45 @@ func TestHeadshotRedo(t *testing.T) {
 			t.Errorf("redo card: state %s note %q", tk.State, tk.Note)
 		}
 	}
+}
+
+// A redo takes the speaker's photo from the mail when there is one; an
+// upload is needed only when nothing is found.
+func TestHeadshotRedoFindsThePhoto(t *testing.T) {
+	s, gh, mail, _, _, _ := speakerWorld(t)
+	gh.put("sreday/sreday", "speakers/Cy Placeholder.png", []byte("old"))
+	gh.put("sreday/sreday", "speakers/Di Nophoto.png", []byte("old"))
+	post := func(name string) *httptest.ResponseRecorder {
+		var body bytes.Buffer
+		mw := multipart.NewWriter(&body)
+		mw.WriteField("name", name)
+		mw.Close()
+		return do(t, s.Handler(), "POST", "/admin/speakers/redo", &body, mw.FormDataContentType(), true)
+	}
+	// Nothing anywhere yet: ask for an upload.
+	if rec := post("Di Nophoto"); rec.Code != 400 || !strings.Contains(rec.Body.String(), "upload one") {
+		t.Fatalf("no photo anywhere: %d %s", rec.Code, rec.Body.String())
+	}
+	// The speaker's cfp.ninja confirmation with the photo is in the mail.
+	mail.files["att9"] = []byte("photo from the mail")
+	mail.msgs = []bridge.SpeakerMessage{{ID: "m9", ThreadID: "th9", Subject: "Confirmed - Cy Placeholder - SREday Testville 2027 Q1", Text: cfpText, At: s.now(),
+		Files: []bridge.MailFile{{Name: "Cy Placeholder.jpg", MIME: "image/jpeg", ID: "att9"}}}}
+	rec := do(t, s.Handler(), "GET", "/api/speakers/redo-photos?name="+url.QueryEscape("Cy Placeholder"), nil, "", true)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"found":true`) || !strings.Contains(rec.Body.String(), "cfp.ninja confirmation") {
+		t.Fatalf("lookup: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := post("Cy Placeholder"); rec.Code != 200 {
+		t.Fatalf("redo without an upload: %d %s", rec.Code, rec.Body.String())
+	}
+	s.sp.mu.Lock()
+	defer s.sp.mu.Unlock()
+	for _, tk := range s.sp.st.Talks {
+		if tk.Redo {
+			if data, _ := os.ReadFile(filepath.Join(s.talkDir(tk.ID), "original-0")); string(data) != "photo from the mail" {
+				t.Errorf("the redo did not use the mail's photo: %q", data)
+			}
+			return
+		}
+	}
+	t.Error("no redo card")
 }

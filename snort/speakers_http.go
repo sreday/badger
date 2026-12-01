@@ -30,6 +30,8 @@ func (s *Server) speakerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /admin/speakers/routine", s.requireAdmin(s.handleSpeakersRoutine))
 	mux.HandleFunc("GET /api/speakers/headshots", s.requireAdmin(s.handleHeadshotNames))
 	mux.HandleFunc("POST /admin/speakers/redo", s.requireAdmin(s.handleHeadshotRedo))
+	mux.HandleFunc("GET /api/speakers/redo-photos", s.requireAdmin(s.handleRedoPhotos))
+	mux.HandleFunc("GET /speakers/redophoto", s.requireAdmin(s.handleRedoPhoto))
 
 	mux.HandleFunc("GET /api/shots/queue", s.requireRoutine(s.handleShotQueue))
 	mux.HandleFunc("POST /api/shots/{job}/edit", s.requireRoutine(s.handleShotEdit))
