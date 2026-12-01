@@ -4,7 +4,7 @@ package snort
 // Snort and the routine's own prompt stays short ("work the Snort queue").
 
 // The photo edit: Marek's prompt (2026-11-30) and his tested settings.
-const editPrompt = `Redo a studio-quality headshot with professional lighting, keep clothes and face exactly the same as on the picture. Improve exposure on dark pictures. Do not use back lighting. If the photo lacks detail, add detail. If there's any branding (logos, lanyards, backpacks), remove these elements. If the person wears glasses, remove every reflection and glare from the lenses: both eyes must be fully and clearly visible through clean, clear lenses, as with anti-reflective glass; keep the frames exactly as they are. Create a torso down to the bottom edge of the image.`
+const editPrompt = `Redo a studio-quality headshot with professional lighting, keep clothes and face exactly the same as on the picture. Improve exposure on dark pictures. Do not use back lighting. If the photo lacks detail, add detail. If there's any branding (logos, lanyards, backpacks), remove these elements. Only if the photo already shows the person wearing glasses: remove every reflection and glare from the lenses so both eyes are fully and clearly visible through clean, clear lenses, as with anti-reflective glass, and keep the frames exactly as they are. Never add glasses, jewellery or any other accessory that is not in the photo. Create a torso down to the bottom edge of the image.`
 
 const editModel = "bytedance-seedream-5.5"
 
@@ -32,6 +32,7 @@ Then judge each composite against this checklist, and pick the better-fitting on
 - the same face as the original (likeness first), the same clothes
 - no logos, lanyards, badges, backpacks
 - glasses: any reflection, glare or tint left on the lenses = fail (look at the eyes zoomed in)
+- glasses, jewellery or any accessory that the original photo does not show = fail (compare with the original)
 - no back light, exposure fine
 - the torso reaches the bottom edge of the image
 - a torso, head and shoulders in frame, head not cut
