@@ -78,7 +78,8 @@ func cutFile(dir string, i, n int) string {
 // False when it can't (no key for the repo, nothing downloaded, GitHub
 // refused): then the caller uses ElevenLabs' cut-outs at once.
 func (s *Server) startCutout(tid string, i int, backdrops, fallback []string) bool {
-	if !s.gh.canWrite(cutoutRepo) {
+	gh := s.cutoutGH()
+	if gh == nil {
 		return false
 	}
 	dir := s.talkDir(tid)
@@ -117,7 +118,7 @@ func (s *Server) startCutout(tid string, i int, backdrops, fallback []string) bo
 	s.saveSpeakersLocked()
 	s.sp.mu.Unlock()
 	body := map[string]any{"ref": "main", "inputs": map[string]string{"job": job}}
-	_, code, err := s.gh.do("POST", cutoutRepo, "actions/workflows/"+cutoutWorkflow+"/dispatches", body, "")
+	_, code, err := gh.do("POST", cutoutRepo, "actions/workflows/"+cutoutWorkflow+"/dispatches", body, "")
 	if err != nil || code/100 != 2 {
 		log.Printf("snort: cut-out run not started (%d)", code)
 		s.sp.mu.Lock()
@@ -130,6 +131,19 @@ func (s *Server) startCutout(tid string, i int, backdrops, fallback []string) bo
 	}
 	log.Printf("snort: cut-out run started (%d pictures)", n)
 	return true
+}
+
+// cutoutGH is the GitHub client that starts the runs: its own token
+// (SNORT_CUTOUT_TOKEN, Actions only on badger), so the site repos' token
+// never needs any right on badger's code. Tests may set s.gh instead.
+func (s *Server) cutoutGH() *github {
+	if t := s.cfg.CutoutToken; t != "" {
+		return &github{tokens: map[string]string{"sreday": t}}
+	}
+	if s.gh.canWrite(cutoutRepo) {
+		return s.gh
+	}
+	return nil
 }
 
 // cutoutJob finds a job that waits for its cut-outs.

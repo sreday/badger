@@ -49,6 +49,7 @@ Set up: `SNORT_ONBOARDING` (`sreday=<passphrase>,llmday=...,platformday=...`) fo
 ## Set up
 
 - `SNORT_FEED`: the Snort feed's web app address with `?key=`. The script is shipped to Marek as `Snort feed.txt`.
+- `SNORT_CUTOUT_TOKEN`: a fine-grained token with **Actions: read and write** on `sreday/badger` only, no code access. Snort starts the cut-out runs with it (`cutout.go`, `.github/workflows/cutout.yml`); without it Snort uses ElevenLabs' cut-outs. The run itself authenticates to Snort with the repo secret `SNORT_CUTOUT_KEY` (the server's `data/snort/cutout-key`).
 - `SNORT_GITHUB_TOKENS`: `sreday=<token>,conf42=<token>`. Fine-grained tokens, one per owner, with **Contents: read and write** and **Actions: read** on the site repos only (sreday, llmday, platformday; src, static). On the VM, `sudo snort-set-token <owner> <file>` puts one in.
 - Both go in `/opt/badger-scan/env`. Then restart.
 

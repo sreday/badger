@@ -49,10 +49,13 @@ type Config struct {
 
 	Feed   string // SNORT_FEED: the keyed address of the Snort feed script
 	Tokens string // SNORT_GITHUB_TOKENS: owner=token,owner=token
+	// SNORT_CUTOUT_TOKEN: a fine-grained token with Actions read and write
+	// on sreday/badger only (no code access), to start the cut-out runs.
+	CutoutToken string
 }
 
 func ConfigFromEnv() Config {
-	return Config{Feed: os.Getenv("SNORT_FEED"), Tokens: os.Getenv("SNORT_GITHUB_TOKENS")}
+	return Config{Feed: os.Getenv("SNORT_FEED"), Tokens: os.Getenv("SNORT_GITHUB_TOKENS"), CutoutToken: os.Getenv("SNORT_CUTOUT_TOKEN")}
 }
 
 // Push is the last push of an event: public facts only.
