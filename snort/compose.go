@@ -7,7 +7,12 @@ import (
 )
 
 // The sites' headshot, made on the server: a Go port of the /headshots
-// tool's look (website/home/_templates/headshots.html). The person goes
+// tool's look (website/home/_templates/headshots.html).
+//
+// Since 2026-12-01 the tool's Auto and Batch export are in turn a line-by-line
+// JavaScript port of this file and defringe.go (framing, duo sizing, edge
+// clean-up, cut torsos, tones), in all four sites' headshots.html: Snort and
+// the manual tool must give the same headshot, so change both together. The person goes
 // black and white with the house tones, onto the brand's circle, masked by
 // the circle's own alpha, free to stick out above a line 20% of the circle's
 // height over its centre. Output: 1000x1000 RGBA, what speakers/ holds.
