@@ -719,11 +719,11 @@ func (s *Server) handleAnswers(w http.ResponseWriter, r *http.Request) {
 		case !ok:
 			unknown++
 			continue
-		case a.History != t.HistoryID:
+		case !t.SameMail(a.History):
 			stale++
 			continue
 		}
-		s.store.Update(a.ID, func(t *Thread) { applyAnalysis(t, a, a.History, model, now) })
+		s.store.Update(a.ID, func(t *Thread) { applyAnalysis(t, a, t.HistoryID, model, now) })
 		s.saveFacts(a.Company, a.CompanyFacts)
 		if len(a.Fixes) > 0 {
 			jobs = append(jobs, fixJob{thread: a.ID, asks: a.Fixes, all: a.FixesAll})
@@ -786,6 +786,17 @@ func applyMeta(t *Thread, p *ParsedThread, m Meta) (reopened bool) {
 	t.FirstAt, t.LastAt, t.LastFrom = m.FirstAt, m.LastAt, m.LastFrom
 	t.HistoryID, t.Internal, t.Sponsor, t.Skip, t.Snippet = p.HistoryID, m.Internal, m.Sponsor, m.Skip, m.Snippet
 	t.Form = m.Form
+	switch {
+	case quiet && was != p.HistoryID:
+		// Mark opened, labelled or drafted while Claude was reading: the
+		// answer for the old id is still right (it was dropped as stale).
+		t.QuietFrom = append(t.QuietFrom, was)
+		if len(t.QuietFrom) > 10 {
+			t.QuietFrom = t.QuietFrom[len(t.QuietFrom)-10:]
+		}
+	case !quiet:
+		t.QuietFrom = nil
+	}
 	if quiet {
 		if t.AnalyzedHistory == was {
 			t.AnalyzedHistory = p.HistoryID

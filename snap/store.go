@@ -63,6 +63,7 @@ type Thread struct {
 	LastAt    time.Time `json:"last_at"`
 	LastFrom  string    `json:"last_from,omitempty"` // display name of whoever wrote last; "me" for Mark
 	HistoryID string    `json:"history_id"`
+	QuietFrom []string  `json:"quiet_from,omitempty"` // earlier ids since the last message: only reads, labels, drafts moved it
 	Internal  bool      `json:"internal,omitempty"` // only the team's own domains
 	Sponsor   bool      `json:"sponsor,omitempty"`  // looks like sponsorship or hosting (keywords, a sponsor's domain)
 	Form      string    `json:"form,omitempty"`     // the last word is a website form's: "lead" (hot) or "speaker" (relaxed, Speakers tab)
@@ -130,6 +131,20 @@ type Thread struct {
 }
 
 // Pending: Gmail moved on since Claude last read it.
+// SameMail: history id h shows the same messages as now (only quiet
+// changes since), so an answer read at h still holds.
+func (t *Thread) SameMail(h string) bool {
+	if h == t.HistoryID {
+		return true
+	}
+	for _, q := range t.QuietFrom {
+		if q == h {
+			return true
+		}
+	}
+	return false
+}
+
 func (t *Thread) Pending() bool {
 	return t.Skip == "" && (t.HistoryID != t.ClaudeHistory || t.RelatedMoved())
 }
