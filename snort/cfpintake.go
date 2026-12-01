@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -88,13 +89,20 @@ var cfpConfirmations = func(since time.Time) ([]cfpConfirmed, error) {
 	return out, rows.Err()
 }
 
+// cfpLog: when the "not readable" line was last logged (at most hourly; a
+// restart logs the next failure at once).
+type cfpLog struct {
+	cfpLogMu   sync.Mutex
+	cfpFailLog time.Time
+}
+
 // errKind says what kind of failure it was, and nothing else (no host,
 // login or query text in the log: the repo and its logs are public).
 func errKind(err error) string {
 	var pg *pgconn.PgError
 	switch {
 	case errors.As(err, &pg):
-		return "database error " + pg.Code
+		return "database error " + pg.Code + ": " + pg.Message // schema wording only, never data
 	case errors.Is(err, context.DeadlineExceeded):
 		return "timeout"
 	case strings.Contains(err.Error(), "no cfp.ninja login"):
@@ -116,12 +124,12 @@ func (s *Server) cfpIntake() {
 	}
 	list, err := cfpConfirmations(since)
 	if err != nil {
-		s.sp.mu.Lock()
-		quiet := s.now().Sub(s.sp.st.CFPFailLog) < time.Hour
+		s.cfpLogMu.Lock()
+		quiet := !s.cfpFailLog.IsZero() && s.now().Sub(s.cfpFailLog) < time.Hour
 		if !quiet {
-			s.sp.st.CFPFailLog = s.now()
+			s.cfpFailLog = s.now()
 		}
-		s.sp.mu.Unlock()
+		s.cfpLogMu.Unlock()
 		if !quiet {
 			log.Printf("snort: cfp.ninja: database not readable (%s), the mail still brings confirmations", errKind(err))
 		}

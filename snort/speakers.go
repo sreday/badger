@@ -117,10 +117,9 @@ type speakersState struct {
 	Seen       map[string]bool `json:"seen"` // message ids already looked at
 	History    string          `json:"history,omitempty"`
 	Swept      time.Time       `json:"swept,omitempty"`
-	CFPSince   time.Time       `json:"cfp_since,omitempty"`    // the newest cfp.ninja confirmation read (cfpintake.go)
-	CFPChecked time.Time       `json:"cfp_checked,omitempty"`  // the last good read of cfp.ninja's database
-	CFPFailLog time.Time       `json:"cfp_fail_log,omitempty"` // the last "not readable" log line (at most hourly)
-	Skipped    int             `json:"skipped,omitempty"`      // mails for unknown, past or Conf42 events
+	CFPSince   time.Time       `json:"cfp_since,omitempty"`   // the newest cfp.ninja confirmation read (cfpintake.go)
+	CFPChecked time.Time       `json:"cfp_checked,omitempty"` // the last good read of cfp.ninja's database
+	Skipped    int             `json:"skipped,omitempty"`     // mails for unknown, past or Conf42 events
 	Routine    routineState    `json:"routine"`
 }
 

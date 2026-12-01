@@ -74,6 +74,7 @@ type state struct {
 
 type Server struct {
 	cutState // cutout.go: jobs whose headshots are being made
+	cfpLog   // cfpintake.go: the last "not readable" log line
 	cfg      Config
 	tmpl     *template.Template
 	now      func() time.Time
