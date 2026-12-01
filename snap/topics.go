@@ -121,6 +121,9 @@ func (s *Server) markRelated() {
 		if at, ok := newest[t.ID]; ok {
 			t.RelatedAt = at
 		}
+		if t.RelatedAt.After(now) {
+			t.RelatedAt = time.Time{} // a future time saved before 2026-12-01 would re-queue it until then
+		}
 	})
 }
 

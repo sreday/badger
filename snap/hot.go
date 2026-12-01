@@ -1,6 +1,7 @@
 package snap
 
 import (
+	"strconv"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -201,7 +202,7 @@ func (s *Server) waiting(now time.Time) (all, hot int, mark string) {
 	var keys []string
 	for _, t := range threads {
 		if c, ok := s.excerpts[t.ID]; ok && c.history == t.HistoryID && t.Queued(now) {
-			keys = append(keys, t.ID+"@"+t.HistoryID)
+			keys = append(keys, t.ID+"@"+strconv.FormatInt(t.LastAt.Unix(), 10)) // last message, not history id: Mark opening a thread isn't a new queue
 			if t.FreshInbound(now) {
 				hot++
 			}
