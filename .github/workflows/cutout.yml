@@ -1,0 +1,46 @@
+name: Snort cut-out
+# Snort starts this for each headshot job: the BiRefNet portrait model cuts
+# the person out of Seedream's grey backdrop and the edge is cleaned against
+# it (snort/cutout/cut.py). Pictures come from Snort and go straight back;
+# nothing is stored here. This repo is public: the run prints counts only,
+# and the job id is an opaque number.
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: Snort job id
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: cutout-${{ inputs.job }}
+  cancel-in-progress: false
+jobs:
+  cut:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: snort/cutout
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: snort/cutout/requirements.txt
+      - name: The portrait model (cached, about 1 GB)
+        uses: actions/cache@v4
+        with:
+          path: ~/.rembg/models
+          key: birefnet-portrait-v1
+      - run: pip install -q -r snort/cutout/requirements.txt
+      - name: Cut out and clean
+        env:
+          SNORT_CUTOUT_KEY: ${{ secrets.SNORT_CUTOUT_KEY }}
+          JOB: ${{ inputs.job }}
+        run: |
+          # the model's download bar goes to stderr: show the error only if it fails
+          if ! python3 snort/cutout/cut.py 2> "$RUNNER_TEMP/err"; then
+            grep -v -E '%\||Downloading' "$RUNNER_TEMP/err" | tail -20
+            exit 1
+          fi

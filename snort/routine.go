@@ -197,8 +197,9 @@ var picClient = &http.Client{Timeout: 90 * time.Second}
 // edges and puts each on the SREday circle for the check.
 func (s *Server) handleShotEdit(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		URLs  []string `json:"urls"`
-		Error string   `json:"error"`
+		URLs      []string `json:"urls"`      // ElevenLabs' cut-outs
+		Backdrops []string `json:"backdrops"` // the same creations on their grey backdrop
+		Error     string   `json:"error"`
 	}
 	if json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req) != nil {
 		writeJSONResp(w, http.StatusBadRequest, map[string]string{"error": "bad request"})
@@ -218,27 +219,58 @@ func (s *Server) handleShotEdit(w http.ResponseWriter, r *http.Request) {
 		writeJSONResp(w, http.StatusOK, map[string]string{"ok": "noted"})
 		return
 	}
+	// The better cut-out: the grey-backdrop creations go to the GitHub run
+	// (cutout.go); ElevenLabs' own cut-outs are kept as the fallback.
+	if len(req.Backdrops) > 0 && s.startCutout(tid, i, req.Backdrops, req.URLs) {
+		writeJSONResp(w, http.StatusOK, map[string]any{"ok": "cutting"})
+		return
+	}
+	n := s.finishCuts(tid, i, fetchCuts(req.URLs), true)
+	writeJSONResp(w, http.StatusOK, map[string]any{"ok": "check next", "creations": n})
+}
+
+// fetchCuts downloads up to four cut-outs; pictures that are not cut-outs
+// (no see-through background) are left out.
+func fetchCuts(urls []string) []*fimg {
+	var out []*fimg
+	for _, u := range urls {
+		if len(out) >= 4 || !strings.HasPrefix(u, "https://") {
+			continue
+		}
+		img, err := fetchImage(u)
+		if err != nil {
+			continue
+		}
+		out = append(out, toF(img))
+	}
+	return out
+}
+
+func fetchImage(u string) (image.Image, error) {
+	resp, err := picClient.Get(u)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 40<<20))
+	if err != nil {
+		return nil, err
+	}
+	img, _, err := image.Decode(bytes.NewReader(data))
+	return img, err
+}
+
+// finishCuts cleans each cut-out's edge, makes its headshot for the check
+// and moves the job on: to the check, or a failed try. It returns how many
+// creations are usable.
+func (s *Server) finishCuts(tid string, i int, cuts []*fimg, smooth bool) int {
 	dir := s.talkDir(tid)
 	n, short := 0, 0
-	for _, u := range req.URLs {
-		if n >= 4 || !strings.HasPrefix(u, "https://") {
-			continue
-		}
-		resp, err := picClient.Get(u)
-		if err != nil {
-			continue
-		}
-		data, _ := io.ReadAll(io.LimitReader(resp.Body, 40<<20))
-		resp.Body.Close()
-		img, _, err := image.Decode(bytes.NewReader(data))
-		if err != nil {
-			continue
-		}
-		cut := toF(img)
+	for _, cut := range cuts {
 		if b := cut.alphaBox(0.5); b.Empty() || b.Dx() > cut.W*99/100 && b.Dy() > cut.H*99/100 {
 			continue // no see-through background: not a cut-out
 		}
-		defringe(cut)
+		defringeWith(cut, smooth)
 		var buf bytes.Buffer
 		png.Encode(&buf, cut.toNRGBA())
 		os.WriteFile(filepath.Join(dir, fmt.Sprintf("c-%d-%d.png", i, n)), buf.Bytes(), 0o600)
@@ -263,16 +295,17 @@ func (s *Server) handleShotEdit(w http.ResponseWriter, r *http.Request) {
 			why = "The torso in the edit is too short: the circle shows under the person."
 		}
 		s.shotFailed(tid, i, why)
-		writeJSONResp(w, http.StatusOK, map[string]string{"ok": "noted"})
-		return
+		return 0
 	}
 	s.sp.mu.Lock()
 	if t := s.talkByID(tid); t != nil && i < len(t.Shots) {
-		t.Shots[i].State, t.Shots[i].Creations = jobChecking, n
+		j := &t.Shots[i]
+		j.State, j.Creations, j.Cutting, j.Backdrops, j.Fallback = jobChecking, n, time.Time{}, 0, nil
 		s.saveSpeakersLocked()
 	}
 	s.sp.mu.Unlock()
-	writeJSONResp(w, http.StatusOK, map[string]any{"ok": "check next", "creations": n})
+	go s.kickSpeakers()
+	return n
 }
 
 // writeEdgeCrops saves the cut-out's edges zoomed in (head top, both

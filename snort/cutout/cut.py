@@ -1,0 +1,110 @@
+"""Snort's cut-out step, run by .github/workflows/cutout.yml.
+
+Seedream makes each headshot on a plain grey studio backdrop. This cuts the
+person out with the open-source BiRefNet portrait model (trained on people
+and hair) and then cleans the edge against that known backdrop:
+
+  * backdrop-coloured pixels joined to the outside are backdrop, whatever
+    alpha the model gave them (grey between strands);
+  * edge alpha is re-read from the colour: how far a pixel sits from the
+    backdrop towards the nearby hair;
+  * the backdrop is taken out of each edge pixel's colour, and the faintest
+    edge pixels take the colour of the hair next to them (never the face);
+  * loose specks are dropped.
+
+The pictures come from Snort and go straight back to it; nothing is written
+to the run's files or logs. This repo is public: print counts only.
+"""
+import io
+import os
+import sys
+import urllib.request
+
+import numpy as np
+from PIL import Image
+from scipy import ndimage as nd
+
+
+def clean(C, a):
+    """C: the creation, HxWx3 in 0..1; a: the model's alpha, HxW. Returns RGBA."""
+    seed = a < 0.02
+    B = np.median(C[seed], axis=0) if seed.any() else np.array([0.5, 0.5, 0.5], np.float32)
+    bgish = np.linalg.norm(C - B, axis=-1) < 0.10
+    lab, _ = nd.label(bgish | seed)
+    ids = np.unique(lab[seed])
+    ids = ids[ids > 0]
+    R = np.isin(lab, ids) & ~seed  # backdrop-coloured, joined to the outside, not see-through
+    Rd = nd.binary_dilation(R | seed, iterations=3)
+    solid0 = (a > 0.97) & ~R
+    solid = solid0 & (nd.distance_transform_edt(solid0) <= 18)  # the outer ring only: hair or shoulder, never the face
+    w = nd.uniform_filter(solid.astype(np.float32), 41)
+    H = np.stack([nd.uniform_filter(C[..., k] * solid, 41) for k in range(3)], -1) / np.maximum(w, 1e-3)[..., None]
+    num = ((C - B) * (H - B)).sum(-1)
+    den = ((H - B) ** 2).sum(-1)
+    ac = np.clip(num / np.maximum(den, 1e-4), 0, 1)
+    zone = ((a < 0.97) | Rd) & ~seed
+    ok = zone & (w > 0.01) & (den > 0.01)
+    an = a.copy()
+    an[ok] = np.minimum(a[ok], ac[ok])
+    an[zone & ~ok & bgish] = 0
+    an[R] = np.minimum(an[R], ac[R] * 0.5)
+    lab2, k = nd.label(an > 0.05, structure=np.ones((3, 3)))
+    if k:
+        sz = nd.sum(np.ones_like(an), lab2, range(1, k + 1))
+        big = np.zeros(k + 1, bool)
+        big[1:] = sz >= 400
+        an[(lab2 > 0) & ~big[lab2]] = 0
+    F = C.copy()
+    m = an > 0.02
+    F[m] = np.clip((C[m] - (1 - an[m, None]) * B) / an[m, None], 0, 1)
+    F[~m] = H[~m]
+    faint = zone & (an < 0.6) & (w > 0.01)
+    F[faint] = H[faint]
+    return np.dstack([F, an])
+
+
+def cutout(img, session):
+    from rembg import remove
+
+    rgb = img.convert("RGB")
+    mask = remove(rgb, session=session, only_mask=True)
+    C = np.asarray(rgb).astype(np.float32) / 255
+    a = np.asarray(mask.convert("L")).astype(np.float32) / 255
+    out = clean(C, a)
+    return Image.fromarray((out * 255 + 0.5).astype(np.uint8), "RGBA")
+
+
+def call(method, url, key, data=None, ctype=None):
+    req = urllib.request.Request(url, data=data, method=method)
+    req.add_header("Authorization", "Bearer " + key)
+    req.add_header("User-Agent", "snort-cutout")
+    if ctype:
+        req.add_header("Content-Type", ctype)
+    with urllib.request.urlopen(req, timeout=120) as r:
+        return r.read()
+
+
+def main():
+    import json
+    from rembg import new_session
+
+    base = os.environ.get("SNORT_URL", "https://scan.sreday.com/snort").rstrip("/")
+    key = os.environ["SNORT_CUTOUT_KEY"]
+    job = os.environ["JOB"]
+    if not job or "/" in job or ".." in job:
+        sys.exit("bad job")
+    info = json.loads(call("GET", f"{base}/api/cutouts/{job}", key))
+    n = int(info.get("count", 0))
+    session = new_session("birefnet-portrait")
+    done = 0
+    for i in range(n):
+        img = Image.open(io.BytesIO(call("GET", f"{base}/api/cutouts/{job}/{i}", key)))
+        buf = io.BytesIO()
+        cutout(img, session).save(buf, "PNG")
+        call("POST", f"{base}/api/cutouts/{job}/{i}", key, buf.getvalue(), "image/png")
+        done += 1
+        print(f"cut {done} of {n}")
+
+
+if __name__ == "__main__":
+    main()

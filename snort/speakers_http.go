@@ -36,6 +36,9 @@ func (s *Server) speakerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/shots/queue", s.requireRoutine(s.handleShotQueue))
 	mux.HandleFunc("POST /api/shots/{job}/edit", s.requireRoutine(s.handleShotEdit))
 	mux.HandleFunc("POST /api/shots/{job}/verdict", s.requireRoutine(s.handleShotVerdict))
+	mux.HandleFunc("GET /api/cutouts/{job}", s.requireCutout(s.handleCutoutInfo))
+	mux.HandleFunc("GET /api/cutouts/{job}/{n}", s.requireCutout(s.handleCutoutGet))
+	mux.HandleFunc("POST /api/cutouts/{job}/{n}", s.requireCutout(s.handleCutoutPost))
 	mux.HandleFunc("GET /pic/{talk}/{file}", s.handlePic)
 }
 

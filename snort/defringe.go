@@ -34,8 +34,13 @@ func lum(p []float32) float32 { return 0.2126*p[0] + 0.7152*p[1] + 0.0722*p[2] }
 // smoothOn switches the outline smoothing (on; trials may turn it off).
 var smoothOn = true
 
-func defringe(f *fimg) int {
-	if smoothOn {
+func defringe(f *fimg) int { return defringeWith(f, smoothOn) }
+
+// defringeWith is defringe with the outline smoothing on or off. The
+// smoothing is for Seedream's own rough cut-outs; on the portrait model's
+// cut-outs (cutout.go) it turns fine strands into blobs, so it stays off.
+func defringeWith(f *fimg, smooth bool) int {
+	if smooth {
 		smoothOutline(f)
 	}
 	W, H := f.W, f.H
