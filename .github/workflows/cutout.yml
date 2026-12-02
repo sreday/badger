@@ -23,13 +23,13 @@ jobs:
       - uses: actions/checkout@v7
         with:
           sparse-checkout: snort/cutout
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: snort/cutout/requirements.txt
       - name: The portrait model (cached, about 1 GB)
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.rembg/models
           key: birefnet-portrait-v1
