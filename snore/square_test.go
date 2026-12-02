@@ -37,12 +37,12 @@ func TestOnlySquarePhotosAreKept(t *testing.T) {
 
 func TestOnlyRealConferences(t *testing.T) {
 	for name, want := range map[string]bool{
-		"PlatformCon London 2026":               true,
-		"CNCF-hosted co-located events NA 2025": true,
+		"Examplecon London 2026":                true,
+		"Acme-hosted co-located events NA 2025": true,
 		"Some-listed conference 2025":           false,
 		"Conference 2025":                       false,
 		"Unknown event 2024":                    false,
-		"KubeCon + CloudNativeCon Europe 2025":  true,
+		"Fooconf + Barconf Europe 2025":         true,
 	} {
 		if realConference(name) != want {
 			t.Errorf("realConference(%q) = %v", name, !want)
