@@ -99,6 +99,9 @@ type Thread struct {
 	// sits in the thread in Gmail.
 	DraftAsked time.Time `json:"draft_asked,omitempty"`
 	HasDraft   bool      `json:"has_draft,omitempty"`
+	// Which option the draft is for, so the spinning wheel glows in its
+	// colour (Marek 2026-12-01): 1-3 an option, 4 Other, 0 none.
+	DraftPick int `json:"draft_pick,omitempty"`
 	// When Claude saved the reply in another thread of the same conversation
 	// (draftaway.go): where it lives, and which draft it is.
 	DraftThread string `json:"draft_thread,omitempty"`

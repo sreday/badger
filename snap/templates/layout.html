@@ -542,6 +542,13 @@
     .wheel.busy { grid-template-areas: ". ring ."; margin: 14px 0 6px; }
     .wheel.busy .ring { animation: ring-in .7s cubic-bezier(.2,.9,.25,1.15) both, ring-spin 1.6s linear .7s infinite; }
     .wheel.busy .seg { opacity: 1; }
+    /* Thinking glows in the colour of the option Marek picked (2026-12-01),
+       gold only for the recommended one or when nothing was picked. */
+    .wheel.busy.p1 { --wave: var(--blue1); }
+    .wheel.busy.p2 { --wave: var(--coral); }
+    .wheel.busy.p3 { --wave: var(--green); }
+    .wheel.busy.p1 .seg0, .wheel.busy.p2 .seg0, .wheel.busy.p3 .seg0 { filter: none; }
+    .wheel.busy.p1 .seg1, .wheel.busy.p2 .seg2, .wheel.busy.p3 .seg3 { filter: drop-shadow(0 0 7px var(--wave)); }
     @keyframes ring-spin { from { transform: rotate(0); } to { transform: rotate(360deg); } }
     @media (prefers-reduced-motion: reduce) { .wheel.busy .ring { animation: none; } }
     @media (max-width: 640px) { .wheel.busy { grid-template-areas: "ring"; } }

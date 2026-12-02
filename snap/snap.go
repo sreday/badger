@@ -994,6 +994,7 @@ type Row struct {
 	Sep       bool         // the first card after the tab's top block
 	Selected  bool
 	Exporting bool   // the anonymized list is in the making (export.go)
+	Pick      string // the option the draft in the making is for: p0-p3, the wheel spins in its colour
 	ExportURL string // its page, once built
 }
 
@@ -1045,6 +1046,13 @@ func (s *Server) row(t Thread, now time.Time) Row {
 	}
 	r.Waits = t.Queued4Draft(now) && !t.Drafting(now)
 	r.Drafting = t.Drafting(now) || r.Waits
+	pick := t.DraftPick
+	if r.Waits {
+		pick = draftPick(t.DraftWait.A, t.DraftWait.Note)
+	}
+	if r.Drafting && pick > 1 { // the recommended one is gold already
+		r.Pick = fmt.Sprintf("p%d", pick-1)
+	}
 	r.Exporting = t.Export.Working(now)
 	if t.Export.Status == "asking" && !r.Exporting {
 		r.Export.Status, r.Export.Note = "failed", "No list: Claude didn't come back with it. Try again."

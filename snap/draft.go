@@ -235,6 +235,7 @@ func (s *Server) startDraft(id string, ai int, note string) error {
 	again := note != "" && s.othersOn(id) >= 2 // the options keep missing here: Claude reads it again
 	s.store.Update(id, func(t *Thread) {
 		t.DraftAsked, t.HasDraft, t.DraftWait = now, false, DraftWait{}
+		t.DraftPick = draftPick(ai, note)
 		t.DraftThread, t.DraftID = "", ""
 		if again {
 			t.ClaudeHistory = ""
@@ -322,6 +323,17 @@ func (s *Server) watchDraft(id, brief string, before map[string]bool) {
 		}
 		return
 	}
+}
+
+// draftPick says which option a draft is for: 1-3 the options, 4 Other, 0 none.
+func draftPick(ai int, note string) int {
+	switch {
+	case note != "":
+		return 4
+	case ai >= 0 && ai < 3:
+		return ai + 1
+	}
+	return 0
 }
 
 // Drafting: Claude was asked and the draft isn't there yet.

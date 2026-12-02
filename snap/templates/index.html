@@ -98,7 +98,7 @@
         </div>{{end}}
 
         {{if and $.Full (not .Drafting) (not .Fixing)}}<div class="drafting-note drafting full" data-id="{{.ID}}">Three drafts are in the making. The options are back as soon as one of them is done…</div>{{end}}
-        {{if .Actions}}<div class="wheel k{{len .Segs}}{{if or .Drafting $.Full}} busy{{end}}">
+        {{if .Actions}}<div class="wheel k{{len .Segs}}{{if or .Drafting $.Full}} busy{{end}}{{if .Pick}} {{.Pick}}{{end}}">
             <svg class="ring" viewBox="0 0 200 200" aria-hidden="true">
                 <circle class="track" cx="100" cy="100" r="80"/>
                 <circle class="wave w1" cx="100" cy="100" r="4"/><circle class="wave w2" cx="100" cy="100" r="4"/><circle class="wave w3" cx="100" cy="100" r="4"/><circle class="wave w4" cx="100" cy="100" r="4"/>
