@@ -46,6 +46,7 @@ type Facts struct {
 	Company string    `json:"company"`
 	Facts   string    `json:"facts"`
 	At      time.Time `json:"at"`
+	About   string    `json:"about,omitempty"` // one sentence for the card: what they do, where their offices are (Marek 2026-12-01)
 }
 
 func (s *Server) loadLearning() {
@@ -170,8 +171,37 @@ func (s *Server) saveFacts(company, facts string) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.facts[companyKey(company)] = Facts{Company: company, Facts: clip(facts, 600), At: s.now()}
+	f := s.facts[companyKey(company)]
+	f.Company, f.Facts, f.At = company, clip(facts, 600), s.now()
+	s.facts[companyKey(company)] = f
 	writeJSON(s.dir, "companies.json", s.facts)
+}
+
+// saveAbout keeps the card's one sentence on a company; the newest wins.
+func (s *Server) saveAbout(company, about string) {
+	company, about = strings.TrimSpace(company), strings.TrimSpace(about)
+	if company == "" || about == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f := s.facts[companyKey(company)]
+	if f.Company == "" {
+		f.Company = company
+	}
+	f.About = clip(about, 300)
+	s.facts[companyKey(company)] = f
+	writeJSON(s.dir, "companies.json", s.facts)
+}
+
+// companyAbout: the card's sentence on a company ("" if none).
+func (s *Server) companyAbout(company string) string {
+	if strings.TrimSpace(company) == "" {
+		return ""
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.facts[companyKey(company)].About
 }
 
 // eventsList: the upcoming events, for picking a better event or city.

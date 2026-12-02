@@ -22,6 +22,7 @@ type Analysis struct {
 	CancelName   string   `json:"speaker_cancelled"`
 	CancelEvent  string   `json:"speaker_cancelled_event"`
 	CompanyFacts string   `json:"company_facts,omitempty"` // background check (learning.go)
+	CompanyAbout string   `json:"company_about,omitempty"` // one sentence for the card: what they do, where their offices are
 	Fixes        []FixAsk `json:"fixes,omitempty"`           // small lineup changes Snap does itself (fixes.go)
 	FixesAll     bool     `json:"fixes_cover_all,omitempty"` // they are all the thread asks for
 }
@@ -76,6 +77,7 @@ For a thread you DO flag, also give:
   Mark clicks an option and it happens at once (a reply is drafted straight into the Gmail thread), so prefer replies; use "task" only when no email can move it on.
   Each has a short imperative title that fits one line on a button (max 6 words, about 32 characters, e.g. "Nudge Jane on the Gold package", "Offer SREday NYC in March", "Pitch a 2027 bundle", "Snooze until 15 Jan") and a prompt (for snooze and deadend just the reason, one sentence). For replies and tasks the prompt is a self-contained brief for the drafter, naming the person, company, thread subject, the play and the facts it rests on, e.g. "Reply to Jane Doe (Acme) in 'SREday NYC sponsorship': they're NYC-based, so offer the Gold package at SREday NYC on 12 Mar instead of SF, and ask if a quick call next week works." Drafts only, never "send". For a cancelled speaker, include an action to take the talk off the lineup in the website repo (the talks.csv of that event).
 - company_facts: for a flagged thread with a company (sponsor, host, partner): if the excerpt has no "Known about" line for it, or that line says it's old, run a quick background check with web search (a search or two, no deep research): where they're headquartered and where they have offices or teams, rough size, what they sell, anything recent that matters (funding, layoffs, an acquisition, a conference they sponsor). Return it in one or two plain sentences, e.g. "NYC HQ, offices in London and Bangalore; ~400 people; observability SaaS; raised a Series C in 2026." Snap remembers it per company. Otherwise "". If you can't search, say "" and base the options on the thread.
+- company_about: when a company reaches out, or is talking with Mark, about sponsoring, hosting or partnering: ONE plain sentence on what the company does and where it has offices, e.g. "Builds an observability platform for cloud teams; HQ in New York, offices in London and Bangalore." Take it from the "Known about" line, your background check, the thread or the email signature. Leave out the offices when you can't find them, and leave out anything you'd have to guess. Mark sees it on the card under the subject. "" for other threads.
 - speaker_cancelled / speaker_cancelled_event: as above, else "".
 
 CALLS. Mark also talks to people on calls, and his notes of them (from Snoop) come with the excerpt in a block "CALLS WITH THE SAME PEOPLE OR COMPANY": each call's date, a summary, and its next steps marked open or done. Read the thread in their light:

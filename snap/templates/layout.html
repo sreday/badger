@@ -291,6 +291,8 @@
     .detail h2 { font-size: .74rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin: 20px 0 8px; }
     .detail p { font-weight: 500; }
     .detail .who { color: var(--muted); font-size: .85rem; font-weight: 500; }
+    /* What the company does and where its offices are (Marek 2026-12-01). */
+    .detail .about { margin-top: 4px; color: var(--ink); font-size: .85rem; line-height: 1.4; }
     .detail .buttons { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
     .detail .buttons form { display: contents; }
     .loose { padding: 14px 16px; border-radius: 16px; background: rgba(var(--accent-rgb), .08); border: 1px solid rgba(var(--accent-rgb), .18); }
@@ -342,6 +344,7 @@
     .callpill.none { color: #94a3b8; background: rgba(148,163,184,.12); border-color: rgba(148,163,184,.3); font-weight: 700; cursor: default; }
     /* The who line keeps the row under it (the pills, Move to) clear of the two pills on the right. */
     .qhead .who { padding-right: 170px; min-height: 46px; }
+    .qhead .about { padding-right: 170px; }
     /* Promises from calls with no card in Snap (Snoop, through the bridge) */
     .promises { display: grid; gap: 6px; padding: 14px 16px; margin-bottom: 14px; border-radius: 18px; }
     .promises > b { font-size: .72rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: #0f5c56; }
@@ -714,6 +717,7 @@
         .detail { padding: 18px 16px; }
         .detail h1, .qhead h1 { font-size: 1.35rem; padding-right: 0; }
         .qhead .who { padding-right: 0; min-height: 0; }
+        .qhead .about { padding-right: 0; }
         .qqpill, .callpill { position: static; vertical-align: top; margin: 0 8px 12px 0; }
         .qqpill { height: 40px; padding: 0 16px; }
         .callpill { height: 40px; }

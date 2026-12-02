@@ -88,6 +88,8 @@ Snap logs every pick on a card (`picks.json`, last 200): one of Claude's three o
 
 ## Quick question and Enrich the thread (`qa.go`, `enrich.go`)
 
+When a company reaches out about sponsoring, hosting or partnering, the card says in one sentence under the subject what the company does and where its offices are (`company_about`, kept per company in `companies.json` next to the background check; offices left out when Claude can't find them). It fills in on Claude's next read of the thread.
+
 The purple pill on a card opens a chat with Claude about that thread: **Ask Claude** fires the routine "Snap: quick question", which searches the mailbox through Snap (`/api/search`) and answers; each follow-up carries the chat so far. After the first answer, **Enrich the thread** has Claude re-wire the card with what the chat established: a new headline, status and three options, applied at once (the wheel changes live, about a minute after the click), a short work-only trace kept on the thread ("From your chat with Claude", fed into every later read; personal or off-topic questions leave no trace) and a lesson, kept with the company's facts or with the standing rules.
 
 ## Sorting by hand

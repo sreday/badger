@@ -727,6 +727,7 @@ func (s *Server) handleAnswers(w http.ResponseWriter, r *http.Request) {
 		}
 		s.store.Update(a.ID, func(t *Thread) { applyAnalysis(t, a, t.HistoryID, model, now) })
 		s.saveFacts(a.Company, a.CompanyFacts)
+		s.saveAbout(a.Company, a.CompanyAbout)
 		if len(a.Fixes) > 0 {
 			jobs = append(jobs, fixJob{thread: a.ID, asks: a.Fixes, all: a.FixesAll})
 		}
@@ -996,6 +997,7 @@ type Row struct {
 	Exporting bool   // the anonymized list is in the making (export.go)
 	Pick      string // the option the draft in the making is for: p0-p3, the wheel spins in its colour
 	Locked    bool   // Claude's draft waits in Gmail: the wheel shows only the option picked
+	About     string // what the company does and where its offices are, one sentence
 	LockPick  string // p0-p3: that option's colour
 	LockOpt   string // o0-o3: that option's place and look
 	LockTitle string // that option's words
@@ -1005,6 +1007,7 @@ type Row struct {
 func (s *Server) row(t Thread, now time.Time) Row {
 	fixCard(&t) // SREday, LLMday, PLATFORMday, Conf42, PEC: always spelled right
 	r := Row{Thread: t, Gmail: "https://mail.google.com/mail/u/?authuser=" + s.cfg.Account + "#all/" + t.ID}
+	r.About = s.companyAbout(t.Company)
 	r.DraftURL = r.Gmail
 	if t.DraftThread != "" {
 		r.DraftURL = "https://mail.google.com/mail/u/?authuser=" + s.cfg.Account + "#all/" + t.DraftThread
