@@ -995,6 +995,10 @@ type Row struct {
 	Selected  bool
 	Exporting bool   // the anonymized list is in the making (export.go)
 	Pick      string // the option the draft in the making is for: p0-p3, the wheel spins in its colour
+	Locked    bool   // Claude's draft waits in Gmail: the wheel shows only the option picked
+	LockPick  string // p0-p3: that option's colour
+	LockOpt   string // o0-o3: that option's place and look
+	LockTitle string // that option's words
 	ExportURL string // its page, once built
 }
 
@@ -1052,6 +1056,16 @@ func (s *Server) row(t Thread, now time.Time) Row {
 	}
 	if r.Drafting && pick > 1 { // the recommended one is gold already
 		r.Pick = fmt.Sprintf("p%d", pick-1)
+	}
+	if r.Locked = !r.Drafting && t.DraftLocked(now); r.Locked {
+		i := max(t.DraftPick-1, 0)
+		r.LockPick, r.LockOpt, r.LockTitle = fmt.Sprintf("p%d", i), fmt.Sprintf("o%d", i), "Reply"
+		switch {
+		case t.DraftPick == 4:
+			r.LockTitle = "Other"
+		case t.DraftPick > 0 && t.DraftPick-1 < len(t.Actions):
+			r.LockTitle = t.Actions[t.DraftPick-1].Title
+		}
 	}
 	r.Exporting = t.Export.Working(now)
 	if t.Export.Status == "asking" && !r.Exporting {

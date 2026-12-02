@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -14,24 +15,7 @@ import (
 // Marek picked (Marek 2026-12-01), gold only for the recommended one.
 func TestBusyWheelGlowsInPickedColour(t *testing.T) {
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
-	fire := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(`{}`)) }))
-	defer fire.Close()
-	gm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]any{"id": strings.TrimPrefix(r.URL.Path, "/threads/"), "historyId": "1", "messages": []any{}})
-	}))
-	defer gm.Close()
-	s, err := New(Config{Base: "/snap", DataDir: t.TempDir(), AdminPassword: "pw", Account: "mark@sreday.com", Every: time.Hour, TZ: "Europe/London",
-		DraftRoutine: "trig_draft", DraftToken: "sk-ant-oat01-x"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.now = func() time.Time { return now }
-	s.gmail = NewGmail(func() (string, error) { return "tok", nil })
-	s.gmail.API = gm.URL
-	s.gmail.Gap = 0
-	s.fireBase = fire.URL + "/%s"
-	s.draftGap = time.Hour
-	h := s.Handler()
+	s, h := pickServer(t, &now, nil)
 	for i, c := range []struct{ form, want string }{
 		{"a=0", ` busy">`},
 		{"a=1", ` busy p1">`},
@@ -51,4 +35,67 @@ func TestBusyWheelGlowsInPickedColour(t *testing.T) {
 		}
 		s.store.Update(id, func(x *Thread) { x.HasDraft = true }) // done: frees the slot
 	}
+}
+
+// One draft per thread until the email is finished (Marek 2026-12-01: three
+// drafts in one thread): the wheel sticks with the option picked.
+func TestWheelSticksWithPickUntilSent(t *testing.T) {
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	var fired atomic.Int32
+	s, h := pickServer(t, &now, &fired)
+	th := flagged("one", "sponsors", "high", now.Add(-time.Hour))
+	th.Actions = []Action{{Title: "Yes", Kind: "reply"}, {Title: "Offer the later slot", Kind: "reply"}, {Title: "No", Kind: "reply"}}
+	s.store.Update("one", func(x *Thread) { *x = th })
+	call(t, h, "POST", "/admin/thread/one/draft", "pw", "a=1")
+	// Still drafting after the old 3-minute window: no second run.
+	now = now.Add(5 * time.Minute)
+	call(t, h, "POST", "/admin/thread/one/draft", "pw", "a=2")
+	// The draft lands in Gmail: the wheel shows only the option picked, and
+	// no option, Other or list starts another draft.
+	s.store.Update("one", func(x *Thread) { x.HasDraft = true })
+	now = now.Add(time.Hour)
+	page := call(t, h, "GET", "/?view=hot&t=one", "pw", "").Body.String()
+	if !strings.Contains(page, `class="wheel k4 locked p1"`) || !strings.Contains(page, `<b>Offer the later slot</b><small>Picked`) || strings.Contains(page, `name="a" value="2"`) {
+		t.Error("with Claude's draft in Gmail, the wheel should show only the option picked")
+	}
+	call(t, h, "POST", "/admin/thread/one/draft", "pw", "a=0")
+	call(t, h, "POST", "/admin/thread/one/draft", "pw", "note=Something+else")
+	if n := fired.Load(); n != 1 {
+		t.Fatalf("one thread, %d drafts", n)
+	}
+	// Sent: the options are back.
+	s.store.Update("one", func(x *Thread) { x.HasDraft, x.DraftAsked = false, time.Time{} })
+	if page := call(t, h, "GET", "/?view=hot&t=one", "pw", "").Body.String(); strings.Contains(page, " locked") || !strings.Contains(page, `name="a" value="2"`) {
+		t.Error("once the email is sent, the options should be back")
+	}
+	call(t, h, "POST", "/admin/thread/one/draft", "pw", "a=0")
+	if n := fired.Load(); n != 2 {
+		t.Fatalf("after sending, a new draft should start: %d", n)
+	}
+}
+
+func pickServer(t *testing.T, now *time.Time, fired *atomic.Int32) (*Server, http.Handler) {
+	fire := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if fired != nil {
+			fired.Add(1)
+		}
+		w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(fire.Close)
+	gm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{"id": strings.TrimPrefix(r.URL.Path, "/threads/"), "historyId": "1", "messages": []any{}})
+	}))
+	t.Cleanup(gm.Close)
+	s, err := New(Config{Base: "/snap", DataDir: t.TempDir(), AdminPassword: "pw", Account: "mark@sreday.com", Every: time.Hour, TZ: "Europe/London",
+		DraftRoutine: "trig_draft", DraftToken: "sk-ant-oat01-x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.now = func() time.Time { return *now }
+	s.gmail = NewGmail(func() (string, error) { return "tok", nil })
+	s.gmail.API = gm.URL
+	s.gmail.Gap = 0
+	s.fireBase = fire.URL + "/%s"
+	s.draftGap = time.Hour // the watchers stay asleep: the test moves things by hand
+	return s, s.Handler()
 }

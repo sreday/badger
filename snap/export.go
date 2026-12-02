@@ -309,8 +309,8 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 	}
 	t, _ := s.store.Get(id)
 	now := s.now()
-	if t.Export.Working(now) {
-		back(w, r)
+	if t.Export.Working(now) || (t.DraftLocked(now) && r.FormValue("force") != "1") {
+		back(w, r) // a list in the making, or the thread's draft isn't finished
 		return
 	}
 	if r.FormValue("force") == "1" && t.Export.Status == "nofit" {

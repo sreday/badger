@@ -167,8 +167,11 @@ func (s *Server) handleDraft(w http.ResponseWriter, r *http.Request) {
 	defer s.releaseStart(id)
 	t, _ := s.store.Get(id)
 	now := s.now()
-	if now.Sub(t.DraftAsked) < draftRefire || t.Queued4Draft(now) {
-		back(w, r) // Claude is already on it, or it's in the queue
+	// One draft per thread until it's finished (Marek 2026-12-01: three
+	// drafts in one thread): the wheel sticks with the option picked while
+	// Claude writes and while the draft waits in Gmail.
+	if now.Sub(t.DraftAsked) < draftRefire || t.Queued4Draft(now) || t.DraftLocked(now) {
+		back(w, r) // Claude is already on it, it's in the queue, or its draft waits in Gmail
 		return
 	}
 	ai := -1 // which action's reply (the card has a button per reply)
@@ -334,6 +337,13 @@ func draftPick(ai int, note string) int {
 		return ai + 1
 	}
 	return 0
+}
+
+// DraftLocked: a draft Claude was asked for is being written or sits in
+// Gmail, not sent or thrown away yet. No second draft for the thread until
+// then. A draft that never turned up frees the wheel after draftWatch.
+func (t *Thread) DraftLocked(now time.Time) bool {
+	return !t.DraftAsked.IsZero() && (t.HasDraft || t.Drafting(now))
 }
 
 // Drafting: Claude was asked and the draft isn't there yet.

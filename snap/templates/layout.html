@@ -544,14 +544,26 @@
     .wheel.busy .seg { opacity: 1; }
     /* Thinking glows in the colour of the option Marek picked (2026-12-01),
        gold only for the recommended one or when nothing was picked. */
-    .wheel.busy.p1 { --wave: var(--blue1); }
-    .wheel.busy.p2 { --wave: var(--coral); }
-    .wheel.busy.p3 { --wave: var(--green); }
-    .wheel.busy.p1 .seg0, .wheel.busy.p2 .seg0, .wheel.busy.p3 .seg0 { filter: none; }
-    .wheel.busy.p1 .seg1, .wheel.busy.p2 .seg2, .wheel.busy.p3 .seg3 { filter: drop-shadow(0 0 7px var(--wave)); }
+    .wheel.p1 { --wave: var(--blue1); }
+    .wheel.p2 { --wave: var(--coral); }
+    .wheel.p3 { --wave: var(--green); }
+    .wheel.p1 .seg0, .wheel.p2 .seg0, .wheel.p3 .seg0 { filter: none; }
+    .wheel.p1 .seg1, .wheel.p2 .seg2, .wheel.p3 .seg3 { opacity: 1; filter: drop-shadow(0 0 7px var(--wave)); }
+    /* One draft per thread (Marek 2026-12-01): while Claude's draft waits
+       in Gmail, the wheel sticks with the option picked, still, in its
+       colour; the others are back once the email is sent. */
+    .wheel.locked { grid-template-areas: "o0 o0 o0" ". ring ."; }
+    .wheel.locked .seg { opacity: .25; }
+    .wheel.locked.p0 .seg0, .wheel.locked.p1 .seg1, .wheel.locked.p2 .seg2, .wheel.locked.p3 .seg3 { opacity: 1; }
+    .wheel.locked .opt.picked { grid-area: o0; justify-self: center; align-self: auto; margin: 0; text-align: center; }
+    .wheel.locked .opt.picked::after { left: 50%; right: auto; top: auto; bottom: -18px; width: 2px; height: 18px; background: var(--wave); opacity: 1; }
+    .wheel.locked .opt.picked button { align-items: center; max-width: 480px; opacity: 1; cursor: default; }
+    .wheel.locked .o3.picked button { background: linear-gradient(135deg, #f3fbf5, #d7f2df); border-color: rgba(22,163,74,.5); }
+    .wheel.locked .o3.picked small { color: #15803d; }
     @keyframes ring-spin { from { transform: rotate(0); } to { transform: rotate(360deg); } }
     @media (prefers-reduced-motion: reduce) { .wheel.busy .ring { animation: none; } }
     @media (max-width: 640px) { .wheel.busy { grid-template-areas: "ring"; } }
+    @media (max-width: 640px) { .wheel.locked { grid-template-areas: "ring" "o0"; } }
     @media (prefers-reduced-motion: reduce) { .wheel .ring, .wheel .opt, .wheel .core { animation: none; opacity: 1; } .wheel .wave { display: none; } }
     /* A refresh of the page Mark is already on redraws the card: the wheel must not make its entrance again. */
     #results.still .wheel .ring { animation: none; }
