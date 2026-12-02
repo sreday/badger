@@ -65,7 +65,7 @@ func TestWheelSticksWithPickUntilSent(t *testing.T) {
 	}
 	// Sent: the options are back.
 	s.store.Update("one", func(x *Thread) { x.HasDraft, x.DraftAsked = false, time.Time{} })
-	if page := call(t, h, "GET", "/?view=hot&t=one", "pw", "").Body.String(); strings.Contains(page, " locked") || !strings.Contains(page, `name="a" value="2"`) {
+	if page := call(t, h, "GET", "/?view=hot&t=one", "pw", "").Body.String(); strings.Contains(page, `class="wheel k4 locked`) || !strings.Contains(page, `name="a" value="2"`) {
 		t.Error("once the email is sent, the options should be back")
 	}
 	call(t, h, "POST", "/admin/thread/one/draft", "pw", "a=0")
@@ -74,11 +74,11 @@ func TestWheelSticksWithPickUntilSent(t *testing.T) {
 	}
 	// A draft that isn't in Gmail after five minutes frees the wheel.
 	now = now.Add(4 * time.Minute)
-	if page := call(t, h, "GET", "/?view=hot&t=one", "pw", "").Body.String(); !strings.Contains(page, " busy") {
+	if page := call(t, h, "GET", "/?view=hot&t=one", "pw", "").Body.String(); !strings.Contains(page, `class="wheel k4 busy`) {
 		t.Error("four minutes in, Claude is still drafting")
 	}
 	now = now.Add(2 * time.Minute)
-	if page := call(t, h, "GET", "/?view=hot&t=one", "pw", "").Body.String(); strings.Contains(page, " busy") || strings.Contains(page, " locked") {
+	if page := call(t, h, "GET", "/?view=hot&t=one", "pw", "").Body.String(); strings.Contains(page, `class="wheel k4 busy`) || strings.Contains(page, `class="wheel k4 locked`) || !strings.Contains(page, `name="a" value="2"`) {
 		t.Error("six minutes in with no draft, the options should be back")
 	}
 }
