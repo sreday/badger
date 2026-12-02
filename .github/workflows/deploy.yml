@@ -43,6 +43,18 @@ jobs:
           workload_identity_provider: projects/246306527582/locations/global/workloadIdentityPools/github/providers/badger
           service_account: github-deploy@sreday-badger-scan.iam.gserviceaccount.com
       - uses: google-github-actions/setup-gcloud@v3
+      # Two pushes close together: the older run gets here after main has moved on, and deploy.sh
+      # (rightly) refuses a HEAD that is not origin/main. That is not a failure - the newer push's own
+      # run deploys everything, this one included - so step aside green instead of going red.
+      - name: Newer push on main?
+        id: newer
+        run: |
+          git fetch -q origin main
+          if [ "$(git rev-parse origin/main)" != "$GITHUB_SHA" ]; then
+            echo "main moved on to $(git rev-parse --short origin/main): that push's run deploys it. Nothing to do here." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "skip=yes" >> "$GITHUB_OUTPUT"
+          fi
       - run: tools/deploy.sh
+        if: steps.newer.outputs.skip != 'yes'
         env:
           SNOUT_SSH_FLAGS: --quiet --strict-host-key-checking=no --ssh-key-expire-after=30m
