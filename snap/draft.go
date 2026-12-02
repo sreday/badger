@@ -27,6 +27,7 @@ const (
 	fireURL      = "https://api.anthropic.com/v1/claude_code/routines/%s/fire"
 	draftRefire  = 3 * time.Minute  // a second click within this just waits for the first
 	draftWatch   = 15 * time.Minute // how long Snap looks for the draft
+	draftUnlock  = 5 * time.Minute  // a draft not in Gmail by then frees the wheel (Marek 2026-12-01); a late one still locks it again
 	draftLookGap = 10 * time.Second // a longer gap made the progress bar sit at the end waiting for Snap to look
 )
 
@@ -341,12 +342,12 @@ func draftPick(ai int, note string) int {
 
 // DraftLocked: a draft Claude was asked for is being written or sits in
 // Gmail, not sent or thrown away yet. No second draft for the thread until
-// then. A draft that never turned up frees the wheel after draftWatch.
+// then. A draft that never turned up frees the wheel after draftUnlock.
 func (t *Thread) DraftLocked(now time.Time) bool {
 	return !t.DraftAsked.IsZero() && (t.HasDraft || t.Drafting(now))
 }
 
 // Drafting: Claude was asked and the draft isn't there yet.
 func (t *Thread) Drafting(now time.Time) bool {
-	return !t.DraftAsked.IsZero() && !t.HasDraft && now.Sub(t.DraftAsked) < draftWatch
+	return !t.DraftAsked.IsZero() && !t.HasDraft && now.Sub(t.DraftAsked) < draftUnlock
 }

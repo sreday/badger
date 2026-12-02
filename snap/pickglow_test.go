@@ -48,7 +48,7 @@ func TestWheelSticksWithPickUntilSent(t *testing.T) {
 	s.store.Update("one", func(x *Thread) { *x = th })
 	call(t, h, "POST", "/admin/thread/one/draft", "pw", "a=1")
 	// Still drafting after the old 3-minute window: no second run.
-	now = now.Add(5 * time.Minute)
+	now = now.Add(4 * time.Minute)
 	call(t, h, "POST", "/admin/thread/one/draft", "pw", "a=2")
 	// The draft lands in Gmail: the wheel shows only the option picked, and
 	// no option, Other or list starts another draft.
@@ -71,6 +71,15 @@ func TestWheelSticksWithPickUntilSent(t *testing.T) {
 	call(t, h, "POST", "/admin/thread/one/draft", "pw", "a=0")
 	if n := fired.Load(); n != 2 {
 		t.Fatalf("after sending, a new draft should start: %d", n)
+	}
+	// A draft that isn't in Gmail after five minutes frees the wheel.
+	now = now.Add(4 * time.Minute)
+	if page := call(t, h, "GET", "/?view=hot&t=one", "pw", "").Body.String(); !strings.Contains(page, " busy") {
+		t.Error("four minutes in, Claude is still drafting")
+	}
+	now = now.Add(2 * time.Minute)
+	if page := call(t, h, "GET", "/?view=hot&t=one", "pw", "").Body.String(); strings.Contains(page, " busy") || strings.Contains(page, " locked") {
+		t.Error("six minutes in with no draft, the options should be back")
 	}
 }
 
