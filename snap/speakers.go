@@ -261,6 +261,58 @@ func talkRowFor(vals [][]string, day, track string) (at int, between bool) {
 	return under + 1, under < last
 }
 
+// trackTwo is the fill of a second track's cell when the tab has no row of
+// that track to copy it from (the light blue of the sheets' second tracks).
+var trackTwo = map[string]any{"red": 0.7882353, "green": 0.85490197, "blue": 0.972549}
+
+// talkRowCells types a new talk's row for the sheet and says how its track
+// cell gets its colour: copied from another row of the same track, or the
+// usual light blue for a first row of track 2. vals is the tab before the
+// write (header first), at the row being written, between: a row was opened
+// there, so the rows from at on moved down by one.
+func talkRowCells(vals [][]string, row []string, at int, between bool, gid int64) ([]SheetCell, []any) {
+	header := vals[0]
+	nc, tc := colOf(header, "name"), colOf(header, "track")
+	out := make([]SheetCell, len(row))
+	for i, v := range row {
+		key := strings.ToLower(strings.TrimSpace(cell(header, i)))
+		out[i] = SheetCell{Text: v}
+		switch {
+		case key == "track" || key == "day":
+			if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+				f := float64(n)
+				out[i] = SheetCell{Number: &f}
+			}
+		case key == "photo" && nc >= 0 && v != "" && v == cell(row, nc)+".png":
+			out[i] = SheetCell{Formula: fmt.Sprintf(`=CONCATENATE(%s%d,".png")`, colName(nc), at+1)}
+		}
+	}
+	if tc < 0 || tc >= len(row) || row[tc] == "" {
+		return out, nil
+	}
+	spot := func(r int) map[string]any {
+		return map[string]any{"sheetId": gid, "startRowIndex": r, "endRowIndex": r + 1, "startColumnIndex": tc, "endColumnIndex": tc + 1}
+	}
+	src := 0
+	for i := 1; i < len(vals); i++ {
+		if strings.TrimSpace(cell(vals[i], tc)) == row[tc] && strings.TrimSpace(strings.Join(vals[i], "")) != "" {
+			src = i
+		}
+	}
+	switch {
+	case src > 0:
+		if between && src >= at {
+			src++
+		}
+		return out, []any{map[string]any{"copyPaste": map[string]any{"source": spot(src), "destination": spot(at), "pasteType": "PASTE_FORMAT"}}}
+	case row[tc] == "2":
+		return out, []any{map[string]any{"repeatCell": map[string]any{"range": spot(at),
+			"cell":   map[string]any{"userEnteredFormat": map[string]any{"backgroundColorStyle": map[string]any{"rgbColor": trackTwo}}},
+			"fields": "userEnteredFormat.backgroundColorStyle"}}}
+	}
+	return out, nil
+}
+
 // AppendTalk writes one talk under the last row of its track in the event's tab
 // and reads it back. Returns the row (0 = the header).
 func (s *Server) AppendTalk(eventID string, cells map[string]string) (int, error) {
@@ -309,7 +361,11 @@ func (s *Server) AppendTalk(eventID string, cells map[string]string) (int, error
 			return 0, err
 		}
 	}
-	if err := s.sheets.SetRow(id, tab.Title, at, row); err != nil {
+	// The row is written the way a person fills the tab (2026-12-03): day
+	// and track as numbers, the photo as the tab's own formula on the name,
+	// and the track cell in its track's colour.
+	typed, look := talkRowCells(vals, row, at, between, tab.GID)
+	if err := s.sheets.SetCells(id, tab.GID, at, typed, look...); err != nil {
 		return 0, err
 	}
 	back, err := s.sheets.Values(id, tab.Title)

@@ -105,6 +105,40 @@ func (c *Sheets) Tabs(id string) ([]SheetTab, error) {
 	return out, nil
 }
 
+// SheetCell is one cell to write: a number, a formula, or plain text (the
+// first that is set). Plain text is never read as a formula.
+type SheetCell struct {
+	Text    string
+	Number  *float64
+	Formula string
+}
+
+// SetCells writes one row from column A on, each cell in its own kind, and
+// leaves the row's look alone. more: further requests of the same batch
+// (all of it happens, or none).
+func (c *Sheets) SetCells(id string, gid int64, row int, cells []SheetCell, more ...any) error {
+	vals := make([]any, len(cells))
+	for i, x := range cells {
+		v := map[string]any{}
+		switch {
+		case x.Formula != "":
+			v["formulaValue"] = x.Formula
+		case x.Number != nil:
+			v["numberValue"] = *x.Number
+		case x.Text != "":
+			v["stringValue"] = x.Text
+		}
+		vals[i] = map[string]any{"userEnteredValue": v}
+	}
+	reqs := []any{map[string]any{"updateCells": map[string]any{
+		"start":  map[string]any{"sheetId": gid, "rowIndex": row, "columnIndex": 0},
+		"rows":   []any{map[string]any{"values": vals}},
+		"fields": "userEnteredValue",
+	}}}
+	reqs = append(reqs, more...)
+	return c.do(http.MethodPost, "/"+id+":batchUpdate", nil, map[string]any{"requests": reqs}, nil)
+}
+
 // InsertRow opens one empty row at a 0-based row index; it takes the look
 // (fills, borders) of the row above, so a track's colour carries on.
 func (c *Sheets) InsertRow(id string, gid int64, at int) error {
