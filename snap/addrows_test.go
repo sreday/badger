@@ -42,26 +42,28 @@ func TestAddRowsToAFullTab(t *testing.T) {
 	}
 }
 
-// A new talk goes under the last row of its track; a track with no row yet,
-// or the last track of the tab, takes the bottom.
+// A new talk goes under the last row of its day and track; a track with no
+// row yet goes under its day's last row; a day with no row takes the bottom.
 func TestTalkRowFor(t *testing.T) {
 	vals := [][]string{
-		{"YouTube", "status", "name", "track"},
-		{"", "keynote", "", "1"},
-		{"", "talk", "Ada Example", "1"},
-		{"", "talk", "Ben Sample", "2"},
+		{"YouTube", "status", "name", "track", "", "day"},
+		{"", "keynote", "", "1", "", "1"},
+		{"", "talk", "Ada Example", "1", "", "1"},
+		{"", "talk", "Ben Sample", "2", "", "1"},
+		{"", "talk", "Cy Placeholder", "1", "", "2"},
 		{},
 	}
-	for track, want := range map[string]struct {
-		at      int
-		between bool
-	}{"1": {3, true}, "2": {4, false}, "3": {4, false}, "": {4, false}} {
-		at, between := talkRowFor(vals, track)
-		if at != want.at || between != want.between {
-			t.Errorf("track %q: row %d between %v, want %d %v", track, at, between, want.at, want.between)
+	for _, c := range []struct {
+		day, track string
+		at         int
+		between    bool
+	}{{"1", "1", 3, true}, {"1", "2", 4, true}, {"1", "3", 4, true}, {"2", "1", 5, false}, {"2", "2", 5, false}, {"3", "1", 5, false}} {
+		at, between := talkRowFor(vals, c.day, c.track)
+		if at != c.at || between != c.between {
+			t.Errorf("day %s track %s: row %d between %v, want %d %v", c.day, c.track, at, between, c.at, c.between)
 		}
 	}
-	if at, between := talkRowFor(vals[:1], "1"); at != 1 || between {
+	if at, between := talkRowFor(vals[:1], "1", "1"); at != 1 || between {
 		t.Errorf("empty tab: %d %v", at, between)
 	}
 }

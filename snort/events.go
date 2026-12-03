@@ -30,6 +30,7 @@ type Event struct {
 	Quarter int
 	Tab     string
 	Tracks  int    // in-person: tracks in the event's metadata.yml (0: not said)
+	Days    int    // in-person: days in the event's metadata.yml (0: not said)
 	Suffix  string // Conf42: the headshot sky of the event, e.g. obs
 	Color   string // Conf42: the event's own colour, #rrggbb ("" for the others)
 }
@@ -146,6 +147,8 @@ func parseSiteEvent(brand, prefix, folder string, year, quarter int, yml string)
 			start, _ = time.Parse(time.RFC3339, v)
 		case "tracks":
 			ev.Tracks, _ = strconv.Atoi(v)
+		case "days":
+			ev.Days, _ = strconv.Atoi(v)
 		case "base_path":
 			if strings.HasPrefix(v, "https://") {
 				base = strings.TrimSuffix(v, "/") + "/"

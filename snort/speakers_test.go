@@ -122,7 +122,7 @@ func TestTalkCells(t *testing.T) {
 	tk := &talk{People: people, Title: "T", Abstract: "A"}
 	header := []string{"YouTube", "status", "name", "track", "", "day", "organization", "photo", "linkedin", "linkedin2", "twitter", "twitter2", "title", "abstract", "description", "bio"}
 	rows := [][]string{{"", "talk"}, {"", "talk"}, {"", "keynote"}}
-	c := talkCells(tk, header, rows, 1)
+	c := talkCells(tk, header, rows, 1, 1)
 	want := map[string]string{
 		"status": "talk", "name": "Ada Example & Ben Sample", "photo": "Ada Example & Ben Sample.png", "organization": "Initech & Globex",
 		"linkedin": "https://www.linkedin.com/in/ada-example", "linkedin2": "https://www.linkedin.com/in/bensample", "email": "ada@example.com ; ben@example.com",
@@ -740,22 +740,32 @@ func TestAddButtonPostsMultipart(t *testing.T) {
 }
 
 // One track: the first. More tracks: the one with the fewest named rows,
-// the lower number on a tie; a row without a name is nobody's talk.
-func TestQuietTrack(t *testing.T) {
-	header := []string{"YouTube", "status", "name", "track"}
-	rows := [][]string{{"", "keynote", "", "1"}, {"", "talk", "Ada Example", "1"}, {"", "talk", "Ben Sample", "1"}, {"", "talk", "Cy Placeholder", "2"}}
+// the lower number on a tie; a row without a name is nobody's talk. Several
+// days: the quietest day first, then its quietest track. Always a talk.
+func TestQuietSlot(t *testing.T) {
+	header := []string{"YouTube", "status", "name", "track", "", "day"}
+	rows := [][]string{{"", "keynote", "", "1", "", "1"}, {"", "talk", "Ada Example", "1", "", "1"}, {"", "talk", "Ben Sample", "1", "", "1"}, {"", "talk", "Cy Placeholder", "2", "", "1"}}
 	for tracks, want := range map[int]string{0: "1", 1: "1", 2: "2", 3: "3"} {
-		if got := quietTrack(header, rows, tracks); got != want {
-			t.Errorf("%d tracks: track %s, want %s", tracks, got, want)
+		if d, got := quietSlot(header, rows, 1, tracks); got != want || d != "1" {
+			t.Errorf("%d tracks: day %s track %s, want 1 %s", tracks, d, got, want)
 		}
 	}
-	if got := quietTrack(header, rows[:2], 2); got != "2" {
+	if _, got := quietSlot(header, rows[:2], 1, 2); got != "2" {
 		t.Errorf("empty second track: %s", got)
 	}
-	if got := quietTrack(header, nil, 2); got != "1" {
-		t.Errorf("tie: %s", got)
+	if d, got := quietSlot(header, nil, 2, 2); d != "1" || got != "1" {
+		t.Errorf("tie: %s %s", d, got)
 	}
-	if c := talkCells(&talk{People: []person{{Name: "Di Sample"}}}, header, [][]string{{"", "keynote", "X", "1"}}, 1); c["status"] != "talk" {
+	// two days: day 2 is empty, so it takes the speaker, first track
+	if d, got := quietSlot(header, rows, 2, 2); d != "2" || got != "1" {
+		t.Errorf("two days: %s %s", d, got)
+	}
+	// day 2 busier than day 1: back to day 1, its quieter track
+	more := append(append([][]string{}, rows...), []string{"", "talk", "Di", "1", "", "2"}, []string{"", "talk", "Ed", "1", "", "2"}, []string{"", "talk", "Fay", "2", "", "2"}, []string{"", "talk", "Gus", "2", "", "2"})
+	if d, got := quietSlot(header, more, 2, 2); d != "1" || got != "2" {
+		t.Errorf("busy day 2: %s %s", d, got)
+	}
+	if c := talkCells(&talk{People: []person{{Name: "Di Sample"}}}, header, [][]string{{"", "keynote", "X", "1", "", "1"}, {"", "keynote", "Y", "1", "", "1"}}, 1, 1); c["status"] != "talk" {
 		t.Errorf("status %q", c["status"])
 	}
 }

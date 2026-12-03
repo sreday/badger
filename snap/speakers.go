@@ -222,29 +222,43 @@ func (s *Server) TalkRows(eventID string) ([]string, [][]string, error) {
 	return vals[0], vals[1:], nil
 }
 
-// talkRowFor: where a new talk of a track goes (0-based row of the tab,
-// the header is row 0): under the last row of its track, or under the last
-// row that has anything in it when the track has no row yet. between: rows
-// follow, so a row must be opened there first.
-func talkRowFor(vals [][]string, track string) (at int, between bool) {
+// talkRowFor: where a new talk of a day and track goes (0-based row of the
+// tab, the header is row 0): under the last row of that day and track; with
+// none yet, under the last row of that day; with none, under the last row
+// that has anything in it. between: rows follow, so a row must be opened
+// there first. A blank day or track cell counts as the first.
+func talkRowFor(vals [][]string, day, track string) (at int, between bool) {
 	if len(vals) == 0 {
 		return 1, false
 	}
-	tc := colOf(vals[0], "track")
-	last, ofTrack := 0, 0
+	dc, tc := colOf(vals[0], "day"), colOf(vals[0], "track")
+	is := func(r []string, c int, want string) bool {
+		v := strings.TrimSpace(cell(r, c))
+		if v == "" {
+			v = "1"
+		}
+		return c >= 0 && v == want
+	}
+	last, ofDay, ofSlot := 0, 0, 0
 	for i := 1; i < len(vals); i++ {
 		if strings.TrimSpace(strings.Join(vals[i], "")) == "" {
 			continue
 		}
 		last = i
-		if track != "" && tc >= 0 && strings.TrimSpace(cell(vals[i], tc)) == track {
-			ofTrack = i
+		if day != "" && is(vals[i], dc, day) {
+			ofDay = i
+			if track != "" && is(vals[i], tc, track) {
+				ofSlot = i
+			}
 		}
 	}
-	if ofTrack > 0 && ofTrack < last {
-		return ofTrack + 1, true
+	under := last
+	if ofSlot > 0 {
+		under = ofSlot
+	} else if ofDay > 0 {
+		under = ofDay
 	}
-	return last + 1, false
+	return under + 1, under < last
 }
 
 // AppendTalk writes one talk under the last row of its track in the event's tab
@@ -282,7 +296,7 @@ func (s *Server) AppendTalk(eventID string, cells map[string]string) (int, error
 			return 0, fmt.Errorf("The event's tab has no %q column.", k)
 		}
 	}
-	at, between := talkRowFor(vals, cells["track"])
+	at, between := talkRowFor(vals, cells["day"], cells["track"])
 	switch {
 	case between:
 		// Its track ends above other rows: a new row opens there.

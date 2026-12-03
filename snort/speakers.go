@@ -1099,11 +1099,11 @@ func (s *Server) stepSheet(t *talk) (string, string, bool) {
 			return "push", "", false
 		}
 	}
-	tracks := 1
-	if ev, ok := s.event(t.EventID); ok && ev.Tracks > 1 {
-		tracks = ev.Tracks
+	days, tracks := 1, 1
+	if ev, ok := s.event(t.EventID); ok {
+		days, tracks = ev.Days, ev.Tracks
 	}
-	row, err := s.sp.sheet.AppendTalk(t.EventID, talkCells(t, header, rows, tracks))
+	row, err := s.sp.sheet.AppendTalk(t.EventID, talkCells(t, header, rows, days, tracks))
 	if err != nil {
 		return s.retry(t, err)
 	}
@@ -1120,9 +1120,11 @@ func joinNames(ps []person) string {
 }
 
 // talkCells builds the sheet row, keyed by the tab's header names.
-func talkCells(t *talk, header []string, rows [][]string, tracks int) map[string]string {
+func talkCells(t *talk, header []string, rows [][]string, days, tracks int) map[string]string {
+	day, track := quietSlot(header, rows, days, tracks)
+	// Always a talk, never a keynote or workshop: Marek changes it by hand.
 	c := map[string]string{
-		"status": "talk", "name": joinNames(t.People), "track": quietTrack(header, rows, tracks), "day": "1",
+		"status": "talk", "name": joinNames(t.People), "track": track, "day": day,
 		"photo": t.headshotName(), "title": t.Title, "abstract": t.Abstract,
 	}
 	var orgs, emails, bios []string
@@ -1161,31 +1163,58 @@ func talkCells(t *talk, header []string, rows [][]string, tracks int) map[string
 	return c
 }
 
-// quietTrack is the track a new speaker joins (Marek, 2026-12-03): the
-// first one when the event has a single track, else the track with the
-// fewest named rows so far (the lower number on a tie). The row itself goes
-// under the last row of that track (Snap's AppendTalk).
-func quietTrack(header []string, rows [][]string, tracks int) string {
-	if tracks < 2 {
-		return "1"
+// quietSlot is the day and track a new speaker joins (Marek, 2026-12-03):
+// the day with the fewest named rows so far (one-day events: day 1), and in
+// that day the track with the fewest (one track: the first). The lower
+// number wins a tie. The row itself goes under the last row of that day and
+// track (Snap's AppendTalk).
+func quietSlot(header []string, rows [][]string, days, tracks int) (day, track string) {
+	if days < 1 {
+		days = 1
 	}
-	tc, nc := colIndex(header, "track"), colIndex(header, "name")
-	count := make([]int, tracks+1)
+	if tracks < 1 {
+		tracks = 1
+	}
+	dc, tc, nc := colIndex(header, "day"), colIndex(header, "track"), colIndex(header, "name")
+	num := func(r []string, c, max int) int {
+		if c < 0 || c >= len(r) || strings.TrimSpace(r[c]) == "" {
+			return 1 // a blank day or track is the first
+		}
+		n, err := strconv.Atoi(strings.TrimSpace(r[c]))
+		if err != nil || n < 1 || n > max {
+			return 0
+		}
+		return n
+	}
+	perDay := make([]int, days+1)
+	slot := make([][]int, days+1)
+	for d := range slot {
+		slot[d] = make([]int, tracks+1)
+	}
 	for _, r := range rows {
-		if tc < 0 || nc < 0 || tc >= len(r) || nc >= len(r) || strings.TrimSpace(r[nc]) == "" {
+		if nc < 0 || nc >= len(r) || strings.TrimSpace(r[nc]) == "" {
+			continue // a row without a name is nobody's talk
+		}
+		d, t := num(r, dc, days), num(r, tc, tracks)
+		if d == 0 || t == 0 {
 			continue
 		}
-		if n, err := strconv.Atoi(strings.TrimSpace(r[tc])); err == nil && n >= 1 && n <= tracks {
-			count[n]++
+		perDay[d]++
+		slot[d][t]++
+	}
+	d := 1
+	for i := 2; i <= days; i++ {
+		if perDay[i] < perDay[d] {
+			d = i
 		}
 	}
-	best := 1
-	for n := 2; n <= tracks; n++ {
-		if count[n] < count[best] {
-			best = n
+	t := 1
+	for i := 2; i <= tracks; i++ {
+		if slot[d][i] < slot[d][t] {
+			t = i
 		}
 	}
-	return strconv.Itoa(best)
+	return strconv.Itoa(d), strconv.Itoa(t)
 }
 
 // cleanLinkedIn: https://www.linkedin.com/in/<handle>, tracking cut off.
