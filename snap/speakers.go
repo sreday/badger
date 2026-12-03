@@ -222,7 +222,32 @@ func (s *Server) TalkRows(eventID string) ([]string, [][]string, error) {
 	return vals[0], vals[1:], nil
 }
 
-// AppendTalk writes one talk under the last filled row of the event's tab
+// talkRowFor: where a new talk of a track goes (0-based row of the tab,
+// the header is row 0): under the last row of its track, or under the last
+// row that has anything in it when the track has no row yet. between: rows
+// follow, so a row must be opened there first.
+func talkRowFor(vals [][]string, track string) (at int, between bool) {
+	if len(vals) == 0 {
+		return 1, false
+	}
+	tc := colOf(vals[0], "track")
+	last, ofTrack := 0, 0
+	for i := 1; i < len(vals); i++ {
+		if strings.TrimSpace(strings.Join(vals[i], "")) == "" {
+			continue
+		}
+		last = i
+		if track != "" && tc >= 0 && strings.TrimSpace(cell(vals[i], tc)) == track {
+			ofTrack = i
+		}
+	}
+	if ofTrack > 0 && ofTrack < last {
+		return ofTrack + 1, true
+	}
+	return last + 1, false
+}
+
+// AppendTalk writes one talk under the last row of its track in the event's tab
 // and reads it back. Returns the row (0 = the header).
 func (s *Server) AppendTalk(eventID string, cells map[string]string) (int, error) {
 	if r := s.SheetReady(); r != "" {
@@ -257,17 +282,15 @@ func (s *Server) AppendTalk(eventID string, cells map[string]string) (int, error
 			return 0, fmt.Errorf("The event's tab has no %q column.", k)
 		}
 	}
-	// Under the last row that has anything in it.
-	last := 0
-	for i := len(vals) - 1; i > 0; i-- {
-		if strings.TrimSpace(strings.Join(vals[i], "")) != "" {
-			last = i
-			break
+	at, between := talkRowFor(vals, cells["track"])
+	switch {
+	case between:
+		// Its track ends above other rows: a new row opens there.
+		if err := s.sheets.InsertRow(id, tab.GID, at); err != nil {
+			return 0, err
 		}
-	}
-	at := last + 1
-	// A full tab (every row of its grid in use) gets a row first.
-	if tab.Rows > 0 && at >= tab.Rows {
+	case tab.Rows > 0 && at >= tab.Rows:
+		// A full tab (every row of its grid in use) gets a row first.
 		if err := s.sheets.AddRows(id, tab.GID, at+1-tab.Rows); err != nil {
 			return 0, err
 		}

@@ -36,7 +36,7 @@ The headshot is made as soon as the mail lands, before anyone clicks: step 1 bel
    - The picked raw cut-out (and the other one, as "(alt)") goes to a private Drive folder, "Snort raw headshots", through Snoop's Google connection. It is the source for every later headshot of that speaker.
    - The headshot is made for every site on its own circle (`compose.go`, a port of the sites' /headshots look; framing measured on the sites' headshots) and committed only where it is missing. A headshot found on one site is moved onto the other circles with the recolour formula (`recolour.go`). PEC is left out of this flow for now (it will be triggered differently).
    - Duos: each person is edited on their own, then both go on one circle (first-named on the left, `A & B.png`). Three or more people are only proposed: Marek clicks **Use it**.
-2. **Sheet.** A row at the bottom of the event's tab, written as plain text through Snap.
+2. **Sheet.** A row under the last row of its track in the event's tab, written as plain text through Snap. One track: the first track. More tracks: the track with the fewest talks so far (the lower number on a tie). The status is always `talk`.
 3. **Push.** The event's lineup, through the Push button's own code. Only if the website matched the sheet before the new row: otherwise someone is typing, and the card asks Marek to check the tab and push. Add all pushes each event once.
 4. **Live.** The site build finished.
 5. **Onboarding.** The site's own onboarding form (`/<event>/onboarding/`) schedules the email an hour ahead: a Gmail draft, deleting it cancels the send.

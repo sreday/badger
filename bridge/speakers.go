@@ -51,7 +51,7 @@ type LineupSheet interface {
 	// TalkRows reads the event's tab: its header and rows, as shown. Only
 	// Snort's server sees them; no page shows a sheet's content.
 	TalkRows(eventID string) (header []string, rows [][]string, err error)
-	// AppendTalk writes one row under the last filled row of the event's
+	// AppendTalk writes one row under the last row of its track in the event's
 	// tab, as plain text (never a formula), and reads it back. cells are
 	// keyed by the tab's header names; the email column's header is blank,
 	// so its key is "email".

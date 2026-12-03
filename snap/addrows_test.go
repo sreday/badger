@@ -41,3 +41,27 @@ func TestAddRowsToAFullTab(t *testing.T) {
 		t.Fatalf("asked %v", asked)
 	}
 }
+
+// A new talk goes under the last row of its track; a track with no row yet,
+// or the last track of the tab, takes the bottom.
+func TestTalkRowFor(t *testing.T) {
+	vals := [][]string{
+		{"YouTube", "status", "name", "track"},
+		{"", "keynote", "", "1"},
+		{"", "talk", "Ada Example", "1"},
+		{"", "talk", "Ben Sample", "2"},
+		{},
+	}
+	for track, want := range map[string]struct {
+		at      int
+		between bool
+	}{"1": {3, true}, "2": {4, false}, "3": {4, false}, "": {4, false}} {
+		at, between := talkRowFor(vals, track)
+		if at != want.at || between != want.between {
+			t.Errorf("track %q: row %d between %v, want %d %v", track, at, between, want.at, want.between)
+		}
+	}
+	if at, between := talkRowFor(vals[:1], "1"); at != 1 || between {
+		t.Errorf("empty tab: %d %v", at, between)
+	}
+}

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -31,7 +32,8 @@ import (
 //     on the circle, Claude picks the better one (or Needs you). The raw
 //     cut-out goes to the private Drive store; the headshot goes to all four
 //     sites, each on its own circle, only where it is missing.
-//  2. sheet: a row at the bottom of the event's tab in the WWW sheet.
+//  2. sheet: a row under the last row of its track in the event's tab of
+//     the WWW sheet (one track: the first; more: the one with fewest talks).
 //  3. push: the event's lineup goes to the website through Snort's own push
 //     (one push per event for Add all), but only when the website matched
 //     the sheet before the new rows: otherwise someone is typing.
@@ -1097,7 +1099,11 @@ func (s *Server) stepSheet(t *talk) (string, string, bool) {
 			return "push", "", false
 		}
 	}
-	row, err := s.sp.sheet.AppendTalk(t.EventID, talkCells(t, header, rows))
+	tracks := 1
+	if ev, ok := s.event(t.EventID); ok && ev.Tracks > 1 {
+		tracks = ev.Tracks
+	}
+	row, err := s.sp.sheet.AppendTalk(t.EventID, talkCells(t, header, rows, tracks))
 	if err != nil {
 		return s.retry(t, err)
 	}
@@ -1114,10 +1120,9 @@ func joinNames(ps []person) string {
 }
 
 // talkCells builds the sheet row, keyed by the tab's header names.
-func talkCells(t *talk, header []string, rows [][]string) map[string]string {
-	status := majority(rows, colIndex(header, "status"), "talk")
+func talkCells(t *talk, header []string, rows [][]string, tracks int) map[string]string {
 	c := map[string]string{
-		"status": status, "name": joinNames(t.People), "track": "1", "day": "1",
+		"status": "talk", "name": joinNames(t.People), "track": quietTrack(header, rows, tracks), "day": "1",
 		"photo": t.headshotName(), "title": t.Title, "abstract": t.Abstract,
 	}
 	var orgs, emails, bios []string
@@ -1156,25 +1161,31 @@ func talkCells(t *talk, header []string, rows [][]string) map[string]string {
 	return c
 }
 
-func majority(rows [][]string, col int, fallback string) string {
-	if col < 0 {
-		return fallback
+// quietTrack is the track a new speaker joins (Marek, 2026-12-03): the
+// first one when the event has a single track, else the track with the
+// fewest named rows so far (the lower number on a tie). The row itself goes
+// under the last row of that track (Snap's AppendTalk).
+func quietTrack(header []string, rows [][]string, tracks int) string {
+	if tracks < 2 {
+		return "1"
 	}
-	count := map[string]int{}
-	best, n := fallback, 0
+	tc, nc := colIndex(header, "track"), colIndex(header, "name")
+	count := make([]int, tracks+1)
 	for _, r := range rows {
-		if col < len(r) {
-			v := strings.TrimSpace(r[col])
-			if v == "" {
-				continue
-			}
-			count[v]++
-			if count[v] > n {
-				best, n = v, count[v]
-			}
+		if tc < 0 || nc < 0 || tc >= len(r) || nc >= len(r) || strings.TrimSpace(r[nc]) == "" {
+			continue
+		}
+		if n, err := strconv.Atoi(strings.TrimSpace(r[tc])); err == nil && n >= 1 && n <= tracks {
+			count[n]++
 		}
 	}
-	return best
+	best := 1
+	for n := 2; n <= tracks; n++ {
+		if count[n] < count[best] {
+			best = n
+		}
+	}
+	return strconv.Itoa(best)
 }
 
 // cleanLinkedIn: https://www.linkedin.com/in/<handle>, tracking cut off.

@@ -105,6 +105,17 @@ func (c *Sheets) Tabs(id string) ([]SheetTab, error) {
 	return out, nil
 }
 
+// InsertRow opens one empty row at a 0-based row index; it takes the look
+// (fills, borders) of the row above, so a track's colour carries on.
+func (c *Sheets) InsertRow(id string, gid int64, at int) error {
+	return c.do(http.MethodPost, "/"+id+":batchUpdate", nil, map[string]any{"requests": []any{
+		map[string]any{"insertDimension": map[string]any{
+			"range":             map[string]any{"sheetId": gid, "dimension": "ROWS", "startIndex": at, "endIndex": at + 1},
+			"inheritFromBefore": true,
+		}},
+	}}, nil)
+}
+
 // AddRows puts n empty rows at the bottom of a tab. A tab only has the rows
 // it was made with: writing under its last one is refused (400) otherwise.
 func (c *Sheets) AddRows(id string, gid int64, n int) error {
