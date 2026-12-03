@@ -79,6 +79,7 @@ func (c *Sheets) do(method, path string, q url.Values, in, out any) error {
 type SheetTab struct {
 	Title string
 	GID   int64
+	Rows  int // rows the tab's grid has (0: not told)
 }
 
 // Tabs lists a spreadsheet's tabs.
@@ -88,17 +89,31 @@ func (c *Sheets) Tabs(id string) ([]SheetTab, error) {
 			Properties struct {
 				SheetID int64  `json:"sheetId"`
 				Title   string `json:"title"`
+				Grid    struct {
+					RowCount int `json:"rowCount"`
+				} `json:"gridProperties"`
 			} `json:"properties"`
 		} `json:"sheets"`
 	}
-	if err := c.do(http.MethodGet, "/"+id, url.Values{"fields": {"sheets.properties(sheetId,title)"}}, nil, &a); err != nil {
+	if err := c.do(http.MethodGet, "/"+id, url.Values{"fields": {"sheets.properties(sheetId,title,gridProperties.rowCount)"}}, nil, &a); err != nil {
 		return nil, err
 	}
 	var out []SheetTab
 	for _, s := range a.Sheets {
-		out = append(out, SheetTab{Title: s.Properties.Title, GID: s.Properties.SheetID})
+		out = append(out, SheetTab{Title: s.Properties.Title, GID: s.Properties.SheetID, Rows: s.Properties.Grid.RowCount})
 	}
 	return out, nil
+}
+
+// AddRows puts n empty rows at the bottom of a tab. A tab only has the rows
+// it was made with: writing under its last one is refused (400) otherwise.
+func (c *Sheets) AddRows(id string, gid int64, n int) error {
+	if n <= 0 {
+		return nil
+	}
+	return c.do(http.MethodPost, "/"+id+":batchUpdate", nil, map[string]any{"requests": []any{
+		map[string]any{"appendDimension": map[string]any{"sheetId": gid, "dimension": "ROWS", "length": n}},
+	}}, nil)
 }
 
 func quoteTab(tab string) string { return "'" + strings.ReplaceAll(tab, "'", "''") + "'" }

@@ -395,7 +395,7 @@ func TestFixOffAndPrompt(t *testing.T) {
 }
 
 func TestFindTab(t *testing.T) {
-	tabs := []SheetTab{{"London 2026 Q4", 1}, {"London 2026 Q2", 2}, {"SF 2026 Q4", 3}, {"Copy of NYC 2026 Q4", 4}, {"NYC 2026 Q4", 5}}
+	tabs := []SheetTab{{Title: "London 2026 Q4", GID: 1}, {Title: "London 2026 Q2", GID: 2}, {Title: "SF 2026 Q4", GID: 3}, {Title: "Copy of NYC 2026 Q4", GID: 4}, {Title: "NYC 2026 Q4", GID: 5}}
 	ev := bridge.LineupEvent{Brand: "sreday", City: "London", Year: 2026, Quarter: 4}
 	if tab, err := findTab(tabs, ev); err != nil || tab.GID != 1 {
 		t.Fatalf("London: %v %v", tab, err)

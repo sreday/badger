@@ -266,6 +266,12 @@ func (s *Server) AppendTalk(eventID string, cells map[string]string) (int, error
 		}
 	}
 	at := last + 1
+	// A full tab (every row of its grid in use) gets a row first.
+	if tab.Rows > 0 && at >= tab.Rows {
+		if err := s.sheets.AddRows(id, tab.GID, at+1-tab.Rows); err != nil {
+			return 0, err
+		}
+	}
 	if err := s.sheets.SetRow(id, tab.Title, at, row); err != nil {
 		return 0, err
 	}
