@@ -718,3 +718,23 @@ func TestSiteNameWithMiddleName(t *testing.T) {
 		t.Fatalf("guessed %q among two candidates", n)
 	}
 }
+
+// The page's Add button posts a multipart form, as the browser's FormData
+// does: the card must start, not stay waiting behind an "ok".
+func TestAddButtonPostsMultipart(t *testing.T) {
+	s, _, mail, _, _, _ := speakerWorld(t)
+	mail.files["att1"] = []byte("original photo bytes")
+	mail.msgs = []bridge.SpeakerMessage{{ID: "m7", ThreadID: "th7", Subject: "Confirmed - Cy Placeholder - SREday Testville 2027 Q1", Text: cfpText, At: s.now(),
+		Files: []bridge.MailFile{{Name: "Cy Placeholder.jpg", MIME: "image/jpeg", ID: "att1"}}}}
+	s.intake(true)
+
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	mw.WriteField("id", "m7")
+	mw.Close()
+	rec := do(t, s.Handler(), "POST", "/admin/speakers/add", &body, mw.FormDataContentType(), true)
+	var got map[string]int
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got["added"] != 1 {
+		t.Fatalf("add answered %d %s, want added 1", rec.Code, rec.Body.String())
+	}
+}

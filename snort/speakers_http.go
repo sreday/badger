@@ -189,7 +189,9 @@ func (s *Server) handleSpeakersJSON(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSpeakersAdd(w http.ResponseWriter, r *http.Request) {
-	r.ParseForm()
+	// The page posts a multipart form (FormData): plain ParseForm leaves
+	// its fields out, so every "id" was dropped and nothing was added.
+	r.ParseMultipartForm(1 << 20)
 	ids := r.Form["id"]
 	if ev := r.FormValue("event"); ev != "" {
 		s.sp.mu.Lock()
