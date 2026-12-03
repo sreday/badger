@@ -98,10 +98,19 @@ func lineupFile(want, header []string, rows [][]string) ([]byte, int, error) {
 			return nil, 0, errColumns
 		}
 	}
+	// A row without a name is a slot kept in the sheet (a keynote to come):
+	// on the site it would build a talk page named ".html", which made an
+	// event's page download instead of opening (2026-12-02).
+	nc := -1
+	for i, h := range want {
+		if h == "name" {
+			nc = i
+		}
+	}
 	var keep [][]string
 	for _, r := range rows {
 		r = fit(r, len(want))
-		if blank(r) {
+		if blank(r) || nc >= 0 && strings.TrimSpace(r[nc]) == "" {
 			continue
 		}
 		keep = append(keep, r)

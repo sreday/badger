@@ -657,3 +657,14 @@ func TestConf42TaggedHeadshot(t *testing.T) {
 		t.Fatal("tag parse")
 	}
 }
+
+// A row without a name (a slot kept for a keynote to come) stays in the
+// sheet: on the site it would build a page named ".html".
+func TestLineupFileSkipsNamelessRows(t *testing.T) {
+	slot := sheetRow("", "", "")
+	slot[1], slot[6] = "keynote", ".png"
+	got, n, err := lineupFile(siteHeader, sheetHeader(), [][]string{slot, sheetRow("Jane Example", "T", "A")})
+	if err != nil || n != 1 || strings.Contains(string(got), "keynote") {
+		t.Fatalf("n=%d err=%v file=%q", n, err, got)
+	}
+}
