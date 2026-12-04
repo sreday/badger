@@ -7,6 +7,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      again:
+        description: "Install and restart although main is already live (after a change to the server's settings)"
+        type: boolean
+        default: false
 concurrency:
   group: deploy
   cancel-in-progress: false
@@ -23,7 +28,10 @@ jobs:
       - run: go vet ./...
       - run: go test ./...
       - run: python3 -m py_compile tools/linkcheck.py
-      - run: bash -n tools/deploy.sh
+      - run: python3 tools/linkcheck_test.py
+      - run: for f in tools/deploy.sh tools/host-guard.sh tools/pre-push.sh; do bash -n "$f"; done
+      - run: bash tools/deploy_test.sh
+      - run: bash tools/pre-push_test.sh
   deploy:
     needs: test
     if: github.ref == 'refs/heads/main'
@@ -54,7 +62,15 @@ jobs:
             echo "main moved on to $(git rev-parse --short origin/main): that push's run deploys it. Nothing to do here." | tee -a "$GITHUB_STEP_SUMMARY"
             echo "skip=yes" >> "$GITHUB_OUTPUT"
           fi
-      - run: tools/deploy.sh
+      # deploy.sh says in the run's summary what it did: deployed, already live (no restart),
+      # or (exit code 75) nothing, because main moved on between the step above and its own check.
+      - name: Deploy
         if: steps.newer.outputs.skip != 'yes'
         env:
           SNOUT_SSH_FLAGS: --quiet --strict-host-key-checking=no --ssh-key-expire-after=30m
+          AGAIN: ${{ inputs.again && '--again' || '' }}
+        run: |
+          code=0
+          tools/deploy.sh $AGAIN || code=$?
+          [ "$code" = 75 ] && exit 0
+          exit "$code"

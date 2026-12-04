@@ -154,7 +154,18 @@ Push to `main`. GitHub does the rest (`.github/workflows/deploy.yml`): it runs t
 
 The script refuses when the build that is live was made from code that is not in `main`'s history (a machine deployed work it never pushed, so a deploy would take that feature off the site). The fix is then to push from that machine and deploy again. `tools/deploy.sh --check` runs the checks alone.
 
-Links that went out must keep working. Before the new build goes in, `tools/linkcheck.py` asks the running server for every private page it knows (Snap's anonymized lists) and each tool's front door; after the restart it asks again. If a page that answered stops answering, the script puts the old build back and the run fails. It prints counts only, never an address.
+Links that went out must keep working. Before the new build goes in, `tools/linkcheck.py` asks the running server for every private page it knows (Snap's anonymized lists) and each tool's front door; after the restart it asks again. If a private page that answered stops answering, a front door does not answer, or the health page reports a stuck tool, the script puts the old build back and the run fails. A missing list of private links is a failure too, not "nothing to check". It prints counts only, never an address. `tools/linkcheck_test.py` tests it.
+
+The script leaves the server alone when there is nothing to do, and says so on the run's summary page: "already live" when the running build is the commit being deployed (no install, no restart; **Run workflow** with "again" ticked, or `tools/deploy.sh --again`, restarts anyway, for a change to the server's settings), and "NOTHING DEPLOYED BY THIS RUN: main moved on" when a newer push arrived meanwhile (that push's run deploys both). A green run therefore means one of three things; the summary line says which.
+
+Before a push reaches GitHub, `tools/pre-push.sh` builds, vets and tests the commit itself in a throwaway worktree and refuses the push when that fails (the folder can build while the commit does not). It is switched on once per clone; the two ways are at the top of the file. Without Go on the machine it says so and lets the push through.
+
+## Health, heartbeat and restarts
+
+- `GET /healthz` (no login; tool names, milliseconds and the build only) takes each tool's main lock, 2 seconds at most. All free: 200. One stays held: 503 with the tool's name under `stuck`. "The service is up" is not enough: on 2026-11-27 one tool's pages hung on a lock for 95 minutes while `/` kept answering.
+- `BADGER_HEARTBEAT_URL` (unset: off): 30 seconds after a start and then every 5 minutes the server GETs that address with `beat=1`, `v` (the build), `ok` (`1` or `0`), `stuck` (tool names, only when `ok=0`) and `up` (seconds since the start). The other end mails when the beats stop or say `ok=0`. The address is never logged.
+- The outside alarm is that heartbeat's receiver (a Google Apps Script on a time trigger), not GitHub: the scheduled Uptime workflow was retired on 2026-12-04 because GitHub ran 4 of about 437 scheduled checks in three days.
+- A restart lets work finish: on SIGTERM or SIGINT no new background step starts, the steps in flight get up to 20 s (pages are still served meanwhile), then the door closes and open requests get up to 20 s. `tools/host-guard.sh` sets the unit's `TimeoutStopSec=50` to match. Background loops use `web.JobStart`/`web.JobDone`/`web.Sleep` (see `web/life.go`).
 
 GitHub signs in to Google Cloud without a stored key (workload identity, set up once with `tools/github-deploy-setup.ps1`): Google accepts only this repo's `main` branch, and the identity can only manage the one server.
 
