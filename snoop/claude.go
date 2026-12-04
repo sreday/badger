@@ -887,7 +887,7 @@ func (s *Server) fireIfWaiting(now time.Time) {
 	cs.mu.Lock()
 	busy := len(q) == 0 || now.Sub(lastFire) < readFireGap || now.Sub(cs.seen) < readFireGap || mark == firedFor
 	cs.mu.Unlock()
-	if busy || !bud.Start(maxReadStarts, mark) {
+	if busy || !bud.Start(now, maxReadStarts, mark) {
 		return
 	}
 	text := fmt.Sprintf("SNOOP CALLS\n\n%d call(s) wait in Snoop's queue. Read the queue now and answer it, exactly as your prompt says for a scheduled run.", len(q))

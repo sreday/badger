@@ -14,6 +14,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/sreday/badger/budget"
 )
 
 // Hot (Marek 2026-11-13): "the main purpose (snappy replies to hot threads)
@@ -201,7 +203,7 @@ func (s *Server) waiting(now time.Time) (all, hot int, mark string) {
 	defer s.mu.Unlock()
 	var keys []string
 	for _, t := range threads {
-		if c, ok := s.excerpts[t.ID]; ok && c.history == t.HistoryID && t.Queued(now) {
+		if c, ok := s.excerpts[t.ID]; ok && c.history == t.HistoryID && t.Queued(now) && s.mayRead(t) {
 			keys = append(keys, t.ID+"@"+strconv.FormatInt(t.LastAt.Unix(), 10)) // last message, not history id: Mark opening a thread isn't a new queue
 			if t.FreshInbound(now) {
 				hot++
@@ -256,26 +258,86 @@ func (s *Server) handleReadToken(w http.ResponseWriter, r *http.Request) {
 		c.Routine = rt
 	}
 	writeJSON(s.dir, "read.json", c)
-	s.mu.Lock()
-	s.lastFire, s.firedFor, s.firedN = time.Time{}, "", 0
-	s.mu.Unlock()
+	s.budget().ResetLast() // a new token: the queue is tried again, and the refusal is forgotten
 	back(w, r)
+}
+
+// The routine budget (package budget; kept in data/snap/budget.json, so a
+// restart doesn't hand out a new one). The routine's own hourly runs are not
+// limited: they read what waits.
+const (
+	maxSelfStarts     = 60 // times a UTC day Snout starts the reading routine itself
+	maxReadsPerThread = 3  // times one thread is handed out in 24 hours without new mail in it
+	maxHotFires       = 3  // starts in a row for the same queue with fresh mail in it
+)
+
+// budget is Snap's routine budget, on Snap's clock.
+func (s *Server) budget() *budget.Store {
+	s.budOnce.Do(func() {
+		s.bud = budget.Open(filepath.Join(s.dir, "budget.json"), "Snap")
+		s.bud.SetClock(func() time.Time { return s.now() })
+	})
+	return s.bud
+}
+
+// BudgetView is the routine budget for the Claude menu's pill.
+func (s *Server) BudgetView() budget.View { return s.budget().Snapshot(maxSelfStarts) }
+
+// readKey names one thread as it stands for the budget: the thread and its
+// last message. New mail is a new read; the same mail read again and again
+// (a re-queue by a call, by related threads, by a dropped answer) is what
+// the limit is for.
+func readKey(t Thread) string {
+	return "read:" + t.ID + "@" + strconv.FormatInt(t.LastAt.Unix(), 10)
+}
+
+// mayRead: the thread hasn't been handed out maxReadsPerThread times in the
+// last 24 hours as it stands. One that has waits: it is not in the queue and
+// starts nothing, until the day is over or new mail arrives in it.
+func (s *Server) mayRead(t Thread) bool { return s.budget().Allow(readKey(t), maxReadsPerThread) }
+
+// handedOut counts a hand-out of the queue against each thread in it.
+func (s *Server) handedOut(items []QueueItem, remaining int) {
+	keys := make([]string, 0, len(items))
+	for _, it := range items {
+		if t, ok := s.store.Get(it.ID); ok {
+			keys = append(keys, readKey(t))
+		}
+	}
+	s.budget().Record(keys...)
+	s.budget().HandedOut(len(keys), remaining)
+}
+
+// fireStatus is the HTTP status behind a failed start (fireTrigger words
+// it): 0 when the API wasn't reached.
+func fireStatus(err error) int {
+	switch {
+	case err == nil:
+		return http.StatusOK
+	case err == errBadToken:
+		return http.StatusUnauthorized
+	case strings.Contains(err.Error(), "hourly limit"):
+		return http.StatusTooManyRequests
+	}
+	status := 0
+	fmt.Sscanf(err.Error(), "starting Claude: %d", &status)
+	return status
 }
 
 // fireIfWaiting starts the reading routine when the queue has work (Marek
 // 2026-11-17: most hourly runs found it empty, so the schedule is only the
 // safety net). Fresh mail keeps its fast lane: a start every five minutes
-// while it waits. Anything else starts the routine once per queue: when a
-// start changes nothing (it failed, or the run couldn't settle a thread),
-// the same queue waits for the hourly run instead of being fired at all day.
-const maxHotFires = 3
-
+// while it waits, maxHotFires times. Anything else starts the routine once
+// per queue: when a start changes nothing (it failed, or the run couldn't
+// settle a thread), the same queue waits for the hourly run instead of being
+// fired at all day. All of it within the day's budget (maxSelfStarts), not
+// while the routine API's last refusal holds, and remembered on disk: a
+// restart is not a reason to start the routine again.
 func (s *Server) fireIfWaiting(now time.Time) {
+	bud := s.budget()
 	all, hot, mark := s.waiting(now)
 	if all == 0 {
-		s.mu.Lock()
-		s.firedFor, s.firedN = "", 0
-		s.mu.Unlock()
+		bud.ClearMark()
 		return
 	}
 	c := s.readCfg()
@@ -286,22 +348,15 @@ func (s *Server) fireIfWaiting(now time.Time) {
 	if hot == 0 {
 		gap, grace = readGap, readGap
 	}
+	firedFor, firedN, lastFire := bud.Last()
 	s.mu.Lock()
 	// Fresh mail fires every few minutes until read, but a queue the runs
 	// can't settle (an answer dropped, a run that dies) stops after
 	// maxHotFires starts and waits for the hourly run like the rest.
-	same := mark == s.firedFor
-	busy := now.Sub(s.lastFire) < gap || now.Sub(s.claude.LastFetch) < grace || (same && (hot == 0 || s.firedN >= maxHotFires))
-	if !busy {
-		if same {
-			s.firedN++
-		} else {
-			s.firedN = 1
-		}
-		s.lastFire, s.firedFor = now, mark
-	}
+	same := mark == firedFor
+	busy := now.Sub(lastFire) < gap || now.Sub(s.claude.LastFetch) < grace || (same && (hot == 0 || firedN >= maxHotFires))
 	s.mu.Unlock()
-	if busy {
+	if busy || !bud.Start(now, maxSelfStarts, mark) {
 		return
 	}
 	text := fmt.Sprintf("%s\n\n%d fresh thread(s) just arrived in Mark's inbox and wait in Snap's queue. Read the queue now and answer it, exactly as your prompt says for a scheduled run.", hotMarker, hot)
@@ -309,6 +364,7 @@ func (s *Server) fireIfWaiting(now time.Time) {
 		text = fmt.Sprintf("%s\n\nNo fresh mail this time: %d thread(s) wait in Snap's queue. Read the queue now and answer it, exactly as your prompt says for a scheduled run.", hotMarker, all)
 	}
 	err := s.fireTrigger(c.Routine, c.Token, text)
+	bud.Result(fireStatus(err))
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err != nil {

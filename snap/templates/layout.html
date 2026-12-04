@@ -773,6 +773,7 @@
                     <dt>All time</dt><dd>{{.Claude.TotalRead}} threads read</dd>
                     <dt>Fast lane</dt><dd>{{if .CanFire}}on{{if .Claude.Fires}} · started {{.Claude.Fires}} time{{if ne .Claude.Fires 1}}s{{end}}, last {{when .Claude.LastFire}}{{end}}{{else}}off: hot mail waits for the hourly run{{end}}</dd>
                 </dl>
+                {{with .Budget.Pill}}<div class="sub"><span class="phase bad" title="{{$.Budget.Title}}">{{.}}</span> {{$.Budget.Title}}</div>{{end}}
                 {{with .Claude.LastProblem}}<div class="sub err-text">{{.}}</div>{{end}}
                 {{if not .CanFire}}<div class="sub">To see hot mail within minutes: open the routine, Edit, add an API trigger, generate its token and paste it here (once).</div>{{end}}
                 <form class="tok" method="post" action="{{.Base}}/admin/read-token"><input name="token" type="password" autocomplete="off" placeholder="{{if .CanFire}}Replace the routine's API token{{else}}Routine API token{{end}}" required><button class="ghost btn">Save</button></form>

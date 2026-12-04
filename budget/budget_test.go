@@ -25,7 +25,7 @@ func TestRestartKeepsTheCounts(t *testing.T) {
 	c := &clock{time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)}
 	s := open(t, path, c)
 	for i := 0; i < 3; i++ {
-		if !s.Start(3, "q1") {
+		if !s.Start(c.t, 3, "q1") {
 			t.Fatalf("start %d refused", i+1)
 		}
 	}
@@ -40,7 +40,7 @@ func TestRestartKeepsTheCounts(t *testing.T) {
 	if why := s.CanStart(3); why != Capped {
 		t.Fatalf("after a restart the day's starts must still be used up, got %q", why)
 	}
-	if s.Start(3, "q1") {
+	if s.Start(c.t, 3, "q1") {
 		t.Fatal("a fourth start went through after a restart")
 	}
 	if mark, n, at := s.Last(); mark != "q1" || n != 3 || !at.Equal(c.t.Add(-10*time.Minute)) {
@@ -61,13 +61,13 @@ func TestRestartKeepsTheCounts(t *testing.T) {
 func TestDaysAreUTCAndItemsRoll(t *testing.T) {
 	c := &clock{time.Date(2026, 12, 4, 23, 30, 0, 0, time.UTC)}
 	s := open(t, filepath.Join(t.TempDir(), "budget.json"), c)
-	s.Start(1, "")
+	s.Start(c.t, 1, "")
 	s.Record("x")
-	if s.Start(1, "") {
+	if s.Start(c.t, 1, "") {
 		t.Fatal("second start on the same day")
 	}
 	c.t = c.t.Add(time.Hour) // past midnight UTC
-	if !s.Start(1, "") {
+	if !s.Start(c.t, 1, "") {
 		t.Fatal("a new UTC day is a new budget")
 	}
 	if s.Allow("x", 1) {
@@ -100,7 +100,7 @@ func TestBackoffDoublesAndIsCapped(t *testing.T) {
 		if got := v.Until.Sub(c.t); got != w {
 			t.Fatalf("refusal %d: wait %s, want %s", i+1, got, w)
 		}
-		if s.Start(100, "") {
+		if s.Start(c.t, 100, "") {
 			t.Fatalf("refusal %d: a start went through during the back-off", i+1)
 		}
 		c.t = v.Until
@@ -125,7 +125,7 @@ func TestSafeAcrossGoroutines(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			s.Start(10, "q")
+			s.Start(c.t, 10, "q")
 			s.Record("item")
 			s.Allow("item", 3)
 			s.Snapshot(10)
@@ -141,7 +141,7 @@ func TestSafeAcrossGoroutines(t *testing.T) {
 // A nil store is a tool without a budget: everything goes, nothing breaks.
 func TestNilStore(t *testing.T) {
 	var s *Store
-	if !s.Start(1, "q") || s.CanStart(1) != OK || !s.Allow("x", 1) || !s.AllowTotal("x", 1) {
+	if !s.Start(time.Now(), 1, "q") || s.CanStart(1) != OK || !s.Allow("x", 1) || !s.AllowTotal("x", 1) {
 		t.Fatal("a nil store must allow")
 	}
 	s.Record("x")

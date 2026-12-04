@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"github.com/sreday/badger/bridge"
+	"github.com/sreday/badger/budget"
 	"github.com/sreday/badger/luma"
 	"github.com/sreday/badger/sites"
 	"github.com/sreday/badger/ui"
@@ -180,9 +181,8 @@ type Server struct {
 	style    Style             // Mark's style notes, learned from his sends
 	spDoms   map[string]bool
 	spDomsAt time.Time
-	lastFire time.Time    // when Snout last started the reading routine (hot.go)
-	firedFor string       // the queue it was last started for (hot.go)
-	firedN   int          // starts in a row for that same queue (hot.go: fresh mail gets maxHotFires)
+	bud      *budget.Store // the routine budget, on disk (hot.go: budget())
+	budOnce  sync.Once
 	pumpMu   sync.Mutex   // one pump of the draft queue at a time (draft.go)
 	startMu  sync.Mutex      // guards starting (draft.go)
 	starting map[string]bool // threads whose draft request is being handled now
@@ -646,7 +646,7 @@ func (s *Server) queue(n int) []QueueItem {
 			continue
 		}
 		c, ok := s.excerpts[t.ID]
-		if !ok || c.history != t.HistoryID {
+		if !ok || c.history != t.HistoryID || !s.mayRead(t) {
 			continue
 		}
 		parts = append(parts, part{t, s.domainHintLocked(t.People) + s.threadContextLocked(t) + s.relatedBlock(t, all), c.excerpt})
@@ -695,6 +695,7 @@ func (s *Server) handleQueue(w http.ResponseWriter, r *http.Request) {
 	s.claude.LastFetch = now
 	s.saveClaudeLocked()
 	s.mu.Unlock()
+	s.handedOut(items, len(all)-len(items)) // counted against each thread's reads (hot.go)
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{
 		"today":        now.In(s.tz).Format("Monday 2 January 2006"),
@@ -751,6 +752,7 @@ func (s *Server) handleAnswers(w http.ResponseWriter, r *http.Request) {
 			}
 		}()
 	}
+	s.budget().Answer(applied, stale+unknown)
 	learnt := s.applyStyle(in.Style)
 	tuned := s.applyTuning(in.Tuning)
 	s.store.UpdateAll(func(t *Thread) { expire(t, now) })
@@ -1266,6 +1268,7 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		"CanConnect": s.google.CanConnect(),
 		"CanDraft":   s.CanDraft(),
 		"CanFire":    s.CanFire(),
+		"Budget":     s.BudgetView(),
 		"CanExport":  s.CanExport(),
 		"Exports":    s.exportRows(now),
 		"Full":       s.activeDrafts(now) >= maxDrafts, // three drafts in the making: every wheel spins, no options (draft.go)

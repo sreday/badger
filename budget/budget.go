@@ -208,16 +208,15 @@ func (s *Store) canStartLocked(max int, now time.Time) string {
 	return OK
 }
 
-// Start counts one start of the routine, for the queue named by mark ("" when
-// the tool keeps no mark), and logs it. It reports false, and counts nothing,
-// when CanStart says no.
-func (s *Store) Start(max int, mark string) bool {
+// Start counts one start of the routine at now (the caller's own reading of
+// the clock), for the queue named by mark ("" when the tool keeps no mark),
+// and logs it. It reports false, and counts nothing, when CanStart says no.
+func (s *Store) Start(now time.Time, max int, mark string) bool {
 	if s == nil {
 		return true
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	now := s.now()
 	if s.canStartLocked(max, now) != OK {
 		return false
 	}
@@ -499,7 +498,7 @@ func (v View) Pill() string {
 	case v.Limit:
 		return "Routine limit reached today"
 	case v.Held > 0:
-		return "Read limit reached"
+		return "Daily read limit reached"
 	}
 	return ""
 }
@@ -512,7 +511,7 @@ func (v View) Title() string {
 	case v.Limit:
 		return itoa(v.Today.Starts) + " of " + itoa(v.Max) + " starts used today (UTC). What waits is read by the scheduled run, or tomorrow."
 	case v.Held > 0:
-		return itoa(v.Held) + " item(s) were read as often as one day allows. They wait until tomorrow."
+		return itoa(v.Held) + " item(s) reached the limit for one day. They wait until tomorrow; nothing is dropped."
 	}
 	return ""
 }

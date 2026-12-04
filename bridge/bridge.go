@@ -202,6 +202,11 @@ func NewMatcher(emails []string, company string, team []string) Matcher {
 	return m
 }
 
+// Exact is the same set matched by exact address only: no work domain, no
+// company name. For a call with many people (a webinar, an all-hands), where
+// "someone at one of these companies" matches half the mailbox.
+func (m Matcher) Exact() Matcher { return Matcher{emails: m.emails} }
+
 // Empty: nothing to match on.
 func (m Matcher) Empty() bool { return len(m.emails) == 0 && m.company == "" }
 

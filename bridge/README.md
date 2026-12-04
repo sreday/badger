@@ -15,7 +15,7 @@ People are matched by email address, by work domain (not gmail.com and the like,
 
 - **Related call**, a pill under Quick question on every card: the next call booked with those people, else the latest one held; greyed "No related call" otherwise.
 - Claude reads a thread together with the notes of the calls with the same people (summary, next steps open or done), so options build on what was agreed out loud. New call notes send an open loose end back to Claude.
-- A promise Mark made on a call sends the matching thread to Claude again. Promises with no thread and no email since are listed on the Hot tab ("Promised on a call, no email yet"), each linking to its call in Snoop.
+- A promise Mark made on a call sends the matching thread to Claude again. A call with more than 12 people matches by exact address only, and one call sends back at most 10 threads a day. Promises with no thread and no email since are listed on the Hot tab ("Promised on a call, no email yet"), each linking to its call in Snoop.
 - A call booked with a card's people parks the card until the call is held. Claude may propose "offer a call" with Mark's booking link.
 - Quick question gets the related calls and can search all calls (`GET /snap/api/calls?q=`): titles, notes and transcripts.
 - Company background found on a call shows up in Snap's reading when Snap has none.

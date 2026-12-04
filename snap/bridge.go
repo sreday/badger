@@ -376,6 +376,11 @@ func (s *Server) callsLine(t Thread) string {
 	return ""
 }
 
+const (
+	bigCall        = 12 // a call with more people than this matches threads by exact address only
+	maxCallRequeue = 10 // threads one call sends back to Claude in 24 hours
+)
+
 // callsTick runs with every read of Gmail: new call notes send the matching
 // threads back to Claude, and a booked call parks the card until it's held.
 func (s *Server) callsTick(now time.Time) {
@@ -384,18 +389,39 @@ func (s *Server) callsTick(now time.Time) {
 	}
 	// Promises from calls: a thread Claude read before the notes existed is
 	// read again in their light ("you promised the deck on the call").
+	//
+	// Within limits (2026-12-03: one call with 83 people from 41 companies
+	// sent 183 old threads back in an hour, because any thread with anyone at
+	// any of those companies matched). A call with more than bigCall people
+	// matches by exact address only, and one call sends back at most
+	// maxCallRequeue threads in 24 hours, the newest first. The rest wait for
+	// the next day: nothing is dropped.
+	bud := s.budget()
 	for _, c := range s.calls.OpenPromises() {
 		m := bridge.NewMatcher(bridge.Emails(c.People), c.Company, s.cfg.TeamDomains)
+		if len(c.People) > bigCall {
+			m = m.Exact()
+		}
 		if m.Empty() {
 			continue
 		}
+		var hits []Thread
 		for _, t := range s.store.All() {
 			if t.Skip != "" || !t.ByClaude() || t.Done || t.DeadEnd || t.ClaudeHistory == "" || !t.AnalyzedAt.Before(c.Updated) || c.Updated.After(now) || now.Sub(t.LastAt) > callsWindow {
 				continue
 			}
 			if m.Hit(emailsOf(t.People), t.Company) {
-				s.store.Update(t.ID, func(t *Thread) { t.ClaudeHistory = "" })
+				hits = append(hits, t)
 			}
+		}
+		sort.Slice(hits, func(i, j int) bool { return hits[i].LastAt.After(hits[j].LastAt) })
+		key := "call:" + c.ID
+		for _, t := range hits {
+			if !bud.Allow(key, maxCallRequeue) {
+				break // (the budget logs it, once a day per call)
+			}
+			s.store.Update(t.ID, func(t *Thread) { t.ClaudeHistory = "" })
+			bud.Record(key)
 		}
 	}
 	// A call is booked with a card's people: the card waits for it.

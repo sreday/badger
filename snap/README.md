@@ -30,6 +30,15 @@ No API key and no bill (Marek 2026-11-11: "these flows live inside my Claude sub
 
 **The fast lane, every minute (free, `hot.go`):** Snout lists only the last two days of the Primary tab (one Gmail call) and reads the threads that moved. When fresh mail from a person waits in the queue, Snout starts the reading routine itself through its API trigger, at most once every 5 minutes and not while the routine is already reading. Anything else that waits in the queue (a thread that turned ripe, one sent back for another read) starts it too, day or night: at most once every 10 minutes, not within 10 minutes of the routine's last fetch, and only once for the same queue, so a start that fails or a thread a run can't settle waits for the hourly run instead of being fired at again. The schedule is the safety net: most of its runs used to find the queue empty. A hot thread reaches the Hot tab with its three options about 3 to 5 minutes after the mail arrives, day or night. This needs the routine's API token once: open the routine, Edit, add an API trigger, generate the token and paste it in Snap's Claude menu (kept in `DATA_DIR/snap/read.json`; `SNAP_READ_TOKEN` also works). Without it, everything waits for the hourly run. The page redraws itself every minute and the browser tab's title carries the Hot count.
 
+**The routine budget (`DATA_DIR/snap/budget.json`).** The routine runs on an allowance shared with other daily routines, so Snap counts on disk; a restart doesn't reset anything:
+
+- Snout starts the routine itself at most 60 times a UTC day. After that only the hourly run reads the queue.
+- One thread is handed out at most 3 times in 24 hours as it stands. New mail in it is always read.
+- One call's new notes send at most 10 threads back to Claude in 24 hours, the newest first; the rest follow the next day. A call with more than 12 people matches threads by exact address only, not by company.
+- When the routine API refuses a start (limit reached, token replaced, an error), Snout waits before the next one: 5 minutes, then 10, 20 and so on, at most 6 hours. Pasting a new token clears the wait.
+
+Nothing is dropped. While a limit holds, the Claude menu shows a red pill ("Routine limit reached today"), and the journal has one line per start, per answer and per refusal, with counts only. The limits are constants at the top of the fast lane in `hot.go` and above `callsTick` in `bridge.go`.
+
 The price: every mail from a person is now read by Claude within minutes, including the ones Mark would have answered within the day anyway.
 
 **Claude, whenever the queue has work and every hour, 06:20 to 22:20 UTC (the routine "Snap: read the loose ends", Claude Code on Marek's subscription):**
