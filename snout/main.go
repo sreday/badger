@@ -40,6 +40,7 @@ import (
 	"github.com/sreday/badger/event"
 	"github.com/sreday/badger/luma"
 	"github.com/sreday/badger/pkg"
+	"github.com/sreday/badger/pkg/picjob"
 	"github.com/sreday/badger/sites"
 	"github.com/sreday/badger/snap"
 	"github.com/sreday/badger/sniff"
@@ -1725,6 +1726,7 @@ Disallow: /
 }
 
 func main() {
+	picjob.MaybeWorker() // started as "<binary> picture-worker <job folder>": do that picture job and exit
 	log.Printf("snout %s starting", version)
 	// The server is a 1 GB e2-micro. A soft memory limit makes the Go runtime
 	// collect hard before the box runs out (it froze on 2026-12-01 while
