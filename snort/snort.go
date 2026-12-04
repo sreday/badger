@@ -646,6 +646,12 @@ func (s *Server) handleAddShots(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.shotsMu.Unlock()
+	if len(req.IDs) > 0 && len(todo) == 0 {
+		// Uploads live in memory: a restart (a deploy) forgets them.
+		log.Printf("snort: headshots: add named %d uploads, none on the server, answered 422", len(req.IDs))
+		writeJSONResp(w, http.StatusUnprocessableEntity, map[string]any{"error": "Nothing added: these uploads are no longer on the server (it restarted). Drop them again."})
+		return
+	}
 	byRepo := map[string]map[string][]byte{}
 	shotsOf := map[string][]*shot{}
 	for _, sh := range todo {

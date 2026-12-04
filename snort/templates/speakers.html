@@ -89,7 +89,13 @@
     function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : s; return d.innerHTML; }
     function post(url, data) {
         var f = new FormData(); Object.keys(data).forEach(function (k) { [].concat(data[k]).forEach(function (v) { f.append(k, v); }); });
-        return fetch(url, { method: 'POST', body: f, credentials: 'same-origin' }).then(function (r) { return r.json(); });
+        // An answer that is not ok (422: nothing changed) carries its reason: the caller's catch shows it.
+        return fetch(url, { method: 'POST', body: f, credentials: 'same-origin' }).then(function (r) {
+            return r.json().catch(function () { return {}; }).then(function (j) {
+                if (!r.ok) { var e = new Error(j.error || ''); e.reason = j.error; throw e; }
+                return j;
+            });
+        });
     }
     var stateWords = { waiting: 'waiting', working: 'working', needs: 'needs you', done: 'added' };
     var stateCls = { waiting: 'off', working: 'wait', needs: 'bad', done: 'ok' };
@@ -166,13 +172,15 @@
             : a.retry ? post('admin/speakers/retry', { id: a.retry }).then(function () { toast('Trying again'); })
             : a.proposal ? post('admin/speakers/use', { id: a.proposal, proposal: '1' }).then(function () { toast('Using the proposed headshot'); })
             : post('admin/speakers/use', { id: a.use, person: a.person, n: a.n }).then(function () { toast('Using creation ' + (+a.n + 1)); });
-        req.catch(function () { toast('That did not work, try again'); }).then(function () { b.disabled = false; last = ''; load(); });
+        req.catch(function (e) { toast(e && e.reason || 'That did not work, try again'); }).then(function () { b.disabled = false; last = ''; load(); });
     });
     document.getElementById('photopick').addEventListener('change', function () {
         var f = this.files && this.files[0];
         if (!f || !photoFor) return;
         var fd = new FormData(); fd.append('id', photoFor.id); fd.append('person', photoFor.person); fd.append('photo', f);
-        fetch('admin/speakers/photo', { method: 'POST', body: fd, credentials: 'same-origin' }).then(function () { toast('Photo in'); last = ''; load(); });
+        fetch('admin/speakers/photo', { method: 'POST', body: fd, credentials: 'same-origin' }).then(function (r) {
+            return r.json().catch(function () { return {}; }).then(function (j) { toast(r.ok ? 'Photo in' : (j.error || 'That did not work, try again')); last = ''; load(); });
+        }).catch(function () { toast('That did not work, try again'); });
         this.value = '';
     });
     // Redo a headshot: the names come from the three sites' speakers/ folders.
@@ -226,7 +234,7 @@
         }).catch(function () { toast('That did not work, try again'); redoGo.disabled = false; });
     });
     document.getElementById('refresh').addEventListener('click', function () {
-        post('admin/speakers/refresh', {}).then(function () { toast('Looking for new mail'); setTimeout(load, 8000); });
+        post('admin/speakers/refresh', {}).then(function () { toast('Looking for new mail'); setTimeout(load, 8000); }).catch(function (e) { toast(e && e.reason || 'That did not work, try again'); });
     });
 })();
 </script>

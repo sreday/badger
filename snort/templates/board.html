@@ -216,6 +216,7 @@
         btn.disabled = true; btn.textContent = 'Adding…';
         fetch('admin/headshots/add', { method: 'POST', body: JSON.stringify({ ids: ids, pick: picks }), headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin' })
             .then(function (r) { return r.json(); }).then(function (j) {
+                if (j.error) { toast(j.error); return; }
                 show(j.shots || []);
                 var done = (j.shots || []).filter(function (s) { return s.done; }).length;
                 toast(done ? done + (done === 1 ? ' headshot added' : ' headshots added') + ': the websites are building' : 'Nothing added');

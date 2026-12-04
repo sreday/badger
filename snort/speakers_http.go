@@ -3,6 +3,7 @@ package snort
 import (
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -191,12 +192,21 @@ func (s *Server) handleSpeakersJSON(w http.ResponseWriter, r *http.Request) {
 	writeJSONResp(w, http.StatusOK, s.speakersData())
 }
 
+// nothingDone answers a request that named something and changed nothing:
+// 422 with the reason in plain words, never an "ok" (2026-12: the Add
+// button answered ok for 65 hours while it added nobody). One log line.
+func nothingDone(w http.ResponseWriter, action, why string) {
+	log.Printf("snort: speakers: %s changed nothing, answered 422", action)
+	writeJSONResp(w, http.StatusUnprocessableEntity, map[string]any{"error": why})
+}
+
 func (s *Server) handleSpeakersAdd(w http.ResponseWriter, r *http.Request) {
 	// The page posts a multipart form (FormData): plain ParseForm leaves
 	// its fields out, so every "id" was dropped and nothing was added.
 	r.ParseMultipartForm(1 << 20)
-	ids := r.Form["id"]
-	if ev := r.FormValue("event"); ev != "" {
+	named, ev := r.Form["id"], r.FormValue("event")
+	ids := append([]string(nil), named...)
+	if ev != "" {
 		s.sp.mu.Lock()
 		for _, t := range s.sp.st.Talks {
 			if t.EventID == ev && t.State == tWaiting {
@@ -206,17 +216,62 @@ func (s *Server) handleSpeakersAdd(w http.ResponseWriter, r *http.Request) {
 		s.sp.mu.Unlock()
 	}
 	n := s.addTalks(ids)
+	if n == 0 {
+		nothingDone(w, "add", s.whyNotAdded(named, ev))
+		return
+	}
 	writeJSONResp(w, http.StatusOK, map[string]int{"added": n})
+}
+
+// whyNotAdded says why Add started nobody.
+func (s *Server) whyNotAdded(ids []string, event string) string {
+	if len(ids) == 0 && event == "" {
+		return "Nothing was added: the request named no speaker."
+	}
+	if len(ids) == 0 {
+		return "Nothing was added: no speaker of this event is waiting."
+	}
+	s.sp.mu.Lock()
+	defer s.sp.mu.Unlock()
+	t := s.talkByID(ids[0])
+	switch {
+	case t == nil:
+		return "Nothing was added: that card is no longer on the tab."
+	case t.Test:
+		return "Nothing was added: a dry test never goes to the website."
+	case t.Redo:
+		return "Nothing was added: a headshot redo has no talk to add."
+	case t.State == tWorking:
+		return "Nothing was added: this speaker is already being added."
+	case t.State == tDone:
+		return "Nothing was added: this speaker is already on the website."
+	case t.State == tNeeds:
+		return "Nothing was added: the card needs you first (see its note)."
+	}
+	return "Nothing was added: the card was skipped."
 }
 
 func (s *Server) handleSpeakersSkip(w http.ResponseWriter, r *http.Request) {
 	id := r.FormValue("id")
 	s.sp.mu.Lock()
-	if t := s.talkByID(id); t != nil && t.State != tDone {
+	t := s.talkByID(id)
+	why := ""
+	switch {
+	case t == nil:
+		why = "Nothing was skipped: that card is no longer on the tab."
+	case t.State == tDone:
+		why = "Nothing was skipped: this speaker is already on the website."
+	case t.State == tSkipped:
+		why = "Nothing was skipped: the card was skipped before."
+	default:
 		t.State, t.Updated = tSkipped, s.now()
 		s.saveSpeakersLocked()
 	}
 	s.sp.mu.Unlock()
+	if why != "" {
+		nothingDone(w, "skip", why)
+		return
+	}
 	writeJSONResp(w, http.StatusOK, map[string]string{"ok": "skipped"})
 }
 
@@ -225,11 +280,17 @@ func (s *Server) handleSpeakersUse(w http.ResponseWriter, r *http.Request) {
 	id := r.FormValue("id")
 	if r.FormValue("proposal") == "1" {
 		s.sp.mu.Lock()
-		if t := s.talkByID(id); t != nil && t.Proposal && t.State == tNeeds {
+		t := s.talkByID(id)
+		took := t != nil && t.Proposal && t.State == tNeeds
+		if took {
 			t.State, t.Note = tWorking, ""
 			s.saveSpeakersLocked()
 		}
 		s.sp.mu.Unlock()
+		if !took {
+			nothingDone(w, "use", "Nothing was used: no proposed headshot waits on that card.")
+			return
+		}
 		s.kickSpeakers()
 		s.proposalAccepted(id)
 		writeJSONResp(w, http.StatusOK, map[string]string{"ok": "using the proposal"})
@@ -241,7 +302,7 @@ func (s *Server) handleSpeakersUse(w http.ResponseWriter, r *http.Request) {
 	t := s.talkByID(id)
 	if t == nil || i < 0 || i >= len(t.Shots) || n < 0 || n >= t.Shots[i].Creations {
 		s.sp.mu.Unlock()
-		writeJSONResp(w, http.StatusBadRequest, map[string]string{"error": "no such picture"})
+		nothingDone(w, "use", "Nothing was used: that picture is no longer on the card.")
 		return
 	}
 	name, brand := strings.TrimSpace(t.People[i].Name), t.Brand
@@ -298,19 +359,23 @@ func (s *Server) proposalAccepted(id string) {
 func (s *Server) handleSpeakersRetry(w http.ResponseWriter, r *http.Request) {
 	id := r.FormValue("id")
 	s.sp.mu.Lock()
-	if t := s.talkByID(id); t != nil && t.State == tNeeds {
-		if t.Auto && t.Step == "headshot" {
-			t.State, t.Note = tWaiting, "" // before Add: only the headshot runs again
-		} else {
-			t.State, t.Note = tWorking, ""
-		}
-		for i := range t.Shots {
-			if t.Shots[i].State == "needs" {
-				t.Shots[i].State, t.Shots[i].Tries = jobQueued, 0
-			}
-		}
-		s.saveSpeakersLocked()
+	t := s.talkByID(id)
+	if t == nil || t.State != tNeeds {
+		s.sp.mu.Unlock()
+		nothingDone(w, "retry", "Nothing to try again: that card is not waiting for you.")
+		return
 	}
+	if t.Auto && t.Step == "headshot" {
+		t.State, t.Note = tWaiting, "" // before Add: only the headshot runs again
+	} else {
+		t.State, t.Note = tWorking, ""
+	}
+	for i := range t.Shots {
+		if t.Shots[i].State == "needs" {
+			t.Shots[i].State, t.Shots[i].Tries = jobQueued, 0
+		}
+	}
+	s.saveSpeakersLocked()
 	s.sp.mu.Unlock()
 	s.kickSpeakers()
 	writeJSONResp(w, http.StatusOK, map[string]string{"ok": "again"})
@@ -320,14 +385,14 @@ func (s *Server) handleSpeakersRetry(w http.ResponseWriter, r *http.Request) {
 // a better one).
 func (s *Server) handleSpeakersPhoto(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseMultipartForm(20 << 20); err != nil {
-		writeJSONResp(w, http.StatusBadRequest, map[string]string{"error": "too big"})
+		writeJSONResp(w, http.StatusBadRequest, map[string]string{"error": "The photo is too big (20 MB at most)."})
 		return
 	}
 	id := r.FormValue("id")
 	i, _ := strconv.Atoi(r.FormValue("person"))
 	f, _, err := r.FormFile("photo")
 	if err != nil {
-		writeJSONResp(w, http.StatusBadRequest, map[string]string{"error": "no photo"})
+		writeJSONResp(w, http.StatusBadRequest, map[string]string{"error": "No photo came through: try again."})
 		return
 	}
 	data, _ := io.ReadAll(io.LimitReader(f, 20<<20))
@@ -335,7 +400,7 @@ func (s *Server) handleSpeakersPhoto(w http.ResponseWriter, r *http.Request) {
 	defer s.sp.mu.Unlock()
 	t := s.talkByID(id)
 	if t == nil || i < 0 || i >= len(t.People) {
-		writeJSONResp(w, http.StatusBadRequest, map[string]string{"error": "no such speaker"})
+		writeJSONResp(w, http.StatusBadRequest, map[string]string{"error": "Nothing changed: that card is no longer on the tab."})
 		return
 	}
 	os.MkdirAll(s.talkDir(id), 0o700)
