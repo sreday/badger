@@ -261,8 +261,39 @@ func (s *Server) handleExportPage(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Disposition", `attachment; filename="Job titles and companies.zip"`)
 		w.Write(buf.Bytes())
 	default:
-		s.render(w, "export.html", map[string]any{"Label": l.Label(), "Titles": l.Titles, "Companies": l.Companies})
+		// data-rows on the page: the deploy's link check can tell a list from an empty page.
+		s.render(w, "export.html", map[string]any{"Label": l.Label(), "Titles": l.Titles, "Companies": l.Companies, "Rows": len(l.Titles) + len(l.Companies)})
 	}
+}
+
+// handleLinkHealth: GET /linkhealth, for the uptime check. It says only how
+// many of the live list links would answer with a list right now ("5 of 5
+// live links answer"), and fails (503) when they differ, so a link that
+// dies between deploys is seen within minutes. No address is shown.
+func (s *Server) handleLinkHealth(w http.ResponseWriter, r *http.Request) {
+	now := s.now()
+	s.mu.Lock()
+	live, ok := 0, 0
+	for _, l := range s.exports {
+		if !l.Live(now) {
+			continue
+		}
+		live++
+		var page bytes.Buffer
+		if len(l.Titles)+len(l.Companies) > 0 && validSecret.MatchString(l.Secret) &&
+			s.tmpls["export.html"].ExecuteTemplate(&page, "export.html", map[string]any{"Base": s.cfg.Base, "Version": s.cfg.Version,
+				"Label": l.Label(), "Titles": l.Titles, "Companies": l.Companies, "Rows": len(l.Titles) + len(l.Companies)}) == nil {
+			ok++
+		}
+	}
+	s.mu.Unlock()
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	if ok != live {
+		log.Printf("Snap: link health: %d of %d live links answer", ok, live)
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}
+	fmt.Fprintf(w, "%d of %d live links answer\n", ok, live)
 }
 
 func listCSV(head string, rows []string) []byte {

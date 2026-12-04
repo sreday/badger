@@ -243,3 +243,35 @@ func TestExportOldLink(t *testing.T) {
 		}
 	}
 }
+
+// The list page carries its row count, and /linkhealth says in counts only
+// whether every live link would show a list.
+func TestExportLinkHealth(t *testing.T) {
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	s := newTestServer(t, now)
+	s.mu.Lock()
+	s.exports = append(s.exports,
+		ExportLink{ID: "x1", Secret: "abcdefghjk", Sponsor: "Acme", Created: now, Expires: now.Add(exportLife), Titles: []string{"SRE", "CTO"}, Companies: []string{"Example"}},
+		ExportLink{ID: "x2", Secret: "bcdefghjkm", Sponsor: "Acme", Created: now.Add(-2 * exportLife), Expires: now.Add(-exportLife)})
+	s.mu.Unlock()
+	h := s.Handler()
+	get := func(path string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		return rec
+	}
+	if page := get("/abcdefghjk"); page.Code != http.StatusOK || !strings.Contains(page.Body.String(), `data-rows="3"`) {
+		t.Fatalf("the list page should say how many rows it has: %d", page.Code)
+	}
+	if rec := get("/linkhealth"); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != "1 of 1 live links answer" {
+		t.Fatalf("health: %d %q", rec.Code, rec.Body)
+	}
+	// A live link whose list is gone: the check fails, and names nothing.
+	s.mu.Lock()
+	s.exports = append(s.exports, ExportLink{ID: "x3", Secret: "cdefghjkmn", Sponsor: "Acme", Created: now, Expires: now.Add(exportLife)})
+	s.mu.Unlock()
+	rec := get("/linkhealth")
+	if rec.Code != http.StatusServiceUnavailable || strings.TrimSpace(rec.Body.String()) != "1 of 2 live links answer" || strings.Contains(rec.Body.String(), "cdefghjkmn") {
+		t.Fatalf("health with an empty list: %d %q", rec.Code, rec.Body)
+	}
+}

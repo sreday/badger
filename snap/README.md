@@ -10,7 +10,7 @@ Snap is Marek's "don't forget, to win" list at **https://scan.sreday.com/snap**.
 
 Core rule (Marek 2026-11-12): if Marek answers everything promptly, Snap has nothing to do. Resolved threads, threads he's actively handling, ball-in-their-court threads with nothing at stake, logistics and notifications are never shown. Old loose ends are: a sponsor who wanted to buy six months ago and never heard back is exactly what Snap is for.
 
-There are four tabs. **Hot** opens first: at most five threads where someone wrote in the last 7 days, the ball is with Mark and Claude says it needs him, highest stakes first. It's the plate to clear: answer in Gmail, Snooze or Close one, and it leaves Hot (a snoozed or closed one sits in its own tab's Snoozed or Closed list) and the next hot thread moves up. Hot threads beyond the five wait in their own tab, marked "hot". The other three are the relaxed backlog: **Sponsors** (money from companies), **Speakers** and **Events** (hosts, venues, logistics, partners, the team's own planning, and anything that is neither money nor a talk; there is no Other tab since 2026-11-13). Each lists a top block first (up to five from the last 30 days, highest stakes, freshest), then everything else high, medium, low, freshest to oldest. Drag a thread onto another tab to move it: Claude learns from every move (see "Sorting by hand"). The list is on the left. On the right is the picked thread: the loose end, a summary, its recency (last message, who wrote last, who has the ball, follow-up date) and up to three recommended actions. **Copy for Claude** puts an action's prompt on the clipboard, with the thread's subject, id, people and summary, ready to paste into Claude Code. Snap itself never drafts or writes words in Gmail; the one thing it sends is a heart reaction after a fix it made itself (see "Simple fixes").
+There are four tabs. **Hot** opens first: at most five threads where someone wrote in the last 7 days, the ball is with Mark and Claude says it needs him, highest stakes first. It's the plate to clear: answer in Gmail, Snooze or Close one, and it leaves Hot (a snoozed or closed one sits in its own tab's Snoozed or Closed list) and the next hot thread moves up. Hot threads beyond the five wait in their own tab, marked "hot". The other three are the relaxed backlog: **Sponsors** (money from companies), **Speakers** and **Events** (hosts, venues, logistics, partners, the team's own planning, and anything that is neither money nor a talk; there is no Other tab since 2026-11-13). Each lists a top block first (up to five from the last 30 days, highest stakes, freshest), then everything else high, medium, low, freshest to oldest. Drag a thread onto another tab to move it: Claude learns from every move (see "Sorting by hand"). The list is on the left. On the right is the picked thread: the loose end, a summary, its recency (last message, who wrote last, who has the ball, follow-up date) and up to three recommended actions. **Copy for Claude** puts an action's prompt on the clipboard, with the thread's subject, id, people and summary, ready to paste into Claude Code. Snap itself never drafts or writes words in Gmail; what it sends is a heart reaction after a fix it made itself (see "Simple fixes") and a draft made to go out by itself, through one gate (see "Drafts and the mail Snap sends by itself").
 
 **Done**, **Dead end** and **Snooze** take a thread off the list. A loose end Claude flagged never expires on its own, even past a year; only Done or Dead end closes it. A new message on the thread brings it back.
 
@@ -67,6 +67,24 @@ Claude proposes, Snap decides: the asker must be the speaker (their address is o
 
 Setup, once: enable the Google Sheets API on the Cloud project; put the sheet ids in `DATA_DIR/snap/sheets.json` (`{"sreday": "<id>", "llmday": "<id>", "platformday": "<id>", "conf42": "<id>"}`; they are not in the repo) or `SNAP_SHEETS`; then **Reconnect Google** in the Gmail menu and allow the two new things (edit sheets; read, send and label mail).
 
+## Drafts and the mail Snap sends by itself (`jobs.go`, `outbox.go`)
+
+**Every draft is a job on disk.** A draft Claude is asked for (a card's reply, "Draft with Claude", a follow-up Snoop asks for) is written to `jobs.json` before its routine is started: requested, writing, in Gmail, then finished or failed. A click on a thread that already has a live job joins it. One loop looks after all jobs: it starts queued drafts when one of the three slots is free, lists Gmail's drafts once, and gives each new draft to the one job it belongs to. After a restart it carries on from the file and never starts a routine a second time. The wheel reads this ledger: it spins while a job is writing, is free again after five minutes without a draft, and shows only the picked option while the draft sits in Gmail. A click after those five minutes first looks in Gmail for the earlier draft and links it instead of asking for a second one. Every change of a job's state is one journal line (ids only).
+
+**One gate for automatic sends.** The only mail Snap sends by itself is a draft that was made to go out by itself (the message left to an empty call, after its two-hour wait) and a form's waiting draft sent on Snort's behalf. Both go through one function, which asks in this order:
+
+1. the switch in the **Log** menu (on by default; off keeps every draft a draft, and what was due stays held);
+2. the day's cap: three sends of Claude's drafts per UTC day (a form's own waiting drafts have a separate stop at 30);
+3. the claim: a Gmail draft belongs to one job only, recorded with the draft's id; a second job holding the same id is refused;
+4. the sponsor list: the last good list is kept on disk (`sponsors.json`) and never replaced by a failed or empty read; while a read fails, nothing is sent;
+5. the checks that were there before (the wait, the draft unedited and complete, recipients from the call only, not a sponsor's case), now with a look at Gmail and at Snoop at that very moment: any newer mail with those people anywhere in the mailbox, or a call booked with them since, keeps it a draft.
+
+A hold is final: the draft stays in Gmail for Mark. Every send, hold and refusal is one line in `outbox.jsonl`, kept for good: time, the job's, thread's and draft's ids, and the rule that decided. No names, addresses, subjects or text. `outbox.json` holds the switch, the day counts and the claims.
+
+**New talks in a sheet tab** (`AppendTalk`, for Snort). A new talk always gets its own fresh row: the row is opened and filled in one request that Google applies whole or not at all, under one lock per spreadsheet (lineup fixes take the same lock). Existing rows are never written over; a row someone adds by hand at the same moment just ends up one line away.
+
+`GET /snap/linkhealth` answers "n of n live links answer" (503 when they differ), in counts only, for the uptime check; a list page carries `data-rows` so the deploy's link check can tell a list from an empty page.
+
 ## Setup
 
 1. **Gmail API** on the Google Cloud project `sreday-badger-scan`. Enabled on 2026-11-11.
@@ -89,6 +107,7 @@ Setup, once: enable the Google Sheets API on the Cloud project; put the sheet id
 
 - `DATA_DIR/snap/threads.json` holds one entry per thread: subject, people, dates, the rules' and Claude's read, and Mark's done, snooze and ticks. Mail bodies are never stored; the queue's excerpts live in memory only.
 - `runs.json` holds the last 20 Gmail reads, and `claude.json` the routine's last visit.
+- `jobs.json` is the draft-job ledger; `outbox.json`, `outbox.jsonl` and `sponsors.json` belong to the gate for automatic sends (see above).
 - `token` is the routine's bearer token; `google.json` and `secret` are Snap's Google connection.
 
 ## Learning from Marek's picks (`tuning.go`)

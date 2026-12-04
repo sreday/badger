@@ -957,6 +957,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /admin/export/{id}/kill", s.requireAdmin(s.handleExportKill))
 	mux.HandleFunc("POST /admin/fixes", s.requireAdmin(s.handleFixToggle))
 	mux.HandleFunc("POST /admin/outbox", s.requireAdmin(s.handleOutboxToggle))
+	mux.HandleFunc("GET /linkhealth", s.handleLinkHealth) // counts only, for the uptime check (export.go)
 	mux.HandleFunc("GET /{secret}", web.Private(s.handleExportPage)) // a sponsor's anonymized list (export.go)
 	mux.HandleFunc("GET /api/queue", s.requireToken(s.handleQueue))
 	mux.HandleFunc("POST /api/answers", s.requireToken(s.handleAnswers))
