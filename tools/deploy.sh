@@ -11,6 +11,10 @@
 #      build would silently remove that work. Push it from that machine,
 #      pull here, deploy again.
 #
+# On the server, before anything is installed, the new build loads the live
+# data without starting (snout --check-data: every tool's store, read only).
+# A build that cannot load it is not installed and nothing is restarted.
+#
 # It also leaves the server alone when there is nothing to do:
 #   - the live build already is this commit: no install, no restart
 #     (a second run for the same commit used to restart the service);
@@ -119,6 +123,8 @@ gcloud compute scp tools/linkcheck.py "$VM:linkcheck.py" --zone "$ZONE" --projec
 gcloud compute scp tools/host-guard.sh "$VM:host-guard.sh" --zone "$ZONE" --project "$PROJECT" ${SNOUT_SSH_FLAGS:-}
 remote "set -e
 echo '$sum  snout-new' | sha256sum -c -
+chmod +x ~/snout-new
+sudo env -i PATH=/usr/bin:/bin ~/snout-new --check-data $DIR/data || { echo 'NOT DEPLOYED: the new build cannot load the live data (see the check-data lines above). Nothing was installed, the running build was not restarted.'; exit 1; }
 sudo python3 ~/linkcheck.py save || { echo 'NOT DEPLOYED: the link check could not note what works now (see its line above). Nothing was installed.'; exit 1; }
 sudo bash ~/host-guard.sh
 if echo '$sum  $DIR/badger-scan' | sha256sum -c - >/dev/null 2>&1; then

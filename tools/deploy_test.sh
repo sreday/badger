@@ -119,5 +119,16 @@ new_repo
 FAKE_LIVE="${second:0:7}" run --check
 expect "already live under --check" 0 "already live" 1
 
+# 10. On the server the new build must load the live data before anything is
+# installed or restarted, and a failure must stop the script there.
+steps="$(grep -n -e 'snout-new --check-data .* || { .*exit 1; }' -e 'linkcheck.py save' -e 'install -m 755 ~/snout-new' -e 'systemctl restart badger-scan' "$here/deploy.sh" | cut -d: -f1 | tr '\n' ' ')"
+set -- $steps
+if [ $# -ge 4 ] && grep -n 'snout-new --check-data' "$here/deploy.sh" | grep -q "^$1:" && [ "$1" -lt "$2" ] && [ "$1" -lt "$3" ] && [ "$1" -lt "$4" ]; then
+	echo "ok   the live data is loaded by the new build before the install and the restart"
+else
+	echo "FAIL the --check-data step is missing from deploy.sh or comes after the install (lines: $steps)"
+	fails=$((fails + 1))
+fi
+
 [ "$fails" = 0 ] || { echo "$fails deploy.sh checks failed"; exit 1; }
 echo "deploy.sh: all checks behave"
