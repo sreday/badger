@@ -214,7 +214,10 @@ func (s *Server) WaitingDraft(subjectHas string, bcc []string) (string, error) {
 // SendDraft sends one draft as it is and returns the sent message's id.
 // The sent thread leaves the inbox read, as the form files it (a mail to
 // Mark's own address would sit there as a received copy). sent = false:
-// Gmail no longer has the draft (sent by somebody else, or deleted).
+// Gmail no longer has the draft (sent by somebody else, or deleted), or the
+// outbox kept it a draft. It goes through the one gate for automatic sends
+// (outbox.go): the switch, the day's ceiling for waiting drafts, one job
+// per draft, and a line in the permanent record.
 func (s *Server) SendDraft(draftID string) (string, bool, error) {
 	if !s.google.Allowed(scopeModify) {
 		return "", false, fmt.Errorf("Reconnect Google in Snap and allow sending mail.")
@@ -223,12 +226,24 @@ func (s *Server) SendDraft(draftID string) (string, bool, error) {
 		ID       string `json:"id"`
 		ThreadID string `json:"threadId"`
 	}
-	if err := s.gmail.post("/drafts/send", map[string]string{"id": draftID}, &out); err != nil {
-		var ge *GmailError
-		if errors.As(err, &ge) && ge.Status == http.StatusNotFound {
-			return "", false, nil
-		}
-		return "", false, err
+	var sendErr error
+	gone := false
+	rule := s.outboxSend(outJob{Path: pathWaiting, Job: "waiting-" + draftID, Draft: draftID,
+		Send: func() error {
+			sendErr = s.gmail.post("/drafts/send", map[string]string{"id": draftID}, &out)
+			var ge *GmailError
+			if errors.As(sendErr, &ge) && ge.Status == http.StatusNotFound {
+				gone = true
+			}
+			return sendErr
+		}})
+	switch {
+	case rule == "failed" && gone:
+		return "", false, nil
+	case rule == "failed":
+		return "", false, sendErr
+	case rule != "":
+		return "", false, nil // held: it stays a draft, and the next look asks again
 	}
 	if out.ThreadID != "" {
 		if err := s.gmail.post("/threads/"+out.ThreadID+"/modify", map[string][]string{"removeLabelIds": {"INBOX", "UNREAD"}}, nil); err != nil {

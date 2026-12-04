@@ -17,6 +17,8 @@ type autoRig struct {
 	to     string
 	drafts string
 	sent   []string
+	found  bool // Gmail's search finds newer mail with the people
+	bcc    string
 }
 
 func newAutoRig(t *testing.T, now time.Time) *autoRig {
@@ -29,7 +31,15 @@ func newAutoRig(t *testing.T, now time.Time) *autoRig {
 		case "/drafts":
 			w.Write([]byte(r.drafts))
 		case "/drafts/r1":
-			w.Write([]byte(`{"id":"r1","message":{"id":"m1","threadId":"t1","payload":{"mimeType":"text/plain","headers":[{"name":"Subject","value":"Sorry we missed each other"},{"name":"To","value":"` + r.to + `"}],"body":{"data":"` + b64(r.body) + `"}}}}`))
+			w.Write([]byte(`{"id":"r1","message":{"id":"m1","threadId":"t1","payload":{"mimeType":"text/plain","headers":[{"name":"Subject","value":"Sorry we missed each other"},{"name":"To","value":"` + r.to + `"},{"name":"Bcc","value":"` + r.bcc + `"}],"body":{"data":"` + b64(r.body) + `"}}}}`))
+		case "/threads/t1":
+			w.Write([]byte(`{"id":"t1","historyId":"1","messages":[]}`))
+		case "/messages":
+			if r.found {
+				w.Write([]byte(`{"messages":[{"id":"m9"}]}`))
+			} else {
+				w.Write([]byte(`{}`))
+			}
 		case "/drafts/send":
 			r.sent = append(r.sent, q.Method)
 			w.Write([]byte(`{}`))

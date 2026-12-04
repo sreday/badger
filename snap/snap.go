@@ -200,6 +200,9 @@ type Server struct {
 	exGuests   map[string]exGuestCache
 	listEvents func(key string) ([]luma.Event, error)     // tests replace Luma
 	getGuests  func(id, key string) ([]luma.Guest, error) // tests replace Luma
+
+	outbox       outbox                                                  // the gate for mail Snap sends by itself (outbox.go)
+	listSponsors func(repos []string) (map[string][]sites.Sponsor, error) // tests replace the event pages
 }
 
 func New(cfg Config) (*Server, error) {
@@ -283,6 +286,7 @@ func New(cfg Config) (*Server, error) {
 	}
 	s.loadMoves()
 	s.loadComposes()
+	s.loadOutbox()
 	s.loadLearning()
 	s.loadStyle()
 	s.rereadFlagged("2026-11-12-options")
@@ -379,25 +383,7 @@ func (s *Server) sponsorDomains(now time.Time) map[string]bool {
 	if fresh {
 		return doms
 	}
-	all, _ := sites.ListSponsors(s.cfg.Repos)
-	doms = map[string]bool{}
-	for _, list := range all {
-		for _, sp := range list {
-			d := strings.ToLower(sp.URL)
-			d = strings.TrimPrefix(strings.TrimPrefix(d, "https://"), "http://")
-			d = strings.TrimPrefix(d, "www.")
-			if i := strings.IndexAny(d, "/?#"); i >= 0 {
-				d = d[:i]
-			}
-			if d != "" {
-				doms[d] = true
-			}
-		}
-	}
-	s.mu.Lock()
-	s.spDoms, s.spDomsAt = doms, now
-	s.mu.Unlock()
-	return doms
+	return s.loadSponsors(now) // never replaced by a failed or empty read (outbox.go)
 }
 
 // Sync reads Gmail, applies the rules, fills the queue and checks lineups.
@@ -967,6 +953,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /admin/thread/{id}/export", s.requireAdmin(s.handleExport))
 	mux.HandleFunc("POST /admin/export/{id}/kill", s.requireAdmin(s.handleExportKill))
 	mux.HandleFunc("POST /admin/fixes", s.requireAdmin(s.handleFixToggle))
+	mux.HandleFunc("POST /admin/outbox", s.requireAdmin(s.handleOutboxToggle))
 	mux.HandleFunc("GET /{secret}", web.Private(s.handleExportPage)) // a sponsor's anonymized list (export.go)
 	mux.HandleFunc("GET /api/queue", s.requireToken(s.handleQueue))
 	mux.HandleFunc("POST /api/answers", s.requireToken(s.handleAnswers))
@@ -1280,6 +1267,7 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		"FixNeed":    s.fixNeed(),
 		"NeedGoogle": s.needGoogle(),
 		"FixOff":     s.fixOff(),
+		"OutboxOn":   s.OutboxOn(),
 	})
 }
 
