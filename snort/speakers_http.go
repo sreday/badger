@@ -71,6 +71,7 @@ type speakersView struct {
 	Problems []string
 	Limit    string // the routine budget's pill, "" while the routine can be started (routine.go)
 	LimitWhy string
+	CFPStale string // "cfp.ninja: last good read N minutes ago" when the read is old, else ""
 	Token    string // for the routine set-up, shown once Marek opens Set up
 	Routine  routineState
 }
@@ -131,7 +132,12 @@ func (s *Server) cardOf(t *talk) card {
 func (s *Server) speakersData() speakersView {
 	s.sp.mu.Lock()
 	defer s.sp.mu.Unlock()
-	v := speakersView{Skipped: s.sp.st.Skipped, Routine: s.sp.st.Routine}
+	v := speakersView{Skipped: s.sp.st.Skipped, Routine: s.sp.st.Routine, CFPStale: s.cfpStaleLine(s.sp.st.CFPChecked)}
+	s.cfpLogMu.Lock()
+	if s.cfpProblem != "" {
+		v.Problems = append(v.Problems, s.cfpProblem)
+	}
+	s.cfpLogMu.Unlock()
 	groups := map[string]*eventCards{}
 	var order []string
 	talks := append([]*talk(nil), s.sp.st.Talks...)

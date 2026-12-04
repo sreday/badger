@@ -64,6 +64,7 @@
             <button type="button" class="ghost" id="refresh">Look for new mail</button>
         </div>
         <p class="lead">Fast-track forms and cfp.ninja confirmations land here within a minute. Add to the website makes the headshot (all three sites), puts the talk at the bottom of its track in the event's tab (the track with the fewest talks), pushes the lineup, schedules the onboarding email an hour ahead (a Gmail draft: delete it to cancel), and marks the mail read once both went out.</p>
+        <p class="lead" id="cfpstale" hidden></p>
     </section>
     <section class="panel glass" id="redobox">
         <div class="evhead"><div><h2>Redo a headshot</h2></div></div>
@@ -136,6 +137,8 @@
         if (key === last) return;
         last = key;
         document.getElementById('problems').innerHTML = (v.Limit ? '<p><span class="phase bad" title="' + esc(v.LimitWhy).replace(/"/g, '&quot;') + '">' + esc(v.Limit) + '</span></p>' : '') + (v.Problems || []).map(function (p) { return '<div class="warn">' + esc(p) + '</div>'; }).join('');
+        var stale = document.getElementById('cfpstale');
+        stale.textContent = v.CFPStale || ''; stale.hidden = !v.CFPStale;
         var waiting = 0;
         document.getElementById('events').innerHTML = (v.Waiting || []).map(function (g) {
             waiting += g.Waiting;

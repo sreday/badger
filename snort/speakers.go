@@ -124,12 +124,14 @@ type speakersState struct {
 	CFPSince   time.Time       `json:"cfp_since,omitempty"`   // the newest cfp.ninja confirmation read (cfpintake.go)
 	CFPChecked time.Time       `json:"cfp_checked,omitempty"` // the last good read of cfp.ninja's database
 	Skipped    int             `json:"skipped,omitempty"`     // mails for unknown, past or Conf42 events
+	Skips      map[string]int  `json:"skips,omitempty"`       // what made no card, by source and reason code (cfpintake.go)
 	Routine    routineState    `json:"routine"`
 }
 
 type speakers struct {
 	mu   sync.Mutex
 	st   speakersState
+	pend pendingState // confirmations and mails waiting for their event (cfpintake.go)
 	kick chan struct{}
 
 	mail  bridge.SpeakerMail
@@ -162,6 +164,11 @@ func (s *Server) loadSpeakers() {
 	if s.sp.st.Seen == nil {
 		s.sp.st.Seen = map[string]bool{}
 	}
+	readJSON(s.pendingPath(), &s.sp.pend)
+	if s.sp.pend.Mail == nil {
+		s.sp.pend.Mail = map[string]time.Time{}
+	}
+	s.started = s.now()
 	// SNORT_ROUTINE="trig_...:<token>" sets the headshot routine up from the env.
 	if v := os.Getenv("SNORT_ROUTINE"); v != "" && s.sp.st.Routine.Trigger == "" {
 		if trig, tok, ok := strings.Cut(v, ":"); ok {
@@ -187,6 +194,7 @@ func (s *Server) kickSpeakers() {
 // is work.
 func (s *Server) startSpeakers() {
 	go func() {
+		s.cfpStartCheck()
 		if !web.Sleep(20 * time.Second) {
 			return
 		}
@@ -269,12 +277,37 @@ func (s *Server) intake(sweep bool) {
 		}
 		t, why := s.readSubmission(m)
 		s.sp.mu.Lock()
-		s.sp.st.Seen[m.ID] = true
-		if t != nil {
-			s.sp.st.Talks = append(s.sp.st.Talks, t)
-			added++
-		} else if why == "skip" {
-			s.sp.st.Skipped++
+		first, waits := s.sp.pend.Mail[m.ID]
+		switch {
+		case why == whyUnknownEvent && (!waits || now.Sub(first) <= pendingKeep) && len(s.sp.pend.Mail) < pendingMax:
+			// Not seen, not lost: read again at every sweep until its event
+			// is listed (the events may not have been read yet).
+			if !waits {
+				s.sp.pend.Mail[m.ID] = now
+				s.sp.st.Skipped++
+				s.skipLocked("mail", why)
+			}
+		default:
+			s.sp.st.Seen[m.ID] = true
+			delete(s.sp.pend.Mail, m.ID)
+			switch {
+			case t != nil:
+				s.sp.st.Talks = append(s.sp.st.Talks, t)
+				added++
+				if waits {
+					log.Printf("snort: speakers: a waiting mail found its event")
+				}
+			case why == whyUnknownEvent && waits:
+				s.skipLocked("mail", whyExpired)
+			case why == whyUnknownEvent:
+				s.sp.st.Skipped++
+				s.skipLocked("mail", whyPendingFull)
+			default:
+				if (why == whyConf42 || why == whyPastEvent) && !waits {
+					s.sp.st.Skipped++
+				}
+				s.skipLocked("mail", why)
+			}
 		}
 		s.sp.mu.Unlock()
 	}
@@ -282,7 +315,16 @@ func (s *Server) intake(sweep bool) {
 	s.sp.st.History = hist
 	if sweep {
 		s.sp.st.Swept = now
+		// A waiting mail older than the sweep's window never comes back.
+		for id, first := range s.sp.pend.Mail {
+			if now.Sub(first) > pendingKeep+24*time.Hour {
+				delete(s.sp.pend.Mail, id)
+				s.sp.st.Seen[id] = true
+				s.skipLocked("mail", whyExpired)
+			}
+		}
 	}
+	s.savePendingLocked()
 	s.saveSpeakersLocked()
 	s.sp.mu.Unlock()
 	if added > 0 {
@@ -293,21 +335,26 @@ func (s *Server) intake(sweep bool) {
 // recheckEvery is how often waiting speakers are compared with the lineups.
 const recheckEvery = 5 * time.Minute
 
-// readSubmission turns a mail into a talk on the tab, or says why not:
-// "skip" (not ours: unknown, past or Conf42 event) or "known" (already on
-// the lineup, or a reply in an old thread).
+// readSubmission turns a mail into a talk on the tab, or says why not with
+// a reason code (cfpintake.go): no form's subject, an unknown, Conf42 or
+// past event, nobody named, a card or a lineup that has the speakers.
 func (s *Server) readSubmission(m bridge.SpeakerMessage) (*talk, string) {
 	source, _, evName, ok := parseSubject(m.Subject)
 	if !ok {
-		return nil, "known"
+		return nil, whyNotAForm
 	}
 	ev, ok := s.eventByName(evName)
-	if !ok || ev.Brand == "conf42" || !ev.Upcoming(s.now()) {
-		return nil, "skip"
+	switch {
+	case !ok:
+		return nil, whyUnknownEvent
+	case ev.Brand == "conf42":
+		return nil, whyConf42
+	case !ev.Upcoming(s.now()):
+		return nil, whyPastEvent
 	}
 	title, abstract, people := parseBody(m.Text)
 	if len(people) == 0 {
-		return nil, "known"
+		return nil, whyNoPeople
 	}
 	var files []mailFile
 	for _, f := range m.Files {
@@ -318,11 +365,11 @@ func (s *Server) readSubmission(m bridge.SpeakerMessage) (*talk, string) {
 	// cfp.ninja's database a minute after the click (cfpintake.go): the
 	// mail only double-checks it and gives it its thread for "mark read".
 	if source == "cfpninja" && s.giveThread(ev.ID, people, m.ThreadID) {
-		return nil, "known"
+		return nil, whyHasCard
 	}
 	// Already on the lineup (the website's file or the sheet's tab)?
 	if s.onLineup(ev, people) {
-		return nil, "known"
+		return nil, whyOnLineup
 	}
 	t := &talk{ID: m.ID, Thread: m.ThreadID, Source: source, EventID: ev.ID, EventName: ev.Name, Brand: ev.Brand,
 		Title: title, Abstract: abstract, People: people, At: m.At, State: tWaiting, Updated: s.now(), Auto: true}

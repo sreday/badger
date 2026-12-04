@@ -172,19 +172,39 @@ func (s *Server) Start() {
 
 func (s *Server) refreshEvents() {
 	list, errs := s.readEvents(s.now())
+	changed := false
+	defer func() { // after the unlock below
+		if changed {
+			go s.eventsChanged() // waiting confirmations and mails get another try (cfpintake.go)
+		}
+	}()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.events == nil {
 		s.events = map[string][]Event{}
 	}
+	before := eventNames(s.events)
 	for b, l := range list {
 		s.events[b] = l // a brand that failed keeps its old list
 	}
+	changed = eventNames(s.events) != before
 	s.eventsAt, s.eventErr = s.now(), errs
 	writeJSON(filepath.Join(s.dir, "events.json"), s.events)
 	if errs != "" {
 		log.Printf("snort: events: %d brands read; %s", len(list), errs)
 	}
+}
+
+// eventNames is the list's names in one string, to tell when it changed.
+func eventNames(events map[string][]Event) string {
+	var names []string
+	for _, l := range events {
+		for _, ev := range l {
+			names = append(names, ev.ID+"="+ev.Name)
+		}
+	}
+	sort.Strings(names)
+	return strings.Join(names, "\n")
 }
 
 func (s *Server) event(id string) (Event, bool) {

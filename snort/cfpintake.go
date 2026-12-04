@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -50,8 +51,24 @@ type cfpConfirmed struct {
 	Event           string
 }
 
+// cfpSelect is the intake's one query. It names cfp.ninja's tables and
+// columns (another repo): the start-up check runs it once with LIMIT 0, so
+// a missing right or a renamed column shows in the first minute of a deploy.
+const cfpSelect = `SELECT p.id, p.title, p.abstract, p.speakers, p.attendance_confirmed_at, e.name
+		FROM proposals p JOIN events e ON e.id = p.event_id
+		WHERE p.deleted_at IS NULL AND p.attendance_confirmed AND p.attendance_confirmed_at > $1
+		ORDER BY p.attendance_confirmed_at LIMIT `
+
 // cfpConfirmations reads the talks confirmed since a moment.
-var cfpConfirmations = func(since time.Time) ([]cfpConfirmed, error) {
+var cfpConfirmations = func(since time.Time) ([]cfpConfirmed, error) { return cfpRead(since, 100) }
+
+// cfpProbe runs the intake's query for no rows: nil = the database takes it.
+var cfpProbe = func() error {
+	_, err := cfpRead(time.Now(), 0)
+	return err
+}
+
+func cfpRead(since time.Time, limit int) ([]cfpConfirmed, error) {
 	dsn := cfpDB()
 	if dsn == "" {
 		return nil, fmt.Errorf("no cfp.ninja login")
@@ -68,10 +85,7 @@ var cfpConfirmations = func(since time.Time) ([]cfpConfirmed, error) {
 		return nil, err
 	}
 	defer tx.Rollback(context.Background())
-	rows, err := tx.Query(ctx, `SELECT p.id, p.title, p.abstract, p.speakers, p.attendance_confirmed_at, e.name
-		FROM proposals p JOIN events e ON e.id = p.event_id
-		WHERE p.deleted_at IS NULL AND p.attendance_confirmed AND p.attendance_confirmed_at > $1
-		ORDER BY p.attendance_confirmed_at LIMIT 100`, since)
+	rows, err := tx.Query(ctx, cfpSelect+strconv.Itoa(limit), since)
 	if err != nil {
 		return nil, err
 	}
@@ -94,6 +108,213 @@ var cfpConfirmations = func(since time.Time) ([]cfpConfirmed, error) {
 type cfpLog struct {
 	cfpLogMu   sync.Mutex
 	cfpFailLog time.Time
+	cfpProblem string    // why the database refuses the read ("" = it does not), for the page
+	started    time.Time // when this process started, for "no good read since"
+}
+
+// cfpStale: a last good read older than this shows on the Speakers page.
+const cfpStale = 15 * time.Minute
+
+// cfpStartCheck runs the intake's query once at start and says in one line
+// whether the database takes it (2026-12-01: the intake shipped with a login
+// that had no right on the table, and said nothing for 2.5 hours).
+func (s *Server) cfpStartCheck() {
+	if cfpDB() == "" {
+		log.Printf("snort: cfp.ninja: start-up check: no login set, confirmations come by mail only")
+		return
+	}
+	err := cfpProbe()
+	if err == nil {
+		log.Printf("snort: cfp.ninja: start-up check ok: the database takes the intake's query")
+		return
+	}
+	kind := errKind(err)
+	hint := ""
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) {
+		switch pg.Code {
+		case "42501":
+			hint = ": the login has no SELECT right on proposals and events (a GRANT on cfp.ninja's database fixes it)"
+		case "42703", "42P01":
+			hint = ": cfp.ninja's tables changed, the intake's query must follow"
+		}
+		s.cfpLogMu.Lock()
+		s.cfpProblem = "cfp.ninja's database refuses Snort's read (" + kind + "): confirmations come by mail only."
+		s.cfpLogMu.Unlock()
+	}
+	log.Printf("snort: cfp.ninja: START-UP CHECK FAILED (%s)%s; confirmations come by mail only until this is fixed", kind, hint)
+}
+
+// cfpStaleLine is the page's small line about an old read ("" = fresh, or
+// no login set).
+func (s *Server) cfpStaleLine(checked time.Time) string {
+	if cfpDB() == "" {
+		return ""
+	}
+	now := s.now()
+	if checked.IsZero() {
+		if now.Sub(s.started) > cfpStale {
+			return "cfp.ninja: no good read since Snort started"
+		}
+		return ""
+	}
+	age := now.Sub(checked)
+	switch {
+	case age <= cfpStale:
+		return ""
+	case age < 2*time.Hour:
+		return fmt.Sprintf("cfp.ninja: last good read %d minutes ago", int(age/time.Minute))
+	case age < 48*time.Hour:
+		return fmt.Sprintf("cfp.ninja: last good read %d hours ago", int(age/time.Hour))
+	}
+	return fmt.Sprintf("cfp.ninja: last good read %d days ago", int(age/(24*time.Hour)))
+}
+
+// --- Pending and skips ----------------------------------------------------------
+//
+// A confirmation for an event Snort does not list yet (a new event, or the
+// events could not be read) used to be marked seen and was gone for good.
+// It now waits in DataDir/snort/pending.json and is tried again every
+// minute and whenever the event list changes, for pendingKeep; a mail in
+// the same spot is left unseen and read again at the next sweep. Every
+// confirmation or mail that makes no card is counted by reason code in
+// speakers.json ("skips") and logged once, codes and counts only.
+
+const (
+	pendingKeep = 14 * 24 * time.Hour
+	pendingMax  = 200
+)
+
+// Reason codes.
+const (
+	whyUnknownEvent = "unknown-event" // waits on the pending list
+	whyConf42       = "conf42"
+	whyPastEvent    = "past-event"
+	whyNoPeople     = "no-people"
+	whyOnLineup     = "on-lineup"
+	whyNotAForm     = "not-a-submission" // a reply, or a subject that is no form
+	whyHasCard      = "has-card"         // the other source made the card first: the double-check, working as meant
+	whyExpired      = "expired"          // waited pendingKeep, the event never came
+	whyPendingFull  = "pending-full"
+)
+
+type pendingCFP struct {
+	First time.Time    `json:"first"`
+	C     cfpConfirmed `json:"c"`
+}
+
+type pendingState struct {
+	CFP  []pendingCFP         `json:"cfp,omitempty"`
+	Mail map[string]time.Time `json:"mail,omitempty"` // message id -> first seen
+}
+
+func (s *Server) pendingPath() string { return filepath.Join(s.dir, "pending.json") }
+
+// savePendingLocked writes the pending list; the caller holds sp.mu.
+func (s *Server) savePendingLocked() { writeJSON(s.pendingPath(), s.sp.pend) }
+
+// skipLocked counts one confirmation or mail that made no card, and logs it
+// once. The caller holds sp.mu.
+func (s *Server) skipLocked(source, why string) {
+	if s.sp.st.Skips == nil {
+		s.sp.st.Skips = map[string]int{}
+	}
+	key := source + ":" + why
+	s.sp.st.Skips[key]++
+	switch why {
+	case whyHasCard:
+		// not a loss: no line
+	case whyUnknownEvent:
+		log.Printf("snort: speakers: %s kept waiting (%s), %d so far", source, why, s.sp.st.Skips[key])
+	default:
+		log.Printf("snort: speakers: %s not used (%s), %d so far", source, why, s.sp.st.Skips[key])
+	}
+}
+
+// retryPending tries the waiting confirmations again: one whose event is
+// now listed becomes a card (or is settled with its reason), one that
+// waited pendingKeep is dropped with a line.
+func (s *Server) retryPending() {
+	s.sp.mu.Lock()
+	list := append([]pendingCFP(nil), s.sp.pend.CFP...)
+	s.sp.mu.Unlock()
+	if len(list) == 0 {
+		return
+	}
+	var keep []pendingCFP
+	found, added := 0, 0
+	for _, p := range list {
+		t, why := s.cfpCard(p.C)
+		if why == whyUnknownEvent {
+			if s.now().Sub(p.First) > pendingKeep {
+				why = whyExpired
+			} else {
+				keep = append(keep, p)
+				continue
+			}
+		} else {
+			found++
+		}
+		if s.settleCFP(p.C, t, why) {
+			added++
+		}
+	}
+	if len(keep) == len(list) {
+		return
+	}
+	s.sp.mu.Lock()
+	// keep what arrived meanwhile
+	for _, p := range s.sp.pend.CFP {
+		known := false
+		for _, q := range list {
+			known = known || q.C.ID == p.C.ID
+		}
+		if !known {
+			keep = append(keep, p)
+		}
+	}
+	s.sp.pend.CFP = keep
+	s.savePendingLocked()
+	s.saveSpeakersLocked()
+	s.sp.mu.Unlock()
+	if found > 0 {
+		log.Printf("snort: cfp.ninja: %d waiting confirmations found their event, %d new cards", found, added)
+	}
+	if added > 0 {
+		go s.kickSpeakers()
+	}
+}
+
+// settleCFP ends a confirmation: its card goes on the tab (true), or the
+// reason it made none is counted. It is seen from here on.
+func (s *Server) settleCFP(c cfpConfirmed, t *talk, why string) bool {
+	s.sp.mu.Lock()
+	defer s.sp.mu.Unlock()
+	s.sp.st.Seen[cfpTalkID(c.ID)] = true
+	if t != nil {
+		if s.sameTalkLocked(t.EventID, t.People) == nil {
+			s.sp.st.Talks = append(s.sp.st.Talks, t)
+			return true
+		}
+		os.RemoveAll(s.talkDir(t.ID)) // the mail was first: leave its card
+		why = whyHasCard
+	}
+	s.skipLocked("confirmation", why)
+	return false
+}
+
+// eventsChanged: the event list is not what it was. Waiting confirmations
+// are tried at once, and the next mail check looks two weeks back, so a
+// waiting mail is read again.
+func (s *Server) eventsChanged() {
+	s.sp.mu.Lock()
+	waiting := len(s.sp.pend.CFP) + len(s.sp.pend.Mail)
+	s.sp.st.Swept = time.Time{}
+	s.sp.mu.Unlock()
+	if waiting > 0 {
+		log.Printf("snort: speakers: the event list changed, %d waiting confirmations and mails are tried again", waiting)
+	}
+	s.retryPending()
 }
 
 // errKind says what kind of failure it was, and nothing else (no host,
@@ -116,6 +337,7 @@ func cfpTalkID(id uint) string { return fmt.Sprintf("cfp-%d", id) }
 
 // cfpIntake turns new confirmations into cards.
 func (s *Server) cfpIntake() {
+	s.retryPending() // also when the database cannot be read: these are on disk
 	s.sp.mu.Lock()
 	since := s.sp.st.CFPSince
 	s.sp.mu.Unlock()
@@ -135,6 +357,12 @@ func (s *Server) cfpIntake() {
 		}
 		return
 	}
+	s.cfpLogMu.Lock()
+	if s.cfpProblem != "" {
+		s.cfpProblem = ""
+		log.Printf("snort: cfp.ninja: the database takes the read again")
+	}
+	s.cfpLogMu.Unlock()
 	s.sp.mu.Lock()
 	s.sp.st.CFPChecked = s.now()
 	s.sp.mu.Unlock()
@@ -143,21 +371,31 @@ func (s *Server) cfpIntake() {
 		id := cfpTalkID(c.ID)
 		s.sp.mu.Lock()
 		seen := s.sp.st.Seen[id]
+		for _, p := range s.sp.pend.CFP {
+			seen = seen || p.C.ID == c.ID
+		}
 		s.sp.mu.Unlock()
 		if !seen {
-			if t := s.cfpCard(c); t != nil {
+			t, why := s.cfpCard(c)
+			if why == whyUnknownEvent {
+				// Not seen, not lost: it waits on disk for its event.
 				s.sp.mu.Lock()
-				if s.sameTalkLocked(t.EventID, t.People) == nil { // the mail was first: leave its card
-					s.sp.st.Talks = append(s.sp.st.Talks, t)
-					added++
+				if len(s.sp.pend.CFP) < pendingMax {
+					s.sp.pend.CFP = append(s.sp.pend.CFP, pendingCFP{First: s.now(), C: c})
+					s.savePendingLocked()
+					s.skipLocked("confirmation", why)
+				} else {
+					s.sp.st.Seen[id] = true
+					s.skipLocked("confirmation", whyPendingFull)
 				}
 				s.sp.mu.Unlock()
+			} else if s.settleCFP(c, t, why) {
+				added++
 			}
 		}
 		s.sp.mu.Lock()
-		s.sp.st.Seen[id] = true
 		if c.At.After(s.sp.st.CFPSince) {
-			s.sp.st.CFPSince = c.At
+			s.sp.st.CFPSince = c.At // a waiting one is kept whole in pending.json
 		}
 		s.sp.mu.Unlock()
 	}
@@ -170,12 +408,18 @@ func (s *Server) cfpIntake() {
 	}
 }
 
-// cfpCard is the card for a confirmation, or nil when it is not ours (an
-// unknown, past or Conf42 event) or the speakers are already on the lineup.
-func (s *Server) cfpCard(c cfpConfirmed) *talk {
+// cfpCard is the card for a confirmation, or the reason code why it makes
+// none: the event is not listed (yet), is Conf42's or past, nobody is
+// named, or the speakers are already on the lineup.
+func (s *Server) cfpCard(c cfpConfirmed) (*talk, string) {
 	ev, ok := s.eventByName(c.Event)
-	if !ok || ev.Brand == "conf42" || !ev.Upcoming(s.now()) {
-		return nil
+	switch {
+	case !ok:
+		return nil, whyUnknownEvent
+	case ev.Brand == "conf42":
+		return nil, whyConf42
+	case !ev.Upcoming(s.now()):
+		return nil, whyPastEvent
 	}
 	var people []person
 	for _, sp := range c.Speakers {
@@ -184,8 +428,11 @@ func (s *Server) cfpCard(c cfpConfirmed) *talk {
 		}
 		people = append(people, person{Name: strings.TrimSpace(sp.Name), Email: sp.Email, Company: sp.Company, LinkedIn: sp.LinkedIn, Bio: sp.Bio})
 	}
-	if len(people) == 0 || s.onLineup(ev, people) {
-		return nil
+	if len(people) == 0 {
+		return nil, whyNoPeople
+	}
+	if s.onLineup(ev, people) {
+		return nil, whyOnLineup
 	}
 	t := &talk{ID: cfpTalkID(c.ID), Source: "cfpninja", EventID: ev.ID, EventName: ev.Name, Brand: ev.Brand,
 		Title: c.Title, Abstract: c.Abstract, People: people, At: c.At, State: tWaiting, Updated: s.now(), Auto: true}
@@ -202,7 +449,7 @@ func (s *Server) cfpCard(c cfpConfirmed) *talk {
 		}
 		k++
 	}
-	return t
+	return t, ""
 }
 
 // sameTalkLocked finds a card of the same event with the same speakers
