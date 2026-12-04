@@ -264,6 +264,7 @@ func (s *Server) intake(sweep bool) {
 		seen := s.sp.st.Seen[m.ID]
 		s.sp.mu.Unlock()
 		if seen {
+			s.attachConfirmed(m)
 			continue
 		}
 		t, why := s.readSubmission(m)
@@ -316,25 +317,8 @@ func (s *Server) readSubmission(m bridge.SpeakerMessage) (*talk, string) {
 	// A cfp.ninja confirmation is normally already a card, made from
 	// cfp.ninja's database a minute after the click (cfpintake.go): the
 	// mail only double-checks it and gives it its thread for "mark read".
-	if source == "cfpninja" {
-		s.sp.mu.Lock()
-		t := s.sameTalkLocked(ev.ID, people)
-		markNow := false
-		if t != nil && t.Thread == "" {
-			t.Thread, t.MailSeen = m.ThreadID, true
-			markNow = t.State == tDone && t.ReadAt.IsZero()
-			s.saveSpeakersLocked()
-		}
-		s.sp.mu.Unlock()
-		if t != nil {
-			if markNow && s.sp.mail.MarkThreadRead(m.ThreadID) == nil {
-				s.sp.mu.Lock()
-				t.ReadAt = s.now()
-				s.saveSpeakersLocked()
-				s.sp.mu.Unlock()
-			}
-			return nil, "known"
-		}
+	if source == "cfpninja" && s.giveThread(ev.ID, people, m.ThreadID) {
+		return nil, "known"
 	}
 	// Already on the lineup (the website's file or the sheet's tab)?
 	if s.onLineup(ev, people) {
@@ -357,6 +341,57 @@ func (s *Server) readSubmission(m bridge.SpeakerMessage) (*talk, string) {
 		os.WriteFile(filepath.Join(dir, fmt.Sprintf("original-%d", i)), data, 0o600)
 	}
 	return t, ""
+}
+
+// giveThread gives the card of a cfp.ninja confirmation its mail thread (the
+// double-check) and marks the mail read when the card is already done. True
+// when there is such a card.
+func (s *Server) giveThread(eventID string, people []person, thread string) bool {
+	s.sp.mu.Lock()
+	t := s.sameTalkLocked(eventID, people)
+	markNow := false
+	if t != nil && t.Thread == "" && thread != "" {
+		t.Thread, t.MailSeen = thread, true
+		markNow = t.State == tDone && t.ReadAt.IsZero()
+		s.saveSpeakersLocked()
+	}
+	s.sp.mu.Unlock()
+	if t == nil {
+		return false
+	}
+	if markNow && s.sp.mail.MarkThreadRead(thread) == nil {
+		s.sp.mu.Lock()
+		t.ReadAt = s.now()
+		s.saveSpeakersLocked()
+		s.sp.mu.Unlock()
+	}
+	return true
+}
+
+// attachConfirmed: a "Confirmed" mail Snort has already looked at still
+// gives its thread to a cfp.ninja card that has none (cards that lost it to
+// the fault copyBack fixes mend themselves at the next hourly sweep).
+func (s *Server) attachConfirmed(m bridge.SpeakerMessage) {
+	s.sp.mu.Lock()
+	need := false
+	for _, t := range s.sp.st.Talks {
+		need = need || t.Source == "cfpninja" && t.Thread == "" && t.State != tSkipped
+	}
+	s.sp.mu.Unlock()
+	if !need {
+		return
+	}
+	source, _, evName, ok := parseSubject(m.Subject)
+	if !ok || source != "cfpninja" {
+		return
+	}
+	ev, ok := s.eventByName(evName)
+	if !ok {
+		return
+	}
+	if _, _, people := parseBody(m.Text); len(people) > 0 {
+		s.giveThread(ev.ID, people, m.ThreadID)
+	}
 }
 
 func (s *Server) eventByName(name string) (Event, bool) {
@@ -692,7 +727,7 @@ func (s *Server) step(id string) bool {
 	}
 	// Keep what the step learned (the step works on a copy).
 	keep := t.State
-	*t = cp
+	copyBack(t, cp)
 	t.State = keep
 	t.Note = note
 	t.Updated = s.now()
@@ -736,7 +771,7 @@ func (s *Server) earlyHeadshot(id string) {
 	if t == nil || t.State != tWaiting {
 		return // skipped or added meanwhile
 	}
-	*t = cp
+	copyBack(t, cp)
 	t.State, t.Updated = tWaiting, s.now()
 	if next != "" {
 		t.FailSince = time.Time{}
@@ -759,6 +794,24 @@ func (s *Server) earlyHeadshot(id string) {
 		t.Step, t.Note = "headshot", strings.TrimSpace(names+note)
 	}
 	s.saveSpeakersLocked()
+}
+
+// copyBack puts a step's copy of a talk back, keeping what the mail intake
+// wrote meanwhile. A step can run for minutes (GitHub, the pictures) and the
+// "Confirmed" mail lands in that time: writing the whole copy back wiped the
+// thread it had just given the card, and the mail, already seen, never came
+// again (2026-12: both cfp.ninja cards on file had no thread).
+func copyBack(t *talk, cp talk) {
+	thread, seen, read := t.Thread, t.MailSeen, t.ReadAt
+	*t = cp
+	if t.Thread == "" && thread != "" {
+		t.Thread = thread
+		log.Printf("snort: speakers: a card kept the mail thread it got during a step")
+	}
+	t.MailSeen = t.MailSeen || seen
+	if t.ReadAt.IsZero() {
+		t.ReadAt = read
+	}
 }
 
 // inHeadshot: the talk's headshot is being made (after Add, or early).

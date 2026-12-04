@@ -203,8 +203,9 @@ func (f *fakeSheet) AppendTalk(id string, cells map[string]string) (int, error) 
 func (f *fakeSheet) SheetReady() string { return "" }
 
 type fakeRaw struct {
-	mu    sync.Mutex
-	saved map[string][]byte
+	mu     sync.Mutex
+	saved  map[string][]byte
+	onFind func() // runs in the middle of a headshot step
 }
 
 func (f *fakeRaw) SaveRaw(brand, name string, data []byte) error {
@@ -214,6 +215,9 @@ func (f *fakeRaw) SaveRaw(brand, name string, data []byte) error {
 	return nil
 }
 func (f *fakeRaw) FindRaw(name string) ([]byte, bool, error) {
+	if f.onFind != nil {
+		f.onFind()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	d, ok := f.saved[name]

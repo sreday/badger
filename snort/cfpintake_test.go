@@ -125,3 +125,50 @@ func TestCFPSkippedStaysSkipped(t *testing.T) {
 		t.Fatalf("cards: %d", n)
 	}
 }
+
+// The "Confirmed" mail lands while the card's headshot step is running (the
+// step works on a copy for seconds to minutes): the thread it gives the card
+// must survive the step's write-back. It was wiped, and the mail, already
+// seen, never came again.
+func TestCFPMailDuringAStepKeepsItsThread(t *testing.T) {
+	s, _, mail, _, raw, _ := speakerWorld(t)
+	old := cfpConfirmations
+	defer func() { cfpConfirmations = old }()
+	cfpConfirmations = func(time.Time) ([]cfpConfirmed, error) { return []cfpConfirmed{fakeConfirmation(s)}, nil }
+	s.cfpIntake()
+	mail.files["att1"] = []byte("mail photo")
+	mail.msgs = []bridge.SpeakerMessage{confirmedMail(s, "m12")}
+	once := false
+	raw.onFind = func() {
+		if !once {
+			once = true
+			s.intake(true)
+		}
+	}
+	s.earlyHeadshot("cfp-4242")
+	if !once {
+		t.Fatal("the step never reached the middle")
+	}
+	list := talksOf(s, "SREday Testville 2027 Q1")
+	if len(list) != 1 || list[0].Thread != "th-m12" || !list[0].MailSeen {
+		t.Fatalf("the step wiped the mail's thread: %d cards, thread %q", len(list), list[0].Thread)
+	}
+}
+
+// A card that lost its thread before the fix gets it back from the mail
+// Snort has already seen, at the next sweep.
+func TestCFPCardWithoutThreadMendsItself(t *testing.T) {
+	s, _, mail, _, _, _ := speakerWorld(t)
+	old := cfpConfirmations
+	defer func() { cfpConfirmations = old }()
+	cfpConfirmations = func(time.Time) ([]cfpConfirmed, error) { return []cfpConfirmed{fakeConfirmation(s)}, nil }
+	s.cfpIntake()
+	mail.msgs = []bridge.SpeakerMessage{confirmedMail(s, "m13")}
+	s.sp.mu.Lock()
+	s.sp.st.Seen["m13"] = true // looked at, thread lost
+	s.sp.mu.Unlock()
+	s.intake(true)
+	if list := talksOf(s, "SREday Testville 2027 Q1"); len(list) != 1 || list[0].Thread != "th-m13" {
+		t.Fatalf("the card did not get its thread back")
+	}
+}
