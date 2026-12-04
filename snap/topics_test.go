@@ -8,7 +8,7 @@ import (
 )
 
 func TestTopics(t *testing.T) {
-	s, err := New(Config{Base: "/snap", DataDir: t.TempDir(), AdminPassword: "pw", Account: "mark@sreday.com", Every: time.Hour, TZ: "Europe/London",
+	s, err := testNew(t, Config{Base: "/snap", DataDir: t.TempDir(), AdminPassword: "pw", Account: "mark@sreday.com", Every: time.Hour, TZ: "Europe/London",
 		TeamDomains: []string{"sreday.com"}})
 	if err != nil {
 		t.Fatal(err)

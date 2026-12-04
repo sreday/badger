@@ -202,6 +202,10 @@ type Server struct {
 	getGuests  func(id, key string) ([]luma.Guest, error) // tests replace Luma
 
 	jobs         ledger                                                  // every draft Claude was asked for (jobs.go)
+	bg           sync.WaitGroup                                          // background work Close waits for (spawn)
+	done         chan struct{}                                           // closed by Close: no new background work
+	closeOnce    sync.Once
+	bgMu         sync.Mutex // guards done and joining bg
 	outbox       outbox                                                  // the gate for mail Snap sends by itself (outbox.go)
 	listSponsors func(repos []string) (map[string][]sites.Sponsor, error) // tests replace the event pages
 }
@@ -271,6 +275,7 @@ func New(cfg Config) (*Server, error) {
 		kick:     make(chan struct{}, 1),
 		excerpts: map[string]cached{},
 		fireBase: fireURL,
+		done:     make(chan struct{}),
 		draftGap: draftLookGap,
 	}
 	if s.google, err = NewGoogle(cfg.ClientID, cfg.ClientSecret, dir); err != nil {
@@ -307,6 +312,50 @@ func New(cfg Config) (*Server, error) {
 	// no budget = always low stakes for sponsors: the sponsor cards that are not low yet
 	s.rereadWhere("2026-11-14-nobudget", func(t *Thread) bool { return t.Category == "sponsors" && t.Priority != "low" })
 	return s, nil
+}
+
+// hold joins the background work Close waits for. False: Snap was closed,
+// start nothing. A true hold is ended with s.bg.Done().
+func (s *Server) hold() bool {
+	s.bgMu.Lock()
+	defer s.bgMu.Unlock()
+	select {
+	case <-s.done:
+		return false
+	default:
+	}
+	s.bg.Add(1)
+	return true
+}
+
+// spawn runs f in the background as a named step: Close waits for it, and
+// so does a restart of the server. After Close, or once the server is
+// stopping, nothing new starts.
+func (s *Server) spawn(step string, f func()) {
+	if !s.hold() {
+		return
+	}
+	if !web.JobStart(step) { // the server is stopping
+		s.bg.Done()
+		return
+	}
+	go func() {
+		defer s.bg.Done()
+		defer web.JobDone(step) // a restart waits for it (web.Life)
+		f()
+	}()
+}
+
+// Close stops Snap's own background work (the draft jobs' loop, fixes and
+// lists in the making) and waits until it has finished: after it returns,
+// nothing writes to the data folder any more. Tests call it before their
+// folder is removed; the running server stops through web.Life instead,
+// which waits for a step in flight.
+func (s *Server) Close() {
+	s.bgMu.Lock()
+	s.closeOnce.Do(func() { close(s.done) })
+	s.bgMu.Unlock()
+	s.bg.Wait()
 }
 
 // loadToken reads the routine's bearer token, made on first start. It's
@@ -417,7 +466,7 @@ func (s *Server) Sync(ctx context.Context) RunInfo {
 	data, _ := json.Marshal(s.runs)
 	s.mu.Unlock()
 	os.WriteFile(filepath.Join(s.dir, "runs.json"), data, 0o600)
-	go s.retryFixes() // fixes that wait for the website
+	s.spawn("snap: fixes", s.retryFixes) // fixes that wait for the website
 	return run
 }
 
@@ -735,11 +784,11 @@ func (s *Server) handleAnswers(w http.ResponseWriter, r *http.Request) {
 		applied++
 	}
 	if len(jobs) > 0 {
-		go func() {
+		s.spawn("snap: fixes", func() {
 			for _, j := range jobs {
 				s.runFixes(j)
 			}
-		}()
+		})
 	}
 	s.budget().Answer(applied, stale+unknown)
 	learnt := s.applyStyle(in.Style)

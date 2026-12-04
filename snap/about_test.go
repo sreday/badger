@@ -13,7 +13,7 @@ import (
 func TestCompanyAboutOnCard(t *testing.T) {
 	dir := t.TempDir()
 	cfg := Config{Base: "/snap", DataDir: dir, AdminPassword: "pw", Account: "mark@sreday.com", Every: time.Hour, TZ: "Europe/London"}
-	s, err := New(cfg)
+	s, err := testNew(t, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestCompanyAboutOnCard(t *testing.T) {
 	}
 	// A later background check without the sentence keeps it.
 	answer(map[string]any{"company_facts": "NYC HQ; 400 people."})
-	s2, err := New(cfg)
+	s2, err := testNew(t, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -277,18 +277,23 @@ func (s *Server) kickJobs() {
 		l.mu.Unlock()
 		return
 	}
+	if !s.hold() {
+		l.mu.Unlock()
+		return // closed: nothing new starts
+	}
 	l.looping = true
 	l.mu.Unlock()
 	go func() {
+		defer s.bg.Done()
 		stop := func() {
 			l.mu.Lock()
 			l.looping = false
 			l.mu.Unlock()
 		}
 		for {
-			// The server is stopping: the loop ends between steps. The jobs
-			// are on disk; the next start carries on.
-			if !web.Sleep(s.draftGap) || !web.JobStart("snap: draft jobs") {
+			// The server is stopping, or this Snap was closed: the loop ends
+			// between steps. The jobs are on disk; the next start carries on.
+			if !s.rest(s.draftGap) || !web.JobStart("snap: draft jobs") {
 				stop()
 				return
 			}
@@ -303,6 +308,20 @@ func (s *Server) kickJobs() {
 			l.mu.Unlock()
 		}
 	}()
+}
+
+// rest waits for d. False: the server is stopping or Snap was closed.
+func (s *Server) rest(d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return true
+	case <-s.done:
+		return false
+	case <-web.Context().Done():
+		return false
+	}
 }
 
 // pumpDrafts is the reconciler under its old name: the minute's tick calls it.

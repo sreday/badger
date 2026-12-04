@@ -389,12 +389,12 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 	if a >= 0 && a < len(t.Actions) {
 		s.recordPick("option", "", &t, a+1)
 	}
-	go func() {
+	s.spawn("snap: list", func() {
 		if err := s.askExport(id, true); err != nil {
 			log.Printf("Snap: anonymized list: %v", err)
 			s.failExport(id, err.Error())
 		}
-	}()
+	})
 	back(w, r)
 }
 

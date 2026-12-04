@@ -315,7 +315,7 @@ func TestSyncEndToEnd(t *testing.T) {
 	gm := fakeGmail(t, threads, history)
 	defer gm.Close()
 
-	s, err := New(Config{Base: "/snap", DataDir: t.TempDir(), AdminPassword: "pw", Account: "mark@sreday.com",
+	s, err := testNew(t, Config{Base: "/snap", DataDir: t.TempDir(), AdminPassword: "pw", Account: "mark@sreday.com",
 		Every: time.Hour, TeamDomains: team, TZ: "Europe/London"})
 	if err != nil {
 		t.Fatal(err)
@@ -452,7 +452,7 @@ func TestCalendarAndReactionsAreNotReplies(t *testing.T) {
 
 func TestMoveByHand(t *testing.T) {
 	now := time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC)
-	s, err := New(Config{Base: "/snap", DataDir: t.TempDir(), AdminPassword: "pw", Account: "mark@sreday.com", Every: time.Hour, TeamDomains: team, TZ: "Europe/London"})
+	s, err := testNew(t, Config{Base: "/snap", DataDir: t.TempDir(), AdminPassword: "pw", Account: "mark@sreday.com", Every: time.Hour, TeamDomains: team, TZ: "Europe/London"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -524,7 +524,7 @@ func TestDraftReply(t *testing.T) {
 	}))
 	defer fire.Close()
 
-	s, err := New(Config{Base: "/snap", DataDir: t.TempDir(), AdminPassword: "pw", Account: "mark@sreday.com", Every: time.Hour, TeamDomains: team, TZ: "Europe/London",
+	s, err := testNew(t, Config{Base: "/snap", DataDir: t.TempDir(), AdminPassword: "pw", Account: "mark@sreday.com", Every: time.Hour, TeamDomains: team, TZ: "Europe/London",
 		DraftRoutine: "trig_draft", DraftToken: "sk-ant-oat01-x"})
 	if err != nil {
 		t.Fatal(err)
@@ -594,7 +594,7 @@ func TestDraftReply(t *testing.T) {
 
 func TestMarkAs(t *testing.T) {
 	now := time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC)
-	s, err := New(Config{Base: "/snap", DataDir: t.TempDir(), AdminPassword: "pw", Account: "mark@sreday.com", Every: time.Hour, TZ: "Europe/London"})
+	s, err := testNew(t, Config{Base: "/snap", DataDir: t.TempDir(), AdminPassword: "pw", Account: "mark@sreday.com", Every: time.Hour, TZ: "Europe/London"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -685,7 +685,7 @@ func TestDraftClicksTogetherFireOnce(t *testing.T) {
 	}))
 	defer fire.Close()
 
-	s, err := New(Config{Base: "/snap", DataDir: t.TempDir(), AdminPassword: "pw", Account: "mark@sreday.com", Every: time.Hour, TeamDomains: team, TZ: "Europe/London",
+	s, err := testNew(t, Config{Base: "/snap", DataDir: t.TempDir(), AdminPassword: "pw", Account: "mark@sreday.com", Every: time.Hour, TeamDomains: team, TZ: "Europe/London",
 		DraftRoutine: "trig_draft", DraftToken: "sk-ant-oat01-x"})
 	if err != nil {
 		t.Fatal(err)

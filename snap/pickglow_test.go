@@ -95,7 +95,7 @@ func pickServer(t *testing.T, now *time.Time, fired *atomic.Int32) (*Server, htt
 		json.NewEncoder(w).Encode(map[string]any{"id": strings.TrimPrefix(r.URL.Path, "/threads/"), "historyId": "1", "messages": []any{}})
 	}))
 	t.Cleanup(gm.Close)
-	s, err := New(Config{Base: "/snap", DataDir: t.TempDir(), AdminPassword: "pw", Account: "mark@sreday.com", Every: time.Hour, TZ: "Europe/London",
+	s, err := testNew(t, Config{Base: "/snap", DataDir: t.TempDir(), AdminPassword: "pw", Account: "mark@sreday.com", Every: time.Hour, TZ: "Europe/London",
 		DraftRoutine: "trig_draft", DraftToken: "sk-ant-oat01-x"})
 	if err != nil {
 		t.Fatal(err)

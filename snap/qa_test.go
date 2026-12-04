@@ -32,7 +32,7 @@ func TestQuickQuestion(t *testing.T) {
 		w.Write([]byte(`{"type":"routine_fire"}`))
 	}))
 	defer fire.Close()
-	s, err := New(Config{Base: "/snap", DataDir: t.TempDir(), AdminPassword: "pw", Account: "mark@sreday.com", Every: time.Hour, TeamDomains: team, TZ: "Europe/London"})
+	s, err := testNew(t, Config{Base: "/snap", DataDir: t.TempDir(), AdminPassword: "pw", Account: "mark@sreday.com", Every: time.Hour, TeamDomains: team, TZ: "Europe/London"})
 	if err != nil {
 		t.Fatal(err)
 	}

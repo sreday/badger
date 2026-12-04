@@ -85,7 +85,7 @@ func TestTuningFromPicks(t *testing.T) {
 		t.Errorf("no word on the repeated misses: %q", notes)
 	}
 	// It all survives a restart.
-	s2, err := New(s.cfg)
+	s2, err := testNew(t, s.cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestChatAndEnrich(t *testing.T) {
 		w.Write([]byte(`{"type":"routine_fire"}`))
 	}))
 	defer fire.Close()
-	s, err := New(Config{Base: "/snap", DataDir: t.TempDir(), AdminPassword: "pw", Account: "mark@sreday.com", Every: time.Hour, TeamDomains: team, TZ: "Europe/London"})
+	s, err := testNew(t, Config{Base: "/snap", DataDir: t.TempDir(), AdminPassword: "pw", Account: "mark@sreday.com", Every: time.Hour, TeamDomains: team, TZ: "Europe/London"})
 	if err != nil {
 		t.Fatal(err)
 	}

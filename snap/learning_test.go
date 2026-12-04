@@ -9,7 +9,7 @@ import (
 
 func TestLearning(t *testing.T) {
 	dir := t.TempDir()
-	s, err := New(Config{Base: "/snap", DataDir: dir, AdminPassword: "pw", Account: "mark@sreday.com", Every: time.Hour, TZ: "Europe/London"})
+	s, err := testNew(t, Config{Base: "/snap", DataDir: dir, AdminPassword: "pw", Account: "mark@sreday.com", Every: time.Hour, TZ: "Europe/London"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func TestLearning(t *testing.T) {
 		t.Fatalf("context: %s", ctx)
 	}
 	// Both survive a restart.
-	s2, err := New(Config{Base: "/snap", DataDir: dir, AdminPassword: "pw", Account: "mark@sreday.com", Every: time.Hour, TZ: "Europe/London"})
+	s2, err := testNew(t, Config{Base: "/snap", DataDir: dir, AdminPassword: "pw", Account: "mark@sreday.com", Every: time.Hour, TZ: "Europe/London"})
 	if err != nil {
 		t.Fatal(err)
 	}

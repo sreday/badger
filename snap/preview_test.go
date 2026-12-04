@@ -19,7 +19,7 @@ func TestPreview(t *testing.T) {
 	if os.Getenv("SNAP_BUSY") != "" {
 		busy = now
 	}
-	s, err := New(Config{Base: "/snap", DataDir: t.TempDir(), AdminPassword: "pw", Account: "mark@sreday.com", Every: time.Hour, TZ: "Europe/London", DraftRoutine: "trig_x", DraftToken: "x"})
+	s, err := testNew(t, Config{Base: "/snap", DataDir: t.TempDir(), AdminPassword: "pw", Account: "mark@sreday.com", Every: time.Hour, TZ: "Europe/London", DraftRoutine: "trig_x", DraftToken: "x"})
 	if err != nil {
 		t.Fatal(err)
 	}

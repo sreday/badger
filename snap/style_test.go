@@ -49,7 +49,7 @@ func TestStyleFromSends(t *testing.T) {
 	}))
 	defer fire.Close()
 
-	s, err := New(Config{Base: "/snap", DataDir: t.TempDir(), AdminPassword: "pw", Account: "mark@sreday.com", Every: time.Hour, TZ: "Europe/London",
+	s, err := testNew(t, Config{Base: "/snap", DataDir: t.TempDir(), AdminPassword: "pw", Account: "mark@sreday.com", Every: time.Hour, TZ: "Europe/London",
 		DraftRoutine: "trig_draft", DraftToken: "sk-ant-oat01-x"})
 	if err != nil {
 		t.Fatal(err)
@@ -125,7 +125,7 @@ func TestStyleFromSends(t *testing.T) {
 		t.Fatalf("block: %s", b)
 	}
 	// It survives a restart.
-	s2, err := New(Config{Base: "/snap", DataDir: s.cfg.DataDir, AdminPassword: "pw", Account: "mark@sreday.com", Every: time.Hour, TZ: "Europe/London"})
+	s2, err := testNew(t, Config{Base: "/snap", DataDir: s.cfg.DataDir, AdminPassword: "pw", Account: "mark@sreday.com", Every: time.Hour, TZ: "Europe/London"})
 	if err != nil {
 		t.Fatal(err)
 	}

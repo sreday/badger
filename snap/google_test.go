@@ -31,7 +31,7 @@ func TestGoogleConnect(t *testing.T) {
 	}))
 	defer google.Close()
 	dir := t.TempDir()
-	s, err := New(Config{Base: "/snap", DataDir: dir, AdminPassword: "pw", Account: "mark@sreday.com", PublicURL: "https://scan.sreday.com",
+	s, err := testNew(t, Config{Base: "/snap", DataDir: dir, AdminPassword: "pw", Account: "mark@sreday.com", PublicURL: "https://scan.sreday.com",
 		ClientID: "cid", ClientSecret: "cs", Every: time.Hour, TZ: "UTC"})
 	if err != nil {
 		t.Fatal(err)

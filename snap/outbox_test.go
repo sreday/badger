@@ -49,7 +49,7 @@ func TestOutboxOneDraftOneJob(t *testing.T) {
 		}
 	}
 	// The claim is on disk: a restart does not hand the draft to the other job.
-	s2, err := New(r.s.cfg)
+	s2, err := testNew(t, r.s.cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestOutboxDailyCap(t *testing.T) {
 	if rule := try(s, "4"); rule != "daily cap" || sent != 3 {
 		t.Fatalf("the fourth: %q, sent %d", rule, sent)
 	}
-	s2, err := New(s.cfg) // a restart does not reset the day
+	s2, err := testNew(t, s.cfg) // a restart does not reset the day
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func TestOutboxSwitch(t *testing.T) {
 	if len(r.sent) != 0 || r.s.composes[0].Hold != "switched off" {
 		t.Fatalf("sent %d, %+v", len(r.sent), r.s.composes[0])
 	}
-	if s2, err := New(r.s.cfg); err != nil || s2.OutboxOn() {
+	if s2, err := testNew(t, r.s.cfg); err != nil || s2.OutboxOn() {
 		t.Fatalf("off should survive a restart: %v", err)
 	}
 	// A waiting draft sent on another tool's behalf goes through the same switch.

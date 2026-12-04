@@ -44,7 +44,7 @@ func TestDraftInAnotherThread(t *testing.T) {
 		}
 	}))
 	defer gm.Close()
-	s, err := New(Config{Base: "/snap", DataDir: t.TempDir(), AdminPassword: "pw", Account: "mark@sreday.com", Every: time.Hour, TZ: "Europe/London",
+	s, err := testNew(t, Config{Base: "/snap", DataDir: t.TempDir(), AdminPassword: "pw", Account: "mark@sreday.com", Every: time.Hour, TZ: "Europe/London",
 		DraftRoutine: "trig_draft", DraftToken: "sk-ant-oat01-x"})
 	if err != nil {
 		t.Fatal(err)

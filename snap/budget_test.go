@@ -239,7 +239,7 @@ func TestDailyCapOnSelfStarts(t *testing.T) {
 	for i := 0; i < 24*10; i++ { // every 6 minutes: a restart, and fresh mail that no run settles
 		at := day.Add(time.Duration(i) * 6 * time.Minute)
 		var err error
-		s, err = New(Config{Base: "/snap", DataDir: dir, AdminPassword: "pw", Account: "mark@sreday.com", Every: time.Hour, TeamDomains: team, TZ: "Europe/London"})
+		s, err = testNew(t, Config{Base: "/snap", DataDir: dir, AdminPassword: "pw", Account: "mark@sreday.com", Every: time.Hour, TeamDomains: team, TZ: "Europe/London"})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -78,7 +78,7 @@ func newJobRig(t *testing.T) *jobRig {
 
 // server starts Snap on the rig's data folder: called again, it is a restart.
 func (r *jobRig) server() *Server {
-	s, err := New(r.cfg)
+	s, err := testNew(r.t, r.cfg)
 	if err != nil {
 		r.t.Fatal(err)
 	}
