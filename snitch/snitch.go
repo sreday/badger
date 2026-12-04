@@ -172,9 +172,9 @@ func (s *Server) Start() {
 		}
 	}()
 	go func() {
-		for web.JobStart() { // a step that saves: a stop waits for it
+		for web.JobStart("snitch: tick") { // a step that saves: a stop waits for it
 			s.tick()
-			web.JobDone()
+			web.JobDone("snitch: tick")
 			if !web.Sleep(10 * time.Minute) {
 				return
 			}

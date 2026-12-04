@@ -26,11 +26,11 @@ const (
 
 // loop syncs every pollEvery, and straight away when "Sync now" is pressed.
 func (s *Server) loop() {
-	for web.JobStart() { // false: the server is stopping
+	for web.JobStart("snoop: sync") { // false: the server is stopping
 		if err := s.syncOnce(); err != nil && !errors.Is(err, ErrNotConnected) {
 			log.Printf("Snoop sync: %v", err)
 		}
-		web.JobDone()
+		web.JobDone("snoop: sync")
 		t := time.NewTimer(s.nextPoll(s.now()))
 		select {
 		case <-t.C:

@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/sreday/badger/web"
 )
 
 // Event feeds: public speaker lists that conferences publish. Claude finds
@@ -248,7 +250,9 @@ func (s *Server) readSources(force bool) {
 			src.Err = clip(err.Error(), 120)
 			s.mu.Unlock()
 		}
-		time.Sleep(s.pause)
+		if !web.Sleep(s.pause) { // the server is stopping: what was read so far is kept
+			break
+		}
 	}
 	s.mu.Lock()
 	gone := 0

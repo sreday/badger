@@ -335,11 +335,11 @@ func (s *Server) Start() {
 			case <-web.Context().Done(): // the server is stopping
 				return
 			}
-			if !web.JobStart() {
+			if !web.JobStart("snap: mail read") {
 				return
 			}
 			s.Sync(context.Background())
-			web.JobDone()
+			web.JobDone("snap: mail read")
 			timer.Reset(s.cfg.Every)
 		}
 	}()
@@ -352,9 +352,9 @@ func (s *Server) Start() {
 		if every <= 0 {
 			every = time.Minute
 		}
-		for web.JobStart() {
+		for web.JobStart("snap: fast lane") {
 			s.syncRecent(context.Background())
-			web.JobDone()
+			web.JobDone("snap: fast lane")
 			if !web.Sleep(every) {
 				return
 			}

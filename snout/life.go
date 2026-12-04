@@ -6,6 +6,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/sreday/badger/web"
@@ -38,11 +39,16 @@ func serve(life *web.Life, ln net.Listener, h http.Handler, stop <-chan struct{}
 	case <-stop:
 	}
 	began := time.Now()
-	log.Printf("stopping: no new background work, waiting for what is in flight")
 	life.Stop()
+	if running := life.Running(); len(running) > 0 {
+		log.Printf("stopping: no new background work, waiting for: %s", strings.Join(running, "; "))
+	} else {
+		log.Printf("stopping: no new background work, none in flight")
+	}
 	cut := !life.Wait(jobs)
+	left := strings.Join(life.Running(), "; ")
 	if cut {
-		log.Printf("stopping: background work still running after %s, not waiting longer", jobs)
+		log.Printf("stopping: still running after %s, not waiting longer: %s", jobs, left)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), reqs)
 	defer cancel()
@@ -54,7 +60,7 @@ func serve(life *web.Life, ln net.Listener, h http.Handler, stop <-chan struct{}
 		return err
 	}
 	if cut {
-		log.Printf("stopped in %s; a background step was cut off", time.Since(began).Round(time.Millisecond))
+		log.Printf("stopped in %s; cut off: %s", time.Since(began).Round(time.Millisecond), left)
 	} else {
 		log.Printf("stopped cleanly in %s", time.Since(began).Round(time.Millisecond))
 	}

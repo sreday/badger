@@ -206,7 +206,7 @@ func (s *Server) startSpeakers() {
 			return
 		}
 		var rechecked time.Time
-		for web.JobStart() { // false: the server is stopping
+		for web.JobStart("snort: speaker intake") { // false: the server is stopping
 			s.cfpIntake()
 			s.intake(false)
 			s.testInbox()
@@ -214,16 +214,16 @@ func (s *Server) startSpeakers() {
 				s.dropListed()
 				rechecked = s.now()
 			}
-			web.JobDone()
+			web.JobDone("snort: speaker intake")
 			if !web.Sleep(time.Minute) {
 				return
 			}
 		}
 	}()
 	go func() {
-		for web.JobStart() {
+		for web.JobStart("snort: speaker steps") {
 			s.runSteps()
-			web.JobDone()
+			web.JobDone("snort: speaker steps")
 			select {
 			case <-s.sp.kick:
 			case <-time.After(30 * time.Second):

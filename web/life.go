@@ -2,6 +2,8 @@ package web
 
 import (
 	"context"
+	"sort"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -14,9 +16,9 @@ import (
 //
 // A loop whose step saves something looks like this:
 //
-//	for web.JobStart() {
+//	for web.JobStart("snap: mail read") {
 //		step()
-//		web.JobDone()
+//		web.JobDone("snap: mail read")
 //		if !web.Sleep(time.Minute) {
 //			return
 //		}
@@ -24,7 +26,9 @@ import (
 //
 // A loop that only re-reads something (an events list, a guest list) uses
 // Sleep alone: it ends between steps, and a stop does not wait for a read
-// that can simply be done again.
+// that can simply be done again. A waited step must be short (seconds):
+// a long one holds every restart for the full limit, and the stop log
+// names it (tool and step, nothing else).
 type Life struct {
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -32,6 +36,7 @@ type Life struct {
 	mu      sync.Mutex
 	stopped bool
 	jobs    sync.WaitGroup
+	names   map[string]int // the steps in flight, by name
 }
 
 func NewLife() *Life {
@@ -47,19 +52,47 @@ var Main = NewLife()
 func (l *Life) Context() context.Context { return l.ctx }
 
 // JobStart joins the jobs the server waits for when it stops. False: the
-// server is stopping, do not start (and do not call JobDone).
-func (l *Life) JobStart() bool {
+// server is stopping, do not start (and do not call JobDone). The name is
+// "tool: step" and goes to the log when a stop has to wait for it: no
+// private data in it.
+func (l *Life) JobStart(name string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.stopped {
 		return false
 	}
 	l.jobs.Add(1)
+	if l.names == nil {
+		l.names = map[string]int{}
+	}
+	l.names[name]++
 	return true
 }
 
-// JobDone ends what a true JobStart began.
-func (l *Life) JobDone() { l.jobs.Done() }
+// JobDone ends what a true JobStart with the same name began.
+func (l *Life) JobDone(name string) {
+	l.mu.Lock()
+	if l.names[name]--; l.names[name] <= 0 {
+		delete(l.names, name)
+	}
+	l.mu.Unlock()
+	l.jobs.Done()
+}
+
+// Running names the steps in flight, sorted, for the stop log.
+func (l *Life) Running() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := make([]string, 0, len(l.names))
+	for name, n := range l.names {
+		if n > 1 {
+			name += " x" + strconv.Itoa(n)
+		}
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out
+}
 
 // Sleep rests for d. False: the server is stopping, the loop should end.
 func (l *Life) Sleep(d time.Duration) bool {
@@ -95,8 +128,8 @@ func (l *Life) Wait(limit time.Duration) bool {
 
 // The running server's Life, for the tools' loops.
 func Context() context.Context   { return Main.Context() }
-func JobStart() bool             { return Main.JobStart() }
-func JobDone()                   { Main.JobDone() }
+func JobStart(name string) bool  { return Main.JobStart(name) }
+func JobDone(name string)        { Main.JobDone(name) }
 func Sleep(d time.Duration) bool { return Main.Sleep(d) }
 
 // TryLocker is a sync.Mutex or sync.RWMutex.

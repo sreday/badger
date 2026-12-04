@@ -230,7 +230,7 @@ func (s *Server) Start() {
 		}
 	}()
 	go func() {
-		for web.JobStart() { // a step that saves: a stop waits for it
+		for {
 			s.mu.Lock()
 			now := s.now().UTC()
 			feeds := now.Hour() >= daily0-1 && s.feedsDay != now.Format(dayFmt) // from 04:00 UTC: every feed read again before the day's jobs
@@ -239,13 +239,19 @@ func (s *Server) Start() {
 			}
 			s.mu.Unlock()
 			if feeds {
+				// Minutes long (every source, a pause between each) and it runs after
+				// every start: a re-read, so a stop does not wait for it. It held each
+				// restart for the full 20 s until 2026-12-04.
 				s.readSources(true)
+			}
+			if !web.JobStart("snore: due jobs") { // a step that saves: a stop waits for it
+				return
 			}
 			s.mu.Lock()
 			s.dueJobs(s.now())
 			s.dueSponsorJobs(s.now())
 			s.mu.Unlock()
-			web.JobDone()
+			web.JobDone("snore: due jobs")
 			if !web.Sleep(10 * time.Minute) {
 				return
 			}

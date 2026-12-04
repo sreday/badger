@@ -9,20 +9,20 @@ import (
 
 func TestLifeStopsLoopsAndWaitsForJobs(t *testing.T) {
 	l := NewLife()
-	if !l.JobStart() {
+	if !l.JobStart("test: step") {
 		t.Fatal("a job must start while the server runs")
 	}
 	finished := make(chan struct{})
 	go func() {
 		time.Sleep(100 * time.Millisecond) // a step in flight
 		close(finished)
-		l.JobDone()
+		l.JobDone("test: step")
 	}()
 	slept := make(chan bool, 1)
 	go func() { slept <- l.Sleep(time.Hour) }()
 
 	l.Stop()
-	if l.JobStart() {
+	if l.JobStart("test: late") {
 		t.Fatal("a job started after Stop")
 	}
 	select {
@@ -48,8 +48,14 @@ func TestLifeStopsLoopsAndWaitsForJobs(t *testing.T) {
 
 func TestLifeWaitGivesUpOnAStuckJob(t *testing.T) {
 	l := NewLife()
-	l.JobStart() // never done
+	l.JobStart("test: stuck") // never done
+	l.JobStart("test: stuck")
+	l.JobStart("test: quick")
+	l.JobDone("test: quick")
 	l.Stop()
+	if got := l.Running(); len(got) != 1 || got[0] != "test: stuck x2" {
+		t.Fatalf("Running = %v, want the stuck step named once with its count", got)
+	}
 	start := time.Now()
 	if l.Wait(50 * time.Millisecond) {
 		t.Fatal("Wait said all done with a job still running")

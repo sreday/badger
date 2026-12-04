@@ -1,12 +1,16 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -161,19 +165,19 @@ func TestServeStopsGently(t *testing.T) {
 	}()
 	<-inRequest
 
-	if !life.JobStart() {
+	if !life.JobStart("test: step") {
 		t.Fatal("a job must start before the stop")
 	}
 	var jobFinished atomic.Bool
 	go func() {
 		time.Sleep(200 * time.Millisecond)
 		jobFinished.Store(true)
-		life.JobDone()
+		life.JobDone("test: step")
 	}()
 
 	close(stop) // SIGTERM
 	<-life.Context().Done()
-	if life.JobStart() {
+	if life.JobStart("test: late") {
 		t.Fatal("a new job started after the stop was asked for")
 	}
 	select {
@@ -220,5 +224,30 @@ func TestServeGivesUpOnAStuckRequest(t *testing.T) {
 	case <-served:
 	case <-time.After(3 * time.Second):
 		t.Fatal("serve waited past its limits")
+	}
+}
+
+// A step that does not end in time is named in the stop log (tool and step),
+// so the journal says what held a restart.
+func TestServeNamesTheStepItCutsOff(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	defer log.SetOutput(os.Stderr)
+	life := web.NewLife()
+	life.JobStart("snore: due jobs") // never done
+	stop := make(chan struct{})
+	close(stop)
+	if err := serve(life, ln, http.NewServeMux(), stop, 50*time.Millisecond, time.Second); err != nil {
+		t.Fatal(err)
+	}
+	out := buf.String()
+	for _, want := range []string{"waiting for: snore: due jobs", "not waiting longer: snore: due jobs", "cut off: snore: due jobs"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("stop log lacks %q:\n%s", want, out)
+		}
 	}
 }
