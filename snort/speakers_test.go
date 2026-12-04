@@ -145,6 +145,8 @@ type fakeMail struct {
 	msgs  []bridge.SpeakerMessage
 	files map[string][]byte
 	sent  bool
+	draft bool     // the onboarding draft still waits
+	sends []string // drafts Snort sent itself: the Bcc addresses
 	read  []string
 	hist  string
 }
@@ -155,6 +157,16 @@ func (f *fakeMail) SpeakerMails(q string, max int) ([]bridge.SpeakerMessage, err
 }
 func (f *fakeMail) Attachment(m, a string) ([]byte, error) { return f.files[a], nil }
 func (f *fakeMail) MailExists(q string) (bool, error)      { return f.sent, nil }
+func (f *fakeMail) SendWaitingDraft(subject string, bcc []string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.draft {
+		return false, nil
+	}
+	f.draft, f.sent = false, true
+	f.sends = append(f.sends, strings.Join(bcc, ","))
+	return true, nil
+}
 func (f *fakeMail) MarkThreadRead(th string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -311,10 +323,16 @@ func TestSpeakerEndToEndWithHeadshotOnFile(t *testing.T) {
 		t.Fatal("marked read before the onboarding went out")
 	}
 	// An hour later the onboarding went out: the mail is marked read.
+	// The form's timer never ran and the draft still waits: Snort sends it
+	// itself, once.
 	later := s.now().Add(2 * time.Hour)
 	s.now = func() time.Time { return later }
-	mail.sent = true
+	mail.draft = true
 	s.runSteps()
+	s.runSteps()
+	if len(mail.sends) != 1 || !strings.Contains(mail.sends[0], "@") {
+		t.Fatalf("Snort sent the waiting draft %d times: %v", len(mail.sends), mail.sends)
+	}
 	if len(mail.read) != 1 || mail.read[0] != "th1" {
 		t.Fatalf("read: %v", mail.read)
 	}

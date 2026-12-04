@@ -21,6 +21,10 @@ import (
 
 const onboardingDelay = 60 * time.Minute
 
+// onboardingGrace: how late the form's own timer may be before Snort sends
+// the waiting draft itself.
+const onboardingGrace = 5 * time.Minute
+
 var (
 	obURLRe   = regexp.MustCompile(`var OB_URL\s*=\s*"([^"]*)"`)
 	obEventRe = regexp.MustCompile(`(?s)var OB_EVENT\s*=\s*(\{.*?\});\s*\n`)

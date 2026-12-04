@@ -3,6 +3,8 @@ package snap
 import (
 	"encoding/base64"
 	"fmt"
+	"log"
+	"net/mail"
 	"net/url"
 	"strconv"
 	"strings"
@@ -166,6 +168,89 @@ func (s *Server) MailExists(q string) (bool, error) {
 		return false, err
 	}
 	return len(list.Messages) > 0, nil
+}
+
+// SendWaitingDraft sends the draft whose subject holds subjectHas and whose
+// Bcc holds every one of bcc, as it is. The onboarding form leaves such a
+// draft and sends it an hour later by a timer of its own; this is Snort's
+// way to send it when that timer did not (2026-12-03: it never ran). The
+// sent thread leaves the inbox read, as the form files it (a mail to Mark's
+// own address would sit there as a received copy).
+func (s *Server) SendWaitingDraft(subjectHas string, bcc []string) (bool, error) {
+	if !s.google.Allowed(scopeModify) {
+		return false, fmt.Errorf("Reconnect Google in Snap and allow sending mail.")
+	}
+	drafts, err := s.gmail.Drafts()
+	if err != nil {
+		return false, err
+	}
+	for _, d := range drafts {
+		subject, to := s.gmail.DraftSubjectBcc(d.ID)
+		if !strings.Contains(strings.ToLower(subject), strings.ToLower(subjectHas)) || !holdsAll(to, bcc) {
+			continue
+		}
+		thread, err := s.gmail.SendDraftThread(d.ID)
+		if err != nil {
+			return false, err
+		}
+		if thread != "" {
+			if err := s.gmail.post("/threads/"+thread+"/modify", map[string][]string{"removeLabelIds": {"INBOX", "UNREAD"}}, nil); err != nil {
+				log.Printf("Snap: a waiting draft went out, its thread stayed in the inbox: %v", err)
+			}
+		}
+		return true, nil
+	}
+	return false, nil
+}
+
+// holdsAll: every one of want is among have (addresses, any case).
+func holdsAll(have, want []string) bool {
+	if len(want) == 0 {
+		return false
+	}
+	set := map[string]bool{}
+	for _, h := range have {
+		set[strings.ToLower(strings.TrimSpace(h))] = true
+	}
+	for _, w := range want {
+		if !set[strings.ToLower(strings.TrimSpace(w))] {
+			return false
+		}
+	}
+	return true
+}
+
+// DraftSubjectBcc: a draft's subject and its Bcc addresses, lower case.
+func (g *Gmail) DraftSubjectBcc(id string) (subject string, bcc []string) {
+	var d struct {
+		Message gMessage `json:"message"`
+	}
+	if g.get("/drafts/"+url.PathEscape(id), url.Values{"format": {"metadata"}}, &d) != nil {
+		return "", nil
+	}
+	for _, h := range d.Message.Payload.Headers {
+		switch strings.ToLower(h.Name) {
+		case "subject":
+			subject = h.Value
+		case "bcc":
+			if as, err := mail.ParseAddressList(h.Value); err == nil {
+				for _, a := range as {
+					bcc = append(bcc, strings.ToLower(a.Address))
+				}
+			}
+		}
+	}
+	return subject, bcc
+}
+
+// SendDraftThread sends one Gmail draft as it is and says which thread it
+// went into.
+func (g *Gmail) SendDraftThread(id string) (string, error) {
+	var out struct {
+		ThreadID string `json:"threadId"`
+	}
+	err := g.post("/drafts/send", map[string]string{"id": id}, &out)
+	return out.ThreadID, err
 }
 
 // MarkThreadRead takes the unread mark off a thread (never archives).

@@ -97,6 +97,7 @@ type talk struct {
 	Commit     string    `json:"commit,omitempty"`
 	OnbDue     time.Time `json:"onb_due,omitempty"`
 	OnbSentAt  time.Time `json:"onb_sent_at,omitempty"`
+	OnbPushed  bool      `json:"onb_pushed,omitempty"` // Snort sent the waiting draft itself
 	ReadAt     time.Time `json:"read_at,omitempty"`
 }
 
@@ -1348,10 +1349,12 @@ func (s *Server) stepSent(t *talk) (string, string, bool) {
 		return "", "onboarding scheduled: deleting the Gmail draft cancels it", false
 	}
 	sent := true
+	var emails []string
 	for _, p := range t.People {
 		if p.Email == "" {
 			continue
 		}
+		emails = append(emails, p.Email)
 		q := fmt.Sprintf(`in:sent bcc:%s subject:"Info for speakers" after:%s`, p.Email, t.OnbDue.Add(-2*time.Hour).Format("2006/01/02"))
 		ok, err := s.sp.mail.MailExists(q)
 		if err != nil {
@@ -1360,6 +1363,19 @@ func (s *Server) stepSent(t *talk) (string, string, bool) {
 		sent = sent && ok
 	}
 	if !sent {
+		// The form sends the draft by a timer of its own. Five minutes late
+		// and the draft still waits: Snort sends it. No draft = sent a
+		// moment ago, or deleted (cancelled).
+		if !t.OnbPushed && now.After(t.OnbDue.Add(onboardingGrace)) {
+			ok, err := s.sp.mail.SendWaitingDraft("Info for speakers", emails)
+			if err != nil {
+				return "", "sending the onboarding email", false
+			}
+			if ok {
+				t.OnbPushed = true
+				return "", "the onboarding email is going out", false
+			}
+		}
 		if now.After(t.OnbDue.Add(48 * time.Hour)) {
 			return "", "The onboarding email never went out (was the draft deleted?).", true
 		}

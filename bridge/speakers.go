@@ -22,6 +22,11 @@ type SpeakerMail interface {
 	// MailExists: at least one message matches the query (e.g. the sent
 	// onboarding email).
 	MailExists(query string) (bool, error)
+	// SendWaitingDraft sends the draft whose subject holds subjectHas and
+	// whose Bcc holds every one of bcc, as it is, and files its thread out
+	// of the inbox. false = there is no such draft (sent already, or deleted
+	// = cancelled).
+	SendWaitingDraft(subjectHas string, bcc []string) (bool, error)
 	// MarkThreadRead takes the unread mark off a thread. Never archives.
 	MarkThreadRead(threadID string) error
 	// MailReady says why the mail can't be read ("" = it can).
