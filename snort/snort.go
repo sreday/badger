@@ -157,9 +157,12 @@ func New(cfg Config) (*Server, error) {
 // Start reads the events list in the background, then every few hours.
 func (s *Server) Start() {
 	go func() {
-		for {
+		for web.JobStart() { // false: the server is stopping
 			s.refreshEvents()
-			time.Sleep(eventsTTL)
+			web.JobDone()
+			if !web.Sleep(eventsTTL) {
+				return
+			}
 		}
 	}()
 	s.startSpeakers()

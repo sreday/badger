@@ -20,6 +20,7 @@ import (
 	_ "golang.org/x/image/webp"
 
 	"github.com/sreday/badger/bridge"
+	"github.com/sreday/badger/web"
 )
 
 // The Speakers tab (Marek 2026-11-30): speakers who sent a fast track or
@@ -186,9 +187,11 @@ func (s *Server) kickSpeakers() {
 // is work.
 func (s *Server) startSpeakers() {
 	go func() {
-		time.Sleep(20 * time.Second)
+		if !web.Sleep(20 * time.Second) {
+			return
+		}
 		var rechecked time.Time
-		for {
+		for web.JobStart() { // false: the server is stopping
 			s.cfpIntake()
 			s.intake(false)
 			s.testInbox()
@@ -196,15 +199,20 @@ func (s *Server) startSpeakers() {
 				s.dropListed()
 				rechecked = s.now()
 			}
-			time.Sleep(time.Minute)
+			web.JobDone()
+			if !web.Sleep(time.Minute) {
+				return
+			}
 		}
 	}()
 	go func() {
-		for {
+		for web.JobStart() {
 			s.runSteps()
+			web.JobDone()
 			select {
 			case <-s.sp.kick:
 			case <-time.After(30 * time.Second):
+			case <-web.Context().Done():
 			}
 		}
 	}()

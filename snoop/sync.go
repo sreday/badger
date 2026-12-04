@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/sreday/badger/web"
 )
 
 const (
@@ -23,14 +25,16 @@ const (
 
 // loop syncs every pollEvery, and straight away when "Sync now" is pressed.
 func (s *Server) loop() {
-	for {
+	for web.JobStart() { // false: the server is stopping
 		if err := s.syncOnce(); err != nil && !errors.Is(err, ErrNotConnected) {
 			log.Printf("Snoop sync: %v", err)
 		}
+		web.JobDone()
 		t := time.NewTimer(s.nextPoll(s.now()))
 		select {
 		case <-t.C:
 		case <-s.kick:
+		case <-web.Context().Done():
 		}
 		t.Stop()
 	}

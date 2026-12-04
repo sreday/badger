@@ -332,21 +332,32 @@ func (s *Server) Start() {
 					default:
 					}
 				}
+			case <-web.Context().Done(): // the server is stopping
+				return
+			}
+			if !web.JobStart() {
+				return
 			}
 			s.Sync(context.Background())
+			web.JobDone()
 			timer.Reset(s.cfg.Every)
 		}
 	}()
 	// The fast lane: a look at the newest mail every minute (hot.go).
 	go func() {
-		time.Sleep(3 * time.Minute) // after the first full read has begun
+		if !web.Sleep(3 * time.Minute) { // after the first full read has begun
+			return
+		}
 		every := s.cfg.HotEvery
 		if every <= 0 {
 			every = time.Minute
 		}
-		for {
+		for web.JobStart() {
 			s.syncRecent(context.Background())
-			time.Sleep(every)
+			web.JobDone()
+			if !web.Sleep(every) {
+				return
+			}
 		}
 	}()
 }

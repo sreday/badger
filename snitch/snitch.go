@@ -156,21 +156,30 @@ func loadSecret(path string) (string, error) {
 // (Claude's weekly jobs, clocks left running past their week).
 func (s *Server) Start() {
 	go func() {
-		for {
+		for web.JobStart() { // false: the server is stopping
 			s.humans.refresh(s.tz)
-			time.Sleep(humansEvery)
+			web.JobDone()
+			if !web.Sleep(humansEvery) {
+				return
+			}
 		}
 	}()
 	go func() {
-		for {
+		for web.JobStart() {
 			s.events.Refresh(s.now())
-			time.Sleep(eventsEvery)
+			web.JobDone()
+			if !web.Sleep(eventsEvery) {
+				return
+			}
 		}
 	}()
 	go func() {
-		for {
+		for web.JobStart() {
 			s.tick()
-			time.Sleep(10 * time.Minute)
+			web.JobDone()
+			if !web.Sleep(10 * time.Minute) {
+				return
+			}
 		}
 	}()
 }

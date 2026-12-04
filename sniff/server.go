@@ -88,7 +88,7 @@ func New(cfg Config, host Host) (*Server, error) {
 	}
 	s := &Server{cfg: cfg, host: host, tmpls: tmpls, now: cfg.Now, sniff: store, sniffLimit: newLimiter(), strikes: newStrikes(), asked: newQuota()}
 	go func() { // test posts last an hour (like test scans in Snout): sweep their files
-		for range time.Tick(10 * time.Minute) {
+		for web.Sleep(10 * time.Minute) { // false: the server is stopping
 			store.ExpireTestPosts(time.Now())
 		}
 	}()
