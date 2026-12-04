@@ -224,3 +224,32 @@ func TestScopeWhereThereIsOne(t *testing.T) {
 	err := r.Run("", "ping", struct{}{}, &in)
 	t.Logf("scope run: err=%v, own cgroup=%v, kernel cap %d MB, fell back=%v", err, in.Cgroup != "" && in.Cgroup != ownCgroup(), in.MemMax>>20, r.noScope)
 }
+
+// The server stops while a worker runs: the worker is told at once (the
+// stop does not wait for the picture), nothing is counted as a failure, and
+// after the next start the job waits instead of running straight away.
+func TestAServerStopTellsTheWorkerAndIsNotAFailure(t *testing.T) {
+	r, _ := testRunner(t)
+	stop := make(chan struct{})
+	r.Stop = stop
+	r.OnStart = func(*os.Process) {
+		go func() { time.Sleep(150 * time.Millisecond); close(stop) }()
+	}
+	began := time.Now()
+	if err := r.Run("k", "test.sleep", nil, nil); err != ErrStopped {
+		t.Fatalf("%v", err)
+	}
+	if took := time.Since(began); took > 5*time.Second {
+		t.Fatalf("the stop waited %s for the worker", took)
+	}
+	if err := r.Run("k", "test.echo", "x", nil); err != ErrStopped || r.Runs() != 1 {
+		t.Fatalf("a job started while the server stops: %v", err)
+	}
+	again := &Runner{Dir: r.Dir, Now: r.Now}
+	if err := again.Run("k", "test.echo", "x", nil); err != ErrBlocked || again.Runs() != 0 {
+		t.Fatalf("after the restart it ran straight away: %v", err)
+	}
+	if m := again.Mark("k"); m.Crashes != 0 || m.Running || again.Wait("k") != again.cooldown() {
+		t.Fatalf("after the restart: %+v", m)
+	}
+}

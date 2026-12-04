@@ -197,6 +197,11 @@ type Runner struct {
 	Cooldown time.Duration     // the wait after a failure or a restart
 	Now      func() time.Time  // tests replace it
 	OnStart  func(*os.Process) // tests: called once the worker runs
+	// Stop closes when the server is asked to stop (web.Context().Done()).
+	// The worker is told at once, so the stop does not wait for the picture;
+	// the job is noted as cut short by the server, not as a failure, and
+	// waits after the next start.
+	Stop <-chan struct{}
 
 	mu      sync.Mutex
 	loaded  bool
@@ -344,6 +349,19 @@ func (c *Crash) Error() string { return c.Reason }
 // ErrBlocked: the job is parked or still waiting; nothing was run.
 var ErrBlocked = errors.New("the picture job is not run again for now")
 
+// ErrStopped: the server is stopping; the job was not run, or was cut short
+// (then it waits after the next start, and is not counted as a failure).
+var ErrStopped = errors.New("the server is stopping")
+
+func (r *Runner) stopping() bool {
+	select {
+	case <-r.Stop: // a nil channel never fires
+		return true
+	default:
+		return false
+	}
+}
+
 // OpError is an op that ran and said no (a picture it cannot read, ...).
 type OpError struct{ Msg string }
 
@@ -361,6 +379,9 @@ func (r *Runner) Run(key, op string, args, out any) error {
 	}
 	oneChild.Lock()
 	defer oneChild.Unlock()
+	if r.stopping() {
+		return ErrStopped
+	}
 
 	id := make([]byte, 8)
 	rand.Read(id)
@@ -368,7 +389,12 @@ func (r *Runner) Run(key, op string, args, out any) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return &OpError{"no room for the picture job"}
 	}
-	defer os.RemoveAll(dir)
+	keep := false // a job the stop cut short keeps its folder and its mark for the next start
+	defer func() {
+		if !keep {
+			os.RemoveAll(dir)
+		}
+	}()
 	raw, err := json.Marshal(args)
 	if err != nil {
 		return &OpError{err.Error()}
@@ -389,6 +415,15 @@ func (r *Runner) Run(key, op string, args, out any) error {
 	}
 
 	reason := r.child(dir)
+	if reason != "" && r.stopping() {
+		// Cut short by the server's stop (the worker was told, or systemd
+		// told both). The mark stays "running" with the note beside it: the
+		// next start sees a job the server went away from.
+		os.WriteFile(filepath.Join(dir, "stopped"), []byte("the server stopped\n"), 0o600)
+		keep = key != ""
+		log.Printf("picture worker: a job was cut short because the server is stopping")
+		return ErrStopped
+	}
 
 	var res resultFile
 	if reason == "" {
@@ -484,7 +519,21 @@ func (r *Runner) child(dir string) string {
 			if r.OnStart != nil {
 				r.OnStart(cmd.Process)
 			}
+			done := make(chan struct{})
+			go func() { // the server stops: tell the worker, and do not wait long for it
+				select {
+				case <-r.Stop:
+					askToStop(cmd.Process)
+					select {
+					case <-done:
+					case <-time.After(2 * time.Second):
+						cmd.Process.Kill()
+					}
+				case <-done:
+				}
+			}()
 			err = cmd.Wait()
+			close(done)
 		}
 		timedOut := ctx.Err() != nil
 		cancel()
@@ -515,6 +564,13 @@ func (r *Runner) child(dir string) string {
 		case code == exitMemory:
 			return fmt.Sprintf("The picture work needed more than its %d MB of memory and was stopped.", watch>>20)
 		case code == exitStopped:
+			// The worker was told to stop. When systemd stops the service it
+			// tells the worker in the same moment as the server: give the
+			// server's own stop a moment to show (Run then does not count it).
+			select {
+			case <-r.Stop:
+			case <-time.After(time.Second):
+			}
 			return "The picture work was stopped half way."
 		case code == -1: // killed by a signal: on the server that is the kernel's memory cap
 			return fmt.Sprintf("The picture work was killed (most likely it needed more than its %d MB of memory).", limit>>20)

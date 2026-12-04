@@ -9,7 +9,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"image"
 	"image/png"
 	"io"
 	"log"
@@ -335,36 +334,6 @@ func fitWithin(f *fimg, max int) *fimg {
 		k = float64(max) / float64(f.H)
 	}
 	return f.resize(int(float64(f.W)*k+0.5), int(float64(f.H)*k+0.5))
-}
-
-// fetchCuts downloads up to four cut-outs; pictures that are not cut-outs
-// (no see-through background) are left out.
-func fetchCuts(urls []string) []*fimg {
-	var out []*fimg
-	for _, u := range urls {
-		if len(out) >= 4 || !strings.HasPrefix(u, "https://") {
-			continue
-		}
-		img, err := fetchImage(u)
-		if err != nil {
-			continue
-		}
-		out = append(out, fitWithin(toF(img), cutMaxSide))
-	}
-	return out
-}
-
-func fetchImage(u string) (image.Image, error) {
-	resp, err := picClient.Get(u)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 40<<20))
-	if err != nil {
-		return nil, err
-	}
-	return decodeImage(data)
 }
 
 // finishCuts cleans each cut-out's edge, makes its headshot for the check

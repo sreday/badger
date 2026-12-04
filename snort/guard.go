@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/sreday/badger/pkg/picjob"
+	"github.com/sreday/badger/web"
 )
 
 // Guards for the heavy picture work (postmortem 2026-12-01: a dry test's
@@ -53,7 +54,7 @@ type picState struct {
 // pics is the picture worker's runner.
 func (s *Server) pics() *picjob.Runner {
 	s.picOnce.Do(func() {
-		s.picRunner = &picjob.Runner{Dir: filepath.Join(s.dir, "pictures"), Now: func() time.Time { return s.now() }}
+		s.picRunner = &picjob.Runner{Dir: filepath.Join(s.dir, "pictures"), Now: func() time.Time { return s.now() }, Stop: web.Context().Done()}
 		os.Remove(filepath.Join(s.dir, "heavy.json")) // the note of the guard before this one
 	})
 	return s.picRunner
@@ -307,4 +308,13 @@ func (s *Server) circleFile(brand string) (string, error) {
 	}
 	s.circleFiles[brand] = p
 	return p, nil
+}
+
+// pictureWaits: the picture worker did not get the job done for a reason
+// that is not the job's answer: it failed (the card waits for its one more
+// try, or is parked), it is not run again yet, or the server is stopping.
+// The caller leaves the card as it is.
+func pictureWaits(err error) bool {
+	var crash *picjob.Crash
+	return errors.As(err, &crash) || errors.Is(err, picjob.ErrBlocked) || errors.Is(err, picjob.ErrStopped)
 }

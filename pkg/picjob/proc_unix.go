@@ -62,3 +62,6 @@ func stopSignal() <-chan os.Signal {
 	signal.Notify(c, syscall.SIGTERM, os.Interrupt)
 	return c
 }
+
+// askToStop tells a worker to stop (it notes that and exits).
+func askToStop(p *os.Process) { p.Signal(syscall.SIGTERM) }

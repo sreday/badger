@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/sreday/badger/pkg/picjob"
+	"github.com/sreday/badger/web"
 )
 
 // The better cut-out (Marek 2026-12-01: "this effect is amazing").
@@ -349,6 +350,10 @@ func (s *Server) fetchCutFiles(tid string, i int, urls []string) []string {
 // card's picture job. When the card waits after a failure, it runs once the
 // wait is over.
 func (s *Server) runCuts(tid string, i int, files []string, smooth bool) (n int) {
+	if !web.JobStart("snort: headshot pictures") { // the server is stopping
+		return 0
+	}
+	defer web.JobDone("snort: headshot pictures")
 	if !s.heavy(tid, func() { n = s.finishCutFiles(tid, i, files, smooth) }) {
 		if w := s.pics().Wait(tid); w > 0 && !s.pics().Parked(tid) {
 			s.cutsLater(tid, i, files, smooth, w)
@@ -357,9 +362,21 @@ func (s *Server) runCuts(tid string, i int, files []string, smooth bool) (n int)
 	return n
 }
 
-// cutsLater runs the cut-out job again after the wait, once.
+// cutsLater runs the cut-out job again after the wait, once. Only while the
+// job is still the one that failed: when the routine was handed the photo
+// again meanwhile (routine.go, 30 minutes after the hand-out), or the job
+// moved on, the new pair is on its way and this old one is dropped. So one
+// side owns the job at any time: the worker's one more try before a new
+// hand-out, the routine and its budget after it.
 func (s *Server) cutsLater(tid string, i int, files []string, smooth bool, wait time.Duration) {
 	key := tid + "~" + strconv.Itoa(i)
+	s.sp.mu.Lock()
+	var state string
+	var fired time.Time
+	if t := s.talkByID(tid); t != nil && i < len(t.Shots) {
+		state, fired = t.Shots[i].State, t.Shots[i].Fired
+	}
+	s.sp.mu.Unlock()
 	s.picMu.Lock()
 	if s.picLater == nil {
 		s.picLater = map[string]bool{}
@@ -374,6 +391,15 @@ func (s *Server) cutsLater(tid string, i int, files []string, smooth bool, wait 
 		s.picMu.Lock()
 		delete(s.picLater, key)
 		s.picMu.Unlock()
+		s.sp.mu.Lock()
+		t := s.talkByID(tid)
+		same := t != nil && i < len(t.Shots) && t.Shots[i].State == state && t.Shots[i].Fired.Equal(fired)
+		s.sp.mu.Unlock()
+		if !same {
+			log.Printf("snort: a failed picture job is not tried again: its photo was handed out anew or the job moved on")
+			dropFallbackFiles(files)
+			return
+		}
 		s.runCuts(tid, i, files, smooth)
 	})
 }
@@ -396,7 +422,7 @@ func (s *Server) finishCutFiles(tid string, i int, files []string, smooth bool) 
 			dropFallbackFiles(files)
 		}
 		return 0
-	case errors.Is(err, picjob.ErrBlocked):
+	case errors.Is(err, picjob.ErrBlocked), errors.Is(err, picjob.ErrStopped):
 		return 0
 	case err != nil:
 		out = cutsOut{}

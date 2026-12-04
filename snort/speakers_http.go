@@ -343,7 +343,7 @@ func (s *Server) proposalAccepted(id string) {
 			cuts = append(cuts, f)
 		}
 		err = s.shipComposed(&cp, cp.headshotName(), cuts)
-	}) || missing {
+	}) || missing || pictureWaits(err) { // (the headshot step composes again after the wait)
 		return
 	}
 	s.sp.mu.Lock()

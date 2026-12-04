@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/sreday/badger/pkg/picjob"
+	"github.com/sreday/badger/web"
 )
 
 // Logos come from other people's websites, at any size. The server works on
@@ -65,7 +66,7 @@ func logoPictures(dir string) {
 	logoPicsMu.Lock()
 	defer logoPicsMu.Unlock()
 	if logoPics == nil {
-		logoPics = &picjob.Runner{Dir: dir}
+		logoPics = &picjob.Runner{Dir: dir, Stop: web.Context().Done()}
 	}
 }
 
@@ -136,7 +137,7 @@ func logoInWorker(fn string, data []byte) (made []byte, ok, light bool) {
 	defer os.Remove(a.Out)
 	var out logoOut
 	if err := r.Run(key, "snore.logo", a, &out); err != nil {
-		if !errors.Is(err, picjob.ErrBlocked) {
+		if !errors.Is(err, picjob.ErrBlocked) && !errors.Is(err, picjob.ErrStopped) {
 			log.Printf("Snore: a large logo was left as it is: %v", err)
 		}
 		return nil, false, false

@@ -63,7 +63,7 @@ func TestWorkerMakesTheSameFilesAsInProcess(t *testing.T) {
 		files = append(files, p)
 	}
 	for _, smooth := range []bool{true} { // the fallback's way: every clean-up step runs
-		var inProcess []*fimg // as fetchCuts made them: decoded whole, turned into floats, shrunk
+		var inProcess []*fimg // as the server made them before: decoded whole, turned into floats, shrunk
 		for _, data := range cuts {
 			img, err := decodeImage(data)
 			if err != nil {
@@ -236,6 +236,10 @@ func TestKilledWorkerFailsTheJobAndIsNotRunAgain(t *testing.T) {
 	tk = cardOf(s, "c1")
 	if s.pics().Runs() != 2 || tk.State != tNeeds || !strings.Contains(tk.Note, "Parked") {
 		t.Fatalf("after the second kill: %d runs, %s %q", s.pics().Runs(), tk.State, tk.Note)
+	}
+	// The transitions log has the park, with its reason code.
+	if log, _ := os.ReadFile(s.transitionsPath()); !strings.Contains(string(log), `"to":"needs:headshot","reason":"picture-work-crashed-twice"`) {
+		t.Fatalf("the park is not in the transitions log with its reason: %s", log)
 	}
 	clock = clock.Add(24 * time.Hour)
 	s.runSteps()

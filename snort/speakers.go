@@ -1104,6 +1104,8 @@ func composeStopped(err error) (next, note string, stuck, stop bool) {
 		return "", crash.Reason + " It is tried once more in a few minutes.", false, true
 	case errors.Is(err, picjob.ErrBlocked):
 		return "", "The pictures wait after a failed try.", false, true
+	case errors.Is(err, picjob.ErrStopped):
+		return "", "", false, true // the server is stopping: the step runs again after the start
 	}
 	return "", "", false, false
 }

@@ -16,3 +16,5 @@ func stopSignal() <-chan os.Signal {
 	signal.Notify(c, os.Interrupt)
 	return c
 }
+
+func askToStop(p *os.Process) { p.Kill() }
