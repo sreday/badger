@@ -5,6 +5,8 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -65,9 +67,28 @@ type checkinLog struct {
 	dir  string
 	mu   sync.Mutex
 	seen map[string]map[string]bool // event -> entry ids already in its file
+	// open opens an event's file for appending; nil means the real disk.
+	// Tests swap it for a writer that fails.
+	open func(path string) (logFile, error)
+}
+
+// logFile is what add needs from an event's file.
+type logFile interface {
+	io.Writer
+	Stat() (os.FileInfo, error)
+	Truncate(size int64) error
+	Sync() error
+	Close() error
 }
 
 func (l *checkinLog) path(event string) string { return filepath.Join(l.dir, event+".csv") }
+
+func (l *checkinLog) openFile(path string) (logFile, error) {
+	if l.open != nil {
+		return l.open(path)
+	}
+	return os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+}
 
 // ids reads the entry ids already in an event's file, once.
 func (l *checkinLog) ids(event string) map[string]bool {
@@ -82,7 +103,10 @@ func (l *checkinLog) ids(event string) map[string]bool {
 	return ids
 }
 
-// add appends the entries not in the log yet; it returns how many.
+// add appends the entries not in the log yet; it returns how many. An entry
+// counts as kept only once its rows are on the disk (written, synced,
+// closed): when that fails the error goes back to the laptop, which keeps
+// the entry in its queue and sends it again.
 func (l *checkinLog) add(entries []checkin, row func(checkin) []string) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -90,33 +114,70 @@ func (l *checkinLog) add(entries []checkin, row func(checkin) []string) (int, er
 		return 0, err
 	}
 	byEvent := map[string][][]string{}
+	newIDs := map[string][]string{}
+	var order []string
+	inBatch := map[string]bool{}
 	for _, c := range entries {
-		ids := l.ids(c.Event)
-		if ids[c.ID] {
+		key := c.Event + "\x00" + c.ID
+		if l.ids(c.Event)[c.ID] || inBatch[key] {
 			continue
 		}
-		ids[c.ID] = true
+		inBatch[key] = true
+		if _, ok := byEvent[c.Event]; !ok {
+			order = append(order, c.Event)
+		}
 		byEvent[c.Event] = append(byEvent[c.Event], row(c))
+		newIDs[c.Event] = append(newIDs[c.Event], c.ID)
 	}
 	n := 0
-	for event, rows := range byEvent {
-		_, err := os.Stat(l.path(event))
-		fresh := os.IsNotExist(err)
-		f, err := os.OpenFile(l.path(event), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
-		if err != nil {
+	for _, event := range order {
+		if err := l.appendRows(l.path(event), byEvent[event]); err != nil {
+			// What the file holds now is unknown: read it again next time.
+			delete(l.seen, event)
 			return n, err
 		}
-		w := csv.NewWriter(f)
-		if fresh {
-			w.Write(checkinHeader)
+		ids := l.ids(event)
+		for _, id := range newIDs[event] {
+			ids[id] = true
 		}
-		w.WriteAll(rows)
-		if err := f.Close(); err != nil {
-			return n, err
-		}
-		n += len(rows)
+		n += len(byEvent[event])
 	}
 	return n, nil
+}
+
+// appendRows puts the rows at the end of one event's file in a single
+// write and syncs it. A write that fails part-way is cut back to where the
+// file ended before, so a retry can't leave half a row behind.
+func (l *checkinLog) appendRows(path string, rows [][]string) error {
+	f, err := l.openFile(path)
+	if err != nil {
+		return err
+	}
+	st, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return err
+	}
+	var buf bytes.Buffer
+	w := csv.NewWriter(&buf)
+	if st.Size() == 0 {
+		w.Write(checkinHeader)
+	}
+	if err := w.WriteAll(rows); err != nil {
+		f.Close()
+		return err
+	}
+	if _, err := f.Write(buf.Bytes()); err != nil {
+		f.Truncate(st.Size())
+		f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Truncate(st.Size())
+		f.Close()
+		return err
+	}
+	return f.Close()
 }
 
 func (s *Server) handleCheckins(w http.ResponseWriter, r *http.Request) {
@@ -132,6 +193,8 @@ func (s *Server) handleScans(w http.ResponseWriter, r *http.Request) {
 	s.saveLog(w, r, s.scans)
 }
 
+var logf = log.Printf
+
 func (s *Server) saveLog(w http.ResponseWriter, r *http.Request, log *checkinLog) {
 	var entries []checkin
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20)).Decode(&entries); err != nil {
@@ -146,6 +209,7 @@ func (s *Server) saveLog(w http.ResponseWriter, r *http.Request, log *checkinLog
 	}
 	n, err := log.add(ok, s.checkinRow)
 	if err != nil {
+		logf("Snug: %d of %d log entries not saved, the laptop keeps them and sends them again: %v", len(ok)-n, len(ok), err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
