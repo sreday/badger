@@ -333,9 +333,9 @@ func (s *Server) proposalAccepted(id string) {
 	var err error
 	missing := false
 	if !s.heavy(id, func() {
-		var cuts []*fimg
+		var cuts []string
 		for i := range cp.People {
-			f, e := loadPNG(filepath.Join(s.talkDir(id), fmt.Sprintf("raw-%d.png", i)))
+			f, e := rawCut(filepath.Join(s.talkDir(id), fmt.Sprintf("raw-%d.png", i)))
 			if e != nil {
 				missing = true
 				return

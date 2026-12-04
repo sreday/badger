@@ -5,9 +5,9 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"image"
-	"image/png"
 	"io"
 	"log"
 	"net/http"
@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/sreday/badger/pkg/picjob"
 )
 
 // The better cut-out (Marek 2026-12-01: "this effect is amazing").
@@ -30,6 +32,7 @@ import (
 //	GET  /api/cutouts/{job}       how many pictures the job has
 //	GET  /api/cutouts/{job}/{n}   creation n on its grey backdrop
 //	POST /api/cutouts/{job}/{n}   its cut-out, cleaned (PNG)
+//	POST /api/cutouts/{job}/failed  the run failed: use the fallback now
 //
 // The run authenticates with Snort's cut-out key (a repo secret). The repo
 // is public: the run only gets the opaque job id and prints counts. If the
@@ -43,8 +46,9 @@ const (
 
 // cutState: the jobs whose headshots are being made right now.
 type cutState struct {
-	cutMu   sync.Mutex
-	cutBusy map[string]bool
+	picState // guard.go: the picture worker
+	cutMu    sync.Mutex
+	cutBusy  map[string]bool
 }
 
 // cutoutKey is the key the GitHub run uses, made on first use. It is the
@@ -87,6 +91,7 @@ func cutFile(dir string, i, n int) string {
 func (s *Server) startCutout(tid string, i int, backdrops, fallback []string) bool {
 	gh := s.cutoutGH()
 	if gh == nil {
+		log.Printf("snort: cut-out run not started: no GitHub key for it (ElevenLabs' cut-out is used)")
 		return false
 	}
 	dir := s.talkDir(tid)
@@ -96,21 +101,21 @@ func (s *Server) startCutout(tid string, i int, backdrops, fallback []string) bo
 		if n >= 4 || !strings.HasPrefix(u, "https://") {
 			continue
 		}
-		img, err := fetchImage(u)
-		if err != nil {
-			continue
-		}
-		var buf bytes.Buffer
-		if png.Encode(&buf, img) != nil {
+		// Saved as it came, then stored as a PNG by the picture worker.
+		src := backdropFile(dir, i, n) + ".src"
+		if download(u, src, 40<<20) != nil {
 			continue
 		}
 		os.Remove(cutFile(dir, i, n))
-		if os.WriteFile(backdropFile(dir, i, n), buf.Bytes(), 0o600) != nil {
+		err := s.pic("", "snort.topng", fileArgs{Src: src, Out: backdropFile(dir, i, n)}, nil)
+		os.Remove(src)
+		if err != nil {
 			continue
 		}
 		n++
 	}
 	if n == 0 {
+		log.Printf("snort: cut-out run not started: none of the %d pictures could be fetched (ElevenLabs' cut-out is used)", len(backdrops))
 		return false
 	}
 	s.sp.mu.Lock()
@@ -190,24 +195,29 @@ func (s *Server) handleCutoutGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCutoutPost(w http.ResponseWriter, r *http.Request) {
+	if r.PathValue("n") == "failed" {
+		s.handleCutoutFailed(w, r)
+		return
+	}
 	tid, i, n, ok := s.cutoutJob(r)
 	k, err := strconv.Atoi(r.PathValue("n"))
 	if !ok || err != nil || k < 0 || k >= n {
 		writeJSONResp(w, http.StatusNotFound, map[string]string{"error": "no such picture"})
 		return
 	}
-	data, err := io.ReadAll(io.LimitReader(r.Body, 60<<20))
-	if err != nil {
+	// Straight to disk: the server never holds the picture.
+	dir := s.talkDir(tid)
+	in := cutFile(dir, i, k) + "." + newID()
+	if err := saveTo(in, io.LimitReader(r.Body, 60<<20)); err != nil {
 		writeJSONResp(w, http.StatusBadRequest, map[string]string{"error": "bad picture"})
 		return
 	}
-	img, err := decodeImage(data)
-	if err != nil || !hasAlpha(img) {
+	if !s.isCutout(in) {
+		os.Remove(in)
 		writeJSONResp(w, http.StatusBadRequest, map[string]string{"error": "not a cut-out"})
 		return
 	}
-	dir := s.talkDir(tid)
-	os.WriteFile(cutFile(dir, i, k), data, 0o600)
+	os.Rename(in, cutFile(dir, i, k))
 	for m := 0; m < n; m++ {
 		if _, err := os.Stat(cutFile(dir, i, m)); err != nil {
 			writeJSONResp(w, http.StatusOK, map[string]string{"ok": "noted"})
@@ -232,17 +242,11 @@ func (s *Server) handleCutoutPost(w http.ResponseWriter, r *http.Request) {
 				delete(s.cutBusy, key)
 				s.cutMu.Unlock()
 			}()
-			s.heavy(tid, func() {
-				var cuts []*fimg
-				for m := 0; m < n; m++ {
-					if b, err := os.ReadFile(cutFile(dir, i, m)); err == nil {
-						if im, err := decodeImage(b); err == nil {
-							cuts = append(cuts, fitWithin(toF(im), cutMaxSide))
-						}
-					}
-				}
-				s.finishCuts(tid, i, cuts, false)
-			})
+			var files []string
+			for m := 0; m < n; m++ {
+				files = append(files, cutFile(dir, i, m))
+			}
+			s.runCuts(tid, i, files, false)
 		}()
 	}
 	writeJSONResp(w, http.StatusOK, map[string]any{"ok": "check next"})
@@ -285,6 +289,128 @@ func (s *Server) cutoutTimeouts() {
 	s.sp.mu.Unlock()
 	for _, l := range todo {
 		log.Printf("snort: cut-out run late, ElevenLabs' cut-out used")
-		s.heavy(l.tid, func() { s.finishCuts(l.tid, l.i, fetchCuts(l.fallback), true) })
+		s.runCuts(l.tid, l.i, s.fetchCutFiles(l.tid, l.i, l.fallback), true)
+	}
+}
+
+// handleCutoutFailed: the GitHub run says it failed (its last step, see
+// cutout.yml). The job does not wait cutoutWait for it: ElevenLabs'
+// cut-outs are used at once.
+func (s *Server) handleCutoutFailed(w http.ResponseWriter, r *http.Request) {
+	s.sp.mu.Lock()
+	t, i, ok := s.jobOf(r.PathValue("job"))
+	if !ok || t.Shots[i].Cutting.IsZero() {
+		s.sp.mu.Unlock()
+		writeJSONResp(w, http.StatusNotFound, map[string]string{"error": "no such job"})
+		return
+	}
+	j := &t.Shots[i]
+	tid, fallback := t.ID, j.Fallback
+	s.cutMu.Lock()
+	busy := s.cutBusy[tid+"~"+strconv.Itoa(i)]
+	s.cutMu.Unlock()
+	if busy { // every cut-out is in and the headshots are being made
+		s.sp.mu.Unlock()
+		writeJSONResp(w, http.StatusOK, map[string]string{"ok": "already in"})
+		return
+	}
+	j.Cutting = time.Time{}
+	s.saveSpeakersLocked()
+	s.sp.mu.Unlock()
+	log.Printf("snort: cut-out run failed, ElevenLabs' cut-out used")
+	go s.runCuts(tid, i, s.fetchCutFiles(tid, i, fallback), true)
+	writeJSONResp(w, http.StatusOK, map[string]string{"ok": "fallback"})
+}
+
+// fetchCutFiles downloads up to four cut-outs into the card's folder and
+// returns the files; what is not a picture is left out.
+func (s *Server) fetchCutFiles(tid string, i int, urls []string) []string {
+	dir := s.talkDir(tid)
+	os.MkdirAll(dir, 0o700)
+	var out []string
+	for _, u := range urls {
+		if len(out) >= 4 || !strings.HasPrefix(u, "https://") {
+			continue
+		}
+		p := filepath.Join(dir, fmt.Sprintf("fb-%d-%d", i, len(out)))
+		if download(u, p, 40<<20) != nil {
+			continue
+		}
+		if _, _, err := pictureSize(p); err != nil {
+			os.Remove(p)
+			continue
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+// runCuts makes the headshots for the check from cut-out files, as the
+// card's picture job. When the card waits after a failure, it runs once the
+// wait is over.
+func (s *Server) runCuts(tid string, i int, files []string, smooth bool) (n int) {
+	if !s.heavy(tid, func() { n = s.finishCutFiles(tid, i, files, smooth) }) {
+		if w := s.pics().Wait(tid); w > 0 && !s.pics().Parked(tid) {
+			s.cutsLater(tid, i, files, smooth, w)
+		}
+	}
+	return n
+}
+
+// cutsLater runs the cut-out job again after the wait, once.
+func (s *Server) cutsLater(tid string, i int, files []string, smooth bool, wait time.Duration) {
+	key := tid + "~" + strconv.Itoa(i)
+	s.picMu.Lock()
+	if s.picLater == nil {
+		s.picLater = map[string]bool{}
+	}
+	again := s.picLater[key]
+	s.picLater[key] = true
+	s.picMu.Unlock()
+	if again {
+		return
+	}
+	time.AfterFunc(wait+time.Second, func() {
+		s.picMu.Lock()
+		delete(s.picLater, key)
+		s.picMu.Unlock()
+		s.runCuts(tid, i, files, smooth)
+	})
+}
+
+// finishCutFiles is finishCuts with the picture work done by the worker.
+func (s *Server) finishCutFiles(tid string, i int, files []string, smooth bool) int {
+	if len(files) == 0 {
+		return s.cutsDone(tid, i, 0, 0)
+	}
+	circle, _ := s.circleFile("sreday")
+	var out cutsOut
+	err := s.pic(tid, "snort.cuts", cutsArgs{Dir: s.talkDir(tid), I: i, Srcs: files, Circle: circle, Smooth: smooth}, &out)
+	var crash *picjob.Crash
+	switch {
+	case errors.As(err, &crash):
+		s.picFailed(tid, crash)
+		if !crash.Final {
+			s.cutsLater(tid, i, files, smooth, s.pics().Wait(tid))
+		} else {
+			dropFallbackFiles(files)
+		}
+		return 0
+	case errors.Is(err, picjob.ErrBlocked):
+		return 0
+	case err != nil:
+		out = cutsOut{}
+	}
+	dropFallbackFiles(files)
+	return s.cutsDone(tid, i, out.N, out.Short)
+}
+
+// dropFallbackFiles removes the fallback's downloads once they are not
+// needed again (the run's own cut-outs stay, as before).
+func dropFallbackFiles(files []string) {
+	for _, f := range files {
+		if strings.HasPrefix(filepath.Base(f), "fb-") {
+			os.Remove(f)
+		}
 	}
 }

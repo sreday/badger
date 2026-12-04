@@ -318,8 +318,7 @@ func (s *Server) handleShotEdit(w http.ResponseWriter, r *http.Request) {
 		writeJSONResp(w, http.StatusOK, map[string]any{"ok": "cutting"})
 		return
 	}
-	n := 0
-	s.heavy(tid, func() { n = s.finishCuts(tid, i, fetchCuts(req.URLs), true) })
+	n := s.runCuts(tid, i, s.fetchCutFiles(tid, i, req.URLs), true)
 	writeJSONResp(w, http.StatusOK, map[string]any{"ok": "check next", "creations": n})
 }
 
@@ -371,6 +370,10 @@ func fetchImage(u string) (image.Image, error) {
 // finishCuts cleans each cut-out's edge, makes its headshot for the check
 // and moves the job on: to the check, or a failed try. It returns how many
 // creations are usable.
+//
+// This is the in-process way, kept as the reference the picture worker's
+// output is compared with (picwork_test.go). The server itself goes through
+// runCuts (cutout.go), where the worker does the picture work.
 func (s *Server) finishCuts(tid string, i int, cuts []*fimg, smooth bool) int {
 	dir := s.talkDir(tid)
 	n, short := 0, 0
@@ -401,6 +404,12 @@ func (s *Server) finishCuts(tid string, i int, cuts []*fimg, smooth bool) int {
 		}
 		n++
 	}
+	return s.cutsDone(tid, i, n, short)
+}
+
+// cutsDone moves a job on after its cut-outs were worked on: n usable
+// creations go to the check, none is a failed try.
+func (s *Server) cutsDone(tid string, i, n, short int) int {
 	if n == 0 {
 		why := "No usable cut-out came back from the photo edit."
 		if short > 0 {

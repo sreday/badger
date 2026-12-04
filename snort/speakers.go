@@ -2,12 +2,11 @@ package snort
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
-	"image"
 	_ "image/gif"
 	_ "image/jpeg"
 	"image/png"
-	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -20,6 +19,7 @@ import (
 	_ "golang.org/x/image/webp"
 
 	"github.com/sreday/badger/bridge"
+	"github.com/sreday/badger/pkg/picjob"
 	"github.com/sreday/badger/web"
 )
 
@@ -200,6 +200,7 @@ func (s *Server) kickSpeakers() {
 // startSpeakers runs the intake every minute and the steps whenever there
 // is work.
 func (s *Server) startSpeakers() {
+	go s.pics().Probe() // one log line: where the picture worker runs
 	go func() {
 		s.cfpStartCheck()
 		if !web.Sleep(20 * time.Second) {
@@ -980,6 +981,9 @@ func (s *Server) stepHeadshot(t *talk) (next, note string, stuck bool) {
 		if data != nil {
 			t.OnFile = have
 			if err := s.shipRecoloured(t, name, data, from, have); err != nil {
+				if next, note, stuck, stop := composeStopped(err); stop {
+					return next, note, stuck
+				}
 				return s.retry(t, err)
 			}
 			return "sheet", "", false
@@ -1011,6 +1015,9 @@ func (s *Server) stepHeadshot(t *talk) (next, note string, stuck bool) {
 				if have, data, from := s.existingHeadshots(strings.TrimSpace(t.People[i].Name) + ".png"); data != nil {
 					t.OnFile = have
 					if err := s.shipRecoloured(t, name, data, from, have); err != nil {
+						if next, note, stuck, stop := composeStopped(err); stop {
+							return next, note, stuck
+						}
 						return s.retry(t, err)
 					}
 					return "sheet", "", false
@@ -1039,108 +1046,174 @@ func (s *Server) stepHeadshot(t *talk) (next, note string, stuck bool) {
 	}
 
 	// 3. All raw cut-outs are here: compose for every site.
-	var cuts []*fimg
+	var cuts []string
 	for i := range t.People {
-		f, err := loadPNG(filepath.Join(dir, fmt.Sprintf("raw-%d.png", i)))
+		f, err := rawCut(filepath.Join(dir, fmt.Sprintf("raw-%d.png", i)))
 		if err != nil {
 			return "", "A raw cut-out is missing.", true
 		}
 		cuts = append(cuts, f)
 	}
 	if len(cuts) > 2 && !t.Proposal {
+		made, _, err := s.composeAll(t, []string{"sreday"}, cuts)
+		if next, note, stuck, stop := composeStopped(err); stop {
+			return next, note, stuck
+		}
 		t.Proposal = true
-		if out, err := s.composeFor(t, "sreday", cuts); err == nil {
+		if out := made["sreday"]; out != nil {
 			os.WriteFile(filepath.Join(dir, "proposal.png"), out, 0o600)
 		}
 		return "", "Three or more people: look at the proposed headshot.", true
 	}
 	if t.Test { // a dry test: the headshots stay in Snort, nothing is shipped
+		made, _, err := s.composeAll(t, headshotSites, cuts)
+		if next, note, stuck, stop := composeStopped(err); stop {
+			return next, note, stuck
+		}
 		for _, b := range headshotSites {
-			if out, err := s.composeFor(t, b, cuts); err == nil {
+			if out := made[b]; out != nil {
 				os.WriteFile(filepath.Join(dir, "test-"+b+".png"), out, 0o600)
 			}
 		}
 		return "sheet", "", false
 	}
 	if err := s.shipComposed(t, name, cuts); err != nil {
+		if next, note, stuck, stop := composeStopped(err); stop {
+			return next, note, stuck
+		}
 		return s.retry(t, err)
 	}
 	return "sheet", "", false
 }
 
-func loadPNG(p string) (*fimg, error) {
-	f, err := os.Open(p)
-	if err != nil {
-		return nil, err
+// composeStopped: what the headshot step answers when the picture worker
+// could not do the composing at all. A missing raw cut-out needs Marek; a
+// worker that failed leaves the card as it is (the job runs once more after
+// a wait, then the card is parked: guard.go).
+func composeStopped(err error) (next, note string, stuck, stop bool) {
+	var crash *picjob.Crash
+	switch {
+	case err == nil:
+		return "", "", false, false
+	case errors.Is(err, errRawMissing):
+		return "", errRawMissing.Error(), true, true
+	case errors.As(err, &crash):
+		if crash.Final {
+			return "", crash.Reason, false, true
+		}
+		return "", crash.Reason + " It is tried once more in a few minutes.", false, true
+	case errors.Is(err, picjob.ErrBlocked):
+		return "", "The pictures wait after a failed try.", false, true
 	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, 80<<20))
-	if err != nil {
-		return nil, err
-	}
-	img, err := decodeImage(data)
-	if err != nil {
-		return nil, err
-	}
-	return toF(img), nil
+	return "", "", false, false
 }
 
-func (s *Server) composeFor(t *talk, brand string, cuts []*fimg) ([]byte, error) {
-	c, err := s.circleOf(brand)
-	if err != nil {
-		return nil, err
+// composeAll makes the headshot of the raw cut-outs on each brand's circle,
+// in the picture worker (one job for all brands). made holds the PNGs;
+// errs why a brand has none. err is for the whole job: a raw cut-out that
+// cannot be read (errRawMissing), or the worker failing.
+func (s *Server) composeAll(t *talk, brands, cuts []string) (made map[string][]byte, errs map[string]error, err error) {
+	made, errs = map[string][]byte{}, map[string]error{}
+	dir := s.talkDir(t.ID)
+	args := composeArgs{Raws: cuts}
+	var asked []string
+	for _, b := range brands {
+		c, err := s.circleFile(b)
+		if err != nil {
+			errs[b] = err
+			continue
+		}
+		asked = append(asked, b)
+		args.Brands = append(args.Brands, brandFile{Circle: c, Out: filepath.Join(dir, "composed-"+b+".png")})
 	}
-	img, ok := composeHeadshot(c, cuts)
-	if !ok {
-		return nil, fmt.Errorf("Snort could not read the outline of a cut-out.")
+	if len(asked) == 0 {
+		return made, errs, nil
 	}
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, img); err != nil {
-		return nil, err
+	var out composeOut
+	if err := s.pic(t.ID, "snort.compose", args, &out); err != nil {
+		var op *picjob.OpError
+		if errors.As(err, &op) && op.Msg == errRawMissing.Error() {
+			return nil, nil, errRawMissing
+		}
+		return nil, nil, err
 	}
-	return buf.Bytes(), nil
+	for k, b := range asked {
+		p := args.Brands[k].Out
+		if k < len(out.Errs) && out.Errs[k] != "" {
+			errs[b] = errors.New(out.Errs[k])
+		} else if data, err := os.ReadFile(p); err != nil {
+			errs[b] = err
+		} else {
+			made[b] = data
+		}
+		os.Remove(p)
+	}
+	return made, errs, nil
 }
 
 // shipComposed makes the headshot for every site that lacks it and commits.
-func (s *Server) shipComposed(t *talk, name string, cuts []*fimg) error {
+func (s *Server) shipComposed(t *talk, name string, cuts []string) error {
 	have, _, _ := s.existingHeadshots(name)
-	files := map[string][]byte{}
+	var brands []string
 	for _, b := range headshotSites {
 		if contains(have, b) && !t.Redo { // a redo replaces them; otherwise never
 			continue
 		}
-		data, err := s.composeFor(t, b, cuts)
-		if err != nil {
-			return err
+		brands = append(brands, b)
+	}
+	made, errs, err := s.composeAll(t, brands, cuts)
+	if err != nil {
+		return err
+	}
+	files := map[string][]byte{}
+	for _, b := range brands {
+		if errs[b] != nil {
+			return errs[b]
 		}
-		files[b] = data
+		files[b] = made[b]
 	}
 	return s.shipFiles(t, name, files)
 }
 
 // shipRecoloured moves an existing headshot onto the circles of the sites
-// that lack it.
+// that lack it (the picture worker recolours).
 func (s *Server) shipRecoloured(t *talk, name string, data []byte, from string, have []string) error {
-	src, _, err := image.Decode(bytes.NewReader(data))
-	if err != nil {
-		return fmt.Errorf("The headshot on file could not be read.")
-	}
-	fc, err := s.circleOf(from)
-	if err != nil {
+	dir := s.talkDir(t.ID)
+	os.MkdirAll(dir, 0o700)
+	args := recolourArgs{Src: filepath.Join(dir, "on-file.png")}
+	if err := os.WriteFile(args.Src, data, 0o600); err != nil {
 		return err
 	}
-	files := map[string][]byte{}
+	defer os.Remove(args.Src)
+	var err error
+	if args.From, err = s.circleFile(from); err != nil {
+		return err
+	}
+	var brands []string
 	for _, b := range headshotSites {
 		if contains(have, b) {
 			continue
 		}
-		tc, err := s.circleOf(b)
+		c, err := s.circleFile(b)
 		if err != nil {
 			return err
 		}
-		var buf bytes.Buffer
-		png.Encode(&buf, recolour(src, fc, tc))
-		files[b] = buf.Bytes()
+		brands = append(brands, b)
+		args.To = append(args.To, brandFile{Circle: c, Out: filepath.Join(dir, "recoloured-"+b+".png")})
+	}
+	files := map[string][]byte{}
+	if len(brands) > 0 {
+		if err := s.pic(t.ID, "snort.recolour", args, nil); err != nil {
+			return err
+		}
+	}
+	for k, b := range brands {
+		out, err := os.ReadFile(args.To[k].Out)
+		os.Remove(args.To[k].Out)
+		if err != nil {
+			return err
+		}
+		files[b] = out
 	}
 	return s.shipFiles(t, name, files)
 }

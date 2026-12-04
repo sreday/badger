@@ -19,7 +19,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"html/template"
-	"image/png"
 	"io"
 	"log"
 	"net/http"
@@ -503,7 +502,7 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 
 // sortShot finds where an upload goes, from the picture itself.
 func (s *Server) sortShot(sh *shot) {
-	img, err := png.Decode(bytes.NewReader(sh.data))
+	img, err := s.decodeUpload(sh.data)
 	if err != nil {
 		sh.Error = "not a PNG headshot"
 		return
