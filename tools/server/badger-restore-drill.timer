@@ -1,0 +1,9 @@
+[Unit]
+Description=Badger restore drill, weekly, after the night's backup
+
+[Timer]
+OnCalendar=Sun *-*-* 04:30:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

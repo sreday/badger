@@ -1,0 +1,6 @@
+[Unit]
+Description=Badger watchdog: restarts Badger when it stops answering, restores an app only when its data is gone or corrupt
+
+[Service]
+Type=oneshot
+ExecStart=/opt/badger-scan/backup/watchdog.sh

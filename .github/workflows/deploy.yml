@@ -31,6 +31,7 @@ jobs:
       - run: python3 tools/linkcheck_test.py
       - run: for f in tools/deploy.sh tools/host-guard.sh tools/pre-push.sh; do bash -n "$f"; done
       - run: bash tools/deploy_test.sh
+      - run: bash tools/server/server_test.sh
       - run: bash tools/pre-push_test.sh
   deploy:
     needs: test

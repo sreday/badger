@@ -1,0 +1,12 @@
+[Unit]
+Description=Badger restore drill: unpacks the newest backup into a temporary folder and loads it
+
+[Service]
+Type=oneshot
+ExecStart=/opt/badger-scan/backup/restore-drill.sh
+# It runs next to the live server on a 1 GB machine: last in line, and capped.
+Nice=10
+IOSchedulingClass=idle
+MemoryHigh=250M
+MemoryMax=350M
+TimeoutStartSec=900

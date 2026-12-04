@@ -1,0 +1,8 @@
+[Unit]
+Description=Badger nightly backup to Drive
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/badger-scan/backup/backup.sh
