@@ -60,6 +60,7 @@ type Config struct {
 
 	// The reading routine's id and API token, so Snoop can start it itself
 	// (claude.go); also set from a call page.
+	ReadModel   string // the model the reads should come from (SNOOP_READ_MODEL; empty = no check)
 	ReadRoutine string
 	ReadToken   string
 }
@@ -73,6 +74,7 @@ func ConfigFromEnv() Config {
 		DriveFolder:  envOr("SNOOP_DRIVE_FOLDER", "Snoop"),
 		TZ:           envOr("SNOOP_TZ", "Europe/London"),
 		Account:      strings.ToLower(envOr("SNOOP_ACCOUNT", "mark@sreday.com")),
+		ReadModel:    os.Getenv("SNOOP_READ_MODEL"),
 		ReadRoutine:  os.Getenv("SNOOP_READ_ROUTINE"),
 		ReadToken:    os.Getenv("SNOOP_READ_TOKEN"),
 	}
@@ -281,6 +283,7 @@ func (s *Server) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 type callRow struct {
 	Call
 	Status, Reason string
+	WrongModel     string // "read by X, expected Y" (capture.go); "" when fine
 	OpenSteps      int
 	Pills          []Pill         // what the call was about, at a glance
 	Company        string         // who it's with (the blue pill)
@@ -297,6 +300,7 @@ func (s *Server) row(c Call, now time.Time) callRow {
 	if c.LeftOpen() && c.Empty(now) {
 		r.Reason = c.leftOpenReason()
 	}
+	r.WrongModel = s.wrongModel(&c)
 	if n := c.Notes(); n != nil {
 		for i := range n.NextSteps {
 			if c.Important[i] && !c.Ticked[i] { // only what Marek marked as important counts
@@ -414,6 +418,7 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 		"Kind":        kind,
 		"DeadLuma":    s.deadLumaRows(now, all, view),
 		"SyncError":   errText,
+		"Capture":     s.capture(now),
 	})
 }
 
@@ -818,6 +823,9 @@ type ingestReq struct {
 	Ended       bool      `json:"ended"`
 	Notes       *Notes    `json:"notes"`
 	Problem     string    `json:"problem"`
+	// Counts of what the extension found on Meet's page, and its version.
+	Diag       map[string]int `json:"diag"`
+	ExtVersion string         `json:"ext_version"`
 }
 
 func (s *Server) device(r *http.Request) (Device, bool) {
@@ -876,6 +884,16 @@ func (s *Server) ingest(d Device, req ingestReq) (string, error) {
 		id = CallID("ext_" + req.MeetingCode + "_" + req.StartedAt.UTC().Format("20060102T1504"))
 		adHoc = true
 	}
+	diag, version := cleanDiag(req.Diag), req.ExtVersion
+	if !extVersionRe.MatchString(version) {
+		version = ""
+	}
+	if cur, known := s.store.Get(id); known && !extChanges(&cur, &req, diag, version) {
+		// Nothing new (an extension before 0.2.0 sends a call without
+		// captions again every 30 seconds): the call's file stays as it is.
+		s.logExt(id, "same", fmt.Sprintf("Snoop: the extension sends call %s again with nothing new: not stored (said once)", id))
+		return id, nil
+	}
 	_, err := s.store.Update(id, func(c *Call) {
 		if adHoc {
 			c.MeetingCode = req.MeetingCode
@@ -913,9 +931,24 @@ func (s *Server) ingest(d Device, req ingestReq) (string, error) {
 		} else if len(req.Lines) > 0 {
 			c.ExtProblem = ""
 		}
+		if diag != nil {
+			c.ExtDiag = diag
+		}
+		if version != "" {
+			c.ExtVersion = version
+		}
 		c.ExtDevice = d.Name
 		c.ExtLastAt = now.UTC()
 	})
+	switch {
+	case err != nil:
+	case req.Problem != "":
+		s.logExt(id, "problem "+diagText(diag), fmt.Sprintf("Snoop: %s on call %s (extension %s): %s", extNoCaptions, id, version, diagText(diag)))
+	case req.Ended:
+		s.logExt(id, "ended", fmt.Sprintf("Snoop: the extension left call %s: %d caption line(s) in all", id, len(c.ExtLines)+len(req.Lines)))
+	default:
+		s.logExt(id, "lines", fmt.Sprintf("Snoop: the extension is sending captions for call %s", id))
+	}
 	return id, err
 }
 

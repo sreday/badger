@@ -3,10 +3,11 @@
 <div class="list">
 {{with .Row}}
 <div class="panel glass">
-    <div class="row"><h1 class="grow">{{if .Title}}{{.Title}}{{else}}Meet {{.MeetingCode}}{{end}}</h1>{{template "status" .Status}}</div>
+    <div class="row"><h1 class="grow">{{if .Title}}{{.Title}}{{else}}Meet {{.MeetingCode}}{{end}}</h1>{{if .WrongModel}}<span class="phase wait">{{.WrongModel}}</span>{{end}}{{template "status" .Status}}</div>
     <div class="sub" style="margin-top:6px">
         {{fmtTime .Start $.TZ}} – {{fmtTime .End $.TZ}} · <code>{{.MeetingCode}}</code> · {{if .Owned}}your Meet{{else if .Organizer}}organised by {{.Organizer}}{{else}}ad-hoc{{end}}{{if .CalendlyEvent}} · Calendly: {{.CalendlyEvent}}{{end}}
         {{if .Reason}}<br>{{.Reason}}{{end}}
+        {{if and .ExtProblem .ExtDiag (eq .Status "no transcript")}}<br><span title="What the extension found on Meet's page when it gave up: how many of each element it looks for. Numbers only.">Extension{{if .ExtVersion}} {{.ExtVersion}}{{end}} check: <code>{{.ExtDiagText}}</code></span>{{end}}
     </div>
     {{if .Attendees}}<p style="margin-top:10px;font-weight:500">{{range $i, $a := .Attendees}}{{if $i}}, {{end}}{{if $a.Name}}{{$a.Name}}{{else}}{{$a.Email}}{{end}}{{end}}</p>{{end}}
     {{if .Joined}}<p style="margin-top:10px;font-weight:500" title="Who was in the call, from Meet's own record">Joined: {{range $i, $n := .Joined}}{{if $i}}, {{end}}{{$n}}{{end}}</p>{{end}}

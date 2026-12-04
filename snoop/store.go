@@ -71,6 +71,10 @@ type Call struct {
 	ExtDevice  string    `json:"ext_device,omitempty"`
 	ExtLastAt  time.Time `json:"ext_last_at,omitempty"`
 	ExtProblem string    `json:"ext_problem,omitempty"` // e.g. "captions not found"
+	// What the extension found on Meet's page when it reported a problem
+	// or left the call: counts under fixed names, never text (capture.go).
+	ExtDiag    map[string]int `json:"ext_diag,omitempty"`
+	ExtVersion string         `json:"ext_version,omitempty"`
 
 	DocID   string `json:"doc_id,omitempty"`   // Snoop's own Drive doc
 	DocHash string `json:"doc_hash,omitempty"` // hash of the HTML last written, so unchanged calls aren't rewritten
@@ -261,7 +265,9 @@ func (c *Call) waitingForTranscript(now time.Time) bool {
 	if c.Owned && now.Before(c.End.Add(transcriptWait)) {
 		return true
 	}
-	return !c.ExtLastAt.IsZero() && !c.ExtEnded && now.Before(c.ExtLastAt.Add(extQuiet))
+	// The extension is still sending this call's captions. A call it sat in
+	// without finding any is not waiting for anything.
+	return len(c.ExtLines) > 0 && !c.ExtEnded && now.Before(c.ExtLastAt.Add(extQuiet))
 }
 
 func (c *Call) waitingForNotes(now time.Time) bool {
@@ -275,7 +281,7 @@ func (c *Call) waitingForNotes(now time.Time) bool {
 func (c *Call) noTranscriptReason() string {
 	switch {
 	case c.ExtProblem != "":
-		return c.ExtProblem
+		return extNoCaptions
 	case c.Lang != "":
 		return "a call in " + c.LangName() + ": Meet can't transcribe it, and no captions came from the Snoop extension (it needs Chrome on a laptop, with Meet's captions set to " + c.LangName() + ")"
 	case c.Owned && c.ConferenceID == "":
@@ -488,7 +494,7 @@ func (s *Store) Device(token string) (Device, bool) {
 	if !ok {
 		return Device{}, false
 	}
-	if time.Since(d.Seen) > time.Minute {
+	if time.Since(d.Seen) > 10*time.Minute { // "last seen" on the devices page: no need to rewrite the file every minute
 		d.Seen = time.Now().UTC()
 		s.devices[h] = d
 		_ = s.saveDevicesLocked()

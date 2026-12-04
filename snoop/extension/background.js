@@ -32,6 +32,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     if (sender.tab) c.tabId = sender.tab.id;
     if (msg.type === 'lines') c.lines.push(...msg.lines);
     if (msg.type === 'problem') { c.problem = msg.problem; chrome.action.setBadgeText({ text: '!' }); }
+    if (msg.diag) { c.diag = msg.diag; c.diagSent = false; }
     if (msg.type === 'ended') c.ended = true;
     c.touched = Date.now();
     await saveCalls(all);
@@ -65,27 +66,39 @@ async function post(body) {
   if (!r.ok) throw new Error('Snoop server ' + r.status + ': ' + (await r.text()).slice(0, 200));
 }
 
-// flush uploads whatever each call hasn't sent yet. Lines stay on the laptop
-// (for the notes) until the call is done and a few days old.
+// done: nothing more will come for this call. A call with lines is done
+// when its notes are written (or couldn't be); a call that ended without a
+// single caption line has no notes to wait for and is done when it ends.
+// (Before 0.2.0 such a call never counted as done and was sent again every
+// 30 seconds for good.)
+const done = (c) => c.ended && (!!(c.notes || c.notesFailed) || !c.lines.length);
+
+// flush uploads whatever each call hasn't sent yet, each thing once. Lines
+// stay on the laptop (for the notes) until the call is done and a few days
+// old.
 async function flush() {
   const all = await calls();
   let err = null;
   for (const [key, c] of Object.entries(all)) {
     const fresh = c.lines.slice(c.sent);
-    const due = fresh.length || (c.ended && !c.endSent) || (c.notes && !c.notesSent) || (c.problem && !c.problemSent);
+    const due = fresh.length || (done(c) && !c.endSent) || (c.notes && !c.notesSent) || (c.problem && !c.problemSent) || (c.diag && !c.diagSent);
     if (due) {
       try {
         await post({
           meeting_code: c.code, title: c.title, started_at: c.startedAt, lines: fresh,
-          ended: c.ended && !!(c.notes || c.notesFailed), notes: c.notes || undefined, problem: c.problem || '',
+          ended: done(c), notes: c.notes || undefined, problem: c.problem || '',
+          diag: c.diag || undefined, ext_version: chrome.runtime.getManifest().version,
         });
         c.sent += fresh.length;
-        if (c.ended) c.endSent = !!(c.notes || c.notesFailed);
+        if (done(c)) c.endSent = true;
         if (c.notes) c.notesSent = true;
         if (c.problem) c.problemSent = true;
+        if (c.diag) c.diagSent = true;
       } catch (e) { err = e; break; }
     }
-    if (c.ended && (c.notesSent || c.notesFailed) && c.sent >= c.lines.length && Date.now() - c.touched > KEEP_DAYS * 864e5) delete all[key];
+    // Sent and a few days old: off the laptop, ended or not (a tab that
+    // Chrome killed never says it ended).
+    if (c.sent >= c.lines.length && (!c.notes || c.notesSent) && Date.now() - (c.touched || 0) > KEEP_DAYS * 864e5) delete all[key];
   }
   await saveCalls(all);
   await chrome.storage.local.set({ lastFlush: Date.now(), lastError: err ? String(err.message || err) : '' });

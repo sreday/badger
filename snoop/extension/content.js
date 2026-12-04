@@ -2,21 +2,18 @@
 // background worker, which uploads them. Captions are free for everyone in a
 // call, so this works in any Meet, whoever hosts it.
 //
-// Meet's markup changes now and then. Every selector lives in SEL, so a fix
-// is one place; when nothing matches for a minute, Snoop says so (badge "!"
-// and on /admin) instead of failing quietly.
+// Meet's markup changes now and then. Everything that reads the page is in
+// captions.js, so a fix is one place; when no captions are found for a
+// minute, Snoop says so (badge "!" and on the call's page) and sends what it
+// did find on the page as counts, instead of failing quietly.
 (() => {
   const code = (location.pathname.match(/^\/([a-z]{3}-[a-z]{4}-[a-z]{3})(?:$|[/?])/) || [])[1];
   if (!code) return;
 
-  const SEL = {
-    leave: 'button[aria-label*="Leave call" i], button[aria-label*="leave the call" i], [jsname="CQylAd"]',
-    captionsOn: 'button[aria-label*="Turn on captions" i]',
-    captionsOff: 'button[aria-label*="Turn off captions" i]',
-    region: 'div[role="region"][aria-label*="Captions" i], [jsname="dsyhDe"], .a4cQT',
-    title: '[data-meeting-title]',
-    account: '[aria-label*="Google Account" i][aria-label*="@"]',
-  };
+  // Everything that looks at Meet's page lives in captions.js (loaded
+  // before this file), which is tested against saved pages.
+  const CAP = globalThis.SnoopCaptions;
+  const SEL = CAP.SEL;
   const ACCOUNT_DEFAULT = 'mark@sreday.com';
   const STABLE_MS = 3000;     // a caption unchanged this long is firm enough to keep
   const NO_CAPTIONS_MS = 60000;
@@ -61,24 +58,34 @@
     return text.slice(text.lastIndexOf(' ', i) + 1);
   }
 
+  let blocksRead = 0; // caption blocks seen in this call: a count for the diagnostics
   function readBlocks() {
-    const region = document.querySelector(SEL.region);
-    if (!region) return null;
+    const found = CAP.readCaptions(document);
+    if (!found) return null;
     const seen = new Set();
-    for (const el of region.children) {
-      const lines = (el.innerText || '').split('\n').map((s) => s.trim()).filter(Boolean);
-      if (lines.length < 2) continue; // first line is the speaker, the rest is what they said
-      const speaker = lines[0];
-      const text = lines.slice(1).join(' ');
+    for (const { el, speaker, text } of found) {
       seen.add(el);
       const b = blocks.get(el);
       if (!b) {
+        blocksRead++;
         blocks.set(el, { speaker, text, committed: '', changedAt: Date.now(), firstAt: Date.now() });
       } else if (b.text !== text || b.speaker !== speaker) {
         Object.assign(b, { speaker, text, changedAt: Date.now() });
       }
     }
     return seen;
+  }
+
+  // What was found on the page, as numbers under fixed names (captions.js
+  // diagnose): never caption text, names or labels.
+  let linesSent = 0;
+  let clicks = 0;
+  let lastClick = 0;
+  let regionTicks = 0;
+  function diag() {
+    let d = {};
+    try { d = CAP.diagnose(document); } catch (e) { d = { diagnose_failed: 1 }; }
+    return { ...d, blocks_read: blocksRead, lines_sent: linesSent, cc_clicks: clicks, region_ticks: regionTicks, secs_in_call: Math.round((Date.now() - joinedAt) / 1000) };
   }
 
   function commit(force) {
@@ -95,17 +102,19 @@
       }
       if (gone) blocks.delete(el);
     }
-    if (out.length) send({ type: 'lines', lines: out });
+    if (out.length) { linesSent += out.length; send({ type: 'lines', lines: out }); }
     return seen;
   }
 
   function tick() {
-    const leave = document.querySelector(SEL.leave);
+    const leave = CAP.leaveButton(document);
     if (leave && !inCall) {
       const who = signedIn();
       if (who !== account) return; // another account (or not known yet): leave this call alone
       inCall = true;
       joinedAt = Date.now();
+      blocksRead = linesSent = clicks = lastClick = regionTicks = 0;
+      problemSent = false;
       startedAt = startedAt || new Date().toISOString();
       send({ type: 'joined' });
     }
@@ -113,19 +122,24 @@
     if (!leave) { // left the call: Meet shows "You left the meeting"
       commit(true);
       inCall = false;
-      send({ type: 'ended' });
+      send({ type: 'ended', diag: diag() });
       startedAt = null; // a rejoin is a new stretch; the server merges it into the same call
       return;
     }
-    const off = document.querySelector(SEL.captionsOn);
-    if (off && !document.querySelector(SEL.captionsOff)) off.click();
     const seen = commit(false);
+    if (seen) regionTicks++;
+    // Captions off: switch them on. Not more than once in five seconds and
+    // ten times a call, so a button that was misread is not hammered.
+    if (!seen && clicks < 10 && Date.now() - lastClick > 5000) {
+      const cc = CAP.captionsToggle(document);
+      if (cc.on && !cc.off) { cc.on.click(); clicks++; lastClick = Date.now(); }
+    }
     if (!seen && !problemSent && Date.now() - joinedAt > NO_CAPTIONS_MS) {
       problemSent = true;
-      send({ type: 'problem', problem: 'Snoop extension found no Meet captions (captions off, or Meet changed its page: update SEL in content.js)' });
+      send({ type: 'problem', problem: 'the extension found no captions', diag: diag() });
     }
   }
 
   setInterval(tick, 1000);
-  window.addEventListener('pagehide', () => { if (inCall) { commit(true); send({ type: 'ended' }); } });
+  window.addEventListener('pagehide', () => { if (inCall) { commit(true); send({ type: 'ended', diag: diag() }); } });
 })();

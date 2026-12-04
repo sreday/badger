@@ -51,7 +51,13 @@ Everything runs on its own:
   - Lines wait on the laptop and upload every 30 s, so a Wi-Fi drop never loses a line.
   - When you leave, or close the tab, it writes the notes on the laptop and sends them.
 
-Meet changes its page now and then. All the extension's selectors are in `SEL` at the top of `extension/content.js`. If no captions turn up within a minute, the extension shows "!" and `/snoop` says so for that call.
+Meet changes its page now and then. Everything that reads Meet's page is in `extension/captions.js`: each element (the leave button, the captions button, the captions box) is looked for by its label, then by its role and structure, then by its icon, then by the old internal names. `go test ./snoop` runs it against saved, invented Meet pages in `testdata/` (it needs `node`, which GitHub's runners have; on a Mac it uses the system's `jsc`).
+
+**The extension has not captured a call yet** (as of 2026-12-04), and the new lookup (extension 0.2.0) is unverified until one live call: load the new zip (**Download extension**), join a Meet hosted by someone else, and check the count below. Until that count moves, Meets hosted by others are not captured.
+
+- `/snoop` shows **N of M calls captured** for the last 14 days, in the warning tint when calls hosted by others were missed.
+- If no captions turn up within a minute, the extension shows "!", the call reads "the extension found no captions", and its page shows what the extension did find on Meet's page: how many of each element it looks for (numbers under fixed names such as `cc_on_label=0 region_found=0`, never caption text). The same line is in the server log.
+- A call that ended without a caption line is reported once. A post that changes nothing is not stored (an extension older than 0.2.0 repeats such a call every 30 seconds).
 
 ## Setup
 
@@ -77,6 +83,7 @@ Snoop runs as part of Snout (`make snout && ./snout/snout`, see `snout/README.md
 | `SNOOP_CALENDAR_ID` | `primary` | |
 | `SNOOP_DRIVE_FOLDER` | `Snoop` | Name of the Drive folder, created on the first doc |
 | `SNOOP_TZ` | `Europe/London` | Time zone for pages and docs |
+| `SNOOP_READ_MODEL` | (no check) | The model the reads should come from: a model id or its beginning. Each answer reports its model; when it is another one, the call carries a pill ("read by X, expected Y") and the server logs one line. The model itself is set in the routine's settings, not here |
 | `SNOOP_READ_ROUTINE`, `SNOOP_READ_TOKEN` | (off) | Lets Snoop start the reading routine itself when calls wait for Claude, instead of waiting for the hourly run: the id of "Snoop: read the calls" (`trig_...`, in the routine's address) and the token of an API trigger. The owner adds the trigger once: open the routine, Edit, Trigger, +, API, generate the token. Both can also be pasted on any call page (kept in `DATA_DIR/snoop/read.json`, which wins over the env). Without them nothing is started and the hourly run reads the calls |
 
 If Snout's `PUBLIC_URL` is empty, Snoop uses `https://scan.sreday.com` for the OAuth redirect and doc links.

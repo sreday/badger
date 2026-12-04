@@ -29,6 +29,7 @@
 {{end}}
 {{define "content"}}
 {{if .SyncError}}<div class="note err glass">{{.SyncError}}</div>{{end}}
+{{with .Capture}}{{if .Total}}<div class="note{{if .MissedOthers}} err{{end}} glass" title="Calls of the last 14 days that took place, and how many left a transcript or notes. Mark's own Meets come through Meet itself; a Meet hosted by someone else only through the Snoop extension in Chrome.">{{.Captured}} of {{.Total}} calls captured in the last 14 days{{if .MissedOthers}}. {{.MissedOthers}} hosted by others {{if eq .MissedOthers 1}}was{{else}}were{{end}} missed{{if .NoCaptions}} ({{.NoCaptions}} where the extension found no captions){{end}}: those only come through the Snoop extension{{end}}.</div>{{end}}{{end}}
 
 <div id="results">
 {{if and (eq .View "dead") (not .Q)}}
@@ -107,6 +108,7 @@
         <span class="when">{{fmtTime .Start .TZ}} <span class="rel{{if eq .Rel "today"}} today{{end}}" data-rel="{{iso .Start}}">{{.Rel}}</span></span>
         <span class="right">
             {{if .OpenSteps}}<span class="phase todo">{{.OpenSteps}} to do</span>{{end}}
+            {{if .WrongModel}}<span class="phase wait" title="{{.WrongModel}}">other model</span>{{end}}
             {{if and .Calendly (eq .Status "no transcript")}}{{if .Resolved}}<span class="phase ok">resolved</span>{{else}}<span class="phase bad">missed</span>{{end}}
             {{else if ne .Status "upcoming"}}{{template "status" .Status}}{{end}}
             {{if and .MeetingCode (or (eq .Status "upcoming") (eq .Status "live"))}}<a class="open join" href="{{joinURL .MeetingCode}}" target="_blank" rel="noopener">Join</a>{{end}}

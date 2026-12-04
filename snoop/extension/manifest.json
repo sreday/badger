@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Snoop by Badger",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Keeps a transcript and notes of every Google Meet: reads Meet's captions, summarises on this laptop with Chrome's built-in AI.",
   "permissions": [
     "storage",
@@ -28,6 +28,7 @@
         "https://meet.google.com/*"
       ],
       "js": [
+        "captions.js",
         "content.js"
       ],
       "run_at": "document_idle"
