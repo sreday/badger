@@ -44,3 +44,16 @@ jobs:
             grep -v -E '%\||Downloading' "$RUNNER_TEMP/err" | tail -20
             exit 1
           fi
+      # A red run used to tell nobody: Snort waited 15 minutes before it used
+      # its fallback. Now it is told at once (same opaque job id, counts only).
+      - name: Tell Snort the run failed
+        if: failure() || cancelled()
+        env:
+          SNORT_CUTOUT_KEY: ${{ secrets.SNORT_CUTOUT_KEY }}
+          JOB: ${{ inputs.job }}
+        run: |
+          case "$JOB" in ''|*/*|*..*) echo "no job to tell about"; exit 0 ;; esac
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 60 --retry 2 -X POST \
+            -H "Authorization: Bearer $SNORT_CUTOUT_KEY" -H "User-Agent: snort-cutout" \
+            "https://scan.sreday.com/snort/api/cutouts/$JOB/failed" || true)
+          echo "told Snort the run failed: HTTP $code"
