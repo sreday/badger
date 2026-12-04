@@ -302,7 +302,7 @@ func (s *Server) held(c *Call, now time.Time) bool {
 	}
 	// Anything raw: a call still coming in is held as well, not only one
 	// that is ready to be read.
-	return len(c.Lines()) > 0 || c.APINotes != nil || c.ExtNotes != nil
+	return len(c.Lines()) > 0 || c.APINotes != nil && c.APINotes.Summary != "" || c.ExtNotes != nil && c.ExtNotes.Summary != ""
 }
 
 // readLate: the call is held and its read has not come a day after it ended.
