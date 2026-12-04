@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -18,10 +19,12 @@ import (
 	"html/template"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/mail"
 	"net/url"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"runtime/debug"
@@ -29,6 +32,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/skip2/go-qrcode"
@@ -1615,7 +1619,9 @@ func (s *Server) cleanup() {
 		} else if n > 0 {
 			log.Printf("Deleted the leads of %d sponsor links", n)
 		}
-		time.Sleep(time.Hour)
+		if !web.Sleep(time.Hour) {
+			return
+		}
 	}
 }
 
@@ -1690,6 +1696,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /s/{token}/all-leads.csv", web.Private(s.handleAllLeads))
 	mux.HandleFunc("GET /s/{token}/team", web.Private(s.handleTeam))
 	mux.HandleFunc("POST /s/{token}/email", web.Private(s.handleEmail))
+	mux.HandleFunc("GET /healthz", s.handleHealthz) // no login: tool names, times and the build only (health.go)
 	mux.HandleFunc("GET /robots.txt", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		io.WriteString(w, `User-agent: *
@@ -1753,9 +1760,17 @@ func main() {
 	srv.snore.Start()
 	srv.snort.Start()
 
+	go srv.heartbeat(web.Main, heartbeatAddr(), heartbeatFirst, heartbeatEvery)
+
 	addr := cfg.Host + ":" + cfg.Port
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		log.Fatalf("Server error: %v", err)
+	}
 	log.Printf("Listening on %s", addr)
-	if err := http.ListenAndServe(addr, srv.routes()); err != nil {
+	// SIGTERM (systemd, every deploy) and SIGINT stop the server gently (life.go).
+	stop, _ := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	if err := serve(web.Main, ln, srv.routes(), stop.Done(), jobsLimit, httpLimit); err != nil {
 		log.Fatalf("Server error: %v", err)
 	}
 }
