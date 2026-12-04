@@ -173,7 +173,7 @@ type Server struct {
 	excerpts map[string]cached // thread id -> its excerpt for the queue (memory only)
 	moves    []Move            // Marek's hand sorting, oldest first (sorting.go)
 	fireBase string            // the routines' fire URL (tests point it elsewhere)
-	draftGap time.Duration     // how often watchDraft looks
+	draftGap time.Duration     // how often the draft jobs' reconciler looks (jobs.go)
 	briefs   []Brief           // what Marek typed for Claude (learning.go)
 	facts    map[string]Facts  // Claude's background checks per company
 	composes []Compose         // "draft something new" jobs (compose.go)

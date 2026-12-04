@@ -10,6 +10,8 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/sreday/badger/web"
 )
 
 // The draft-job ledger (2026-12-04). Every draft Claude is asked for is one
@@ -278,9 +280,20 @@ func (s *Server) kickJobs() {
 	l.looping = true
 	l.mu.Unlock()
 	go func() {
+		stop := func() {
+			l.mu.Lock()
+			l.looping = false
+			l.mu.Unlock()
+		}
 		for {
-			time.Sleep(s.draftGap)
-			s.reconcile()
+			// The server is stopping: the loop ends between steps. The jobs
+			// are on disk; the next start carries on.
+			if !web.Sleep(s.draftGap) || !web.JobStart("snap: draft jobs") {
+				stop()
+				return
+			}
+			s.reconcile() // saves the ledger and the cards: a restart waits for it
+			web.JobDone("snap: draft jobs")
 			l.mu.Lock()
 			if !s.jobsBusy() {
 				l.looping = false
