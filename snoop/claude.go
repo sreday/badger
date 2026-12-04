@@ -53,7 +53,7 @@ type claudeState struct {
 	mu       sync.Mutex
 	events   string
 	eventsAt time.Time
-	seen     time.Time // the routine's last visit (sides.go: lastVisit)
+	seen     time.Time // the routine's last visit (sides.go: claudeAlive)
 
 	lastFire time.Time // when Snoop last started the reading routine itself
 	firedFor string    // the queue it was started for
@@ -558,7 +558,7 @@ func (s *Server) handleClaudeAnswers(w http.ResponseWriter, r *http.Request) {
 	if m := strings.TrimSpace(in.Model); m != "" {
 		by = "Claude (" + m + ")"
 	}
-	s.checkModel(in.Model, len(in.Calls)) // capture.go
+	s.checkModel(in.Model, len(in.Calls)) // model.go
 	now := s.now()
 	applied, stale, unknown := 0, 0, 0
 	for _, a := range in.Calls {
