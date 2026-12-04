@@ -443,6 +443,7 @@ func (s *Server) writeDoc(c Call, now time.Time) {
 		return
 	}
 	if s.held(&c, now) {
+		s.logHeld(&c, now)
 		return // the doc is written once Claude has read (and filtered) the call
 	}
 	body := DocHTML(&c, s.tz, s.cfg.PublicURL+s.cfg.Base+"/admin/call/"+c.ID)

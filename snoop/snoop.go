@@ -450,6 +450,7 @@ func (s *Server) handleCall(w http.ResponseWriter, r *http.Request) {
 		"Row":          s.row(raw, s.now()),
 		"Languages":    captionLanguages,
 		"Held":         held && !raw.LeftOpen(),
+		"ReadLate":     s.readLate(&raw, s.now()),
 		"LeftOpen":     raw.LeftOpen(),
 		"Notes":        notes,
 		"Ours":         ours,

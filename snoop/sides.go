@@ -1,9 +1,14 @@
 package snoop
 
 import (
+	"encoding/json"
+	"log"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -222,37 +227,96 @@ func (c *Call) Guest() string {
 // anywhere in Snoop (the page, the Drive doc, search, what Snap gets); they
 // wait in Meet's own doc.
 
-const claudeAliveFor = 24 * time.Hour
+// The hold fails closed (2026-12-04). It used to open when the routine had
+// not come for a day, so a transcript that landed after a long gap went out
+// raw. Now it holds for as long as there is a reader at all, whatever the
+// age of its last visit, and that visit is kept on disk so a restart does
+// not forget it. A call nobody has read after readOverdue says so on its
+// page; nothing raw leaves meanwhile.
 
-// claudeAlive: the reading routine has been here lately.
-func (s *Server) claudeAlive(now time.Time) bool {
+// readOverdue: a call that has waited this long says "waiting for the read".
+const readOverdue = 24 * time.Hour
+
+func (s *Server) visitPath() string {
+	return filepath.Join(s.cfg.DataDir, "snoop", "claude-visit.json")
+}
+
+type visitFile struct {
+	Seen time.Time `json:"seen"`
+}
+
+// never marks "looked, and the routine has never been here".
+var never = time.Unix(1, 0)
+
+// lastVisit: when the reading routine last came: from memory, else from the
+// disk, else (files from before the visit was saved) the newest read.
+func (s *Server) lastVisit() time.Time {
 	cs := s.claude
 	if cs == nil {
-		return false
+		return never
 	}
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
-	if cs.seen.IsZero() { // after a restart: the latest read says when it last came
-		cs.seen = time.Unix(1, 0)
+	if cs.seen.IsZero() {
+		cs.seen = never
+		var f visitFile
+		if data, err := os.ReadFile(s.visitPath()); err == nil && json.Unmarshal(data, &f) == nil && f.Seen.After(cs.seen) {
+			cs.seen = f.Seen
+		}
 		for _, c := range s.store.All() {
 			if c.ClaudeAt.After(cs.seen) {
 				cs.seen = c.ClaudeAt
 			}
 		}
 	}
-	return now.Sub(cs.seen) < claudeAliveFor
+	return cs.seen
+}
+
+// saveVisit keeps the routine's visit on disk.
+func (s *Server) saveVisit(now time.Time) {
+	data, _ := json.Marshal(visitFile{Seen: now})
+	if err := writeFileAtomic(s.visitPath(), data); err != nil {
+		log.Printf("Snoop: saving the reading routine's visit: %v", err)
+	}
+}
+
+// hasReader: somebody filters the calls: the routine has been here at some
+// point, or Snoop can start it itself.
+func (s *Server) hasReader() bool {
+	if s.claude == nil {
+		return false
+	}
+	return s.lastVisit().After(never) || s.CanRead()
 }
 
 // held: the call's raw material waits for Claude's first read.
 func (s *Server) held(c *Call, now time.Time) bool {
-	if c.ClaudeRead != "" || !s.claudeAlive(now) {
+	if c.ClaudeRead != "" || !s.hasReader() {
 		return false
 	}
 	if c.LeftOpen() {
 		return true // never read, so never filtered: its hours of captions aren't shown either
 	}
-	_, _, due := s.claudeDue(c, now)
-	return due
+	if c.Declined || c.Cancelled || now.Sub(c.End) > claudeWindow || c.Empty(now) {
+		return false // never handed to Claude (claudeDue)
+	}
+	// Anything raw: a call still coming in is held as well, not only one
+	// that is ready to be read.
+	return len(c.Lines()) > 0 || c.APINotes != nil || c.ExtNotes != nil
+}
+
+// readLate: the call is held and its read has not come a day after it ended.
+func (s *Server) readLate(c *Call, now time.Time) bool {
+	return now.Sub(c.End) > readOverdue && !c.LeftOpen() && s.held(c, now)
+}
+
+var heldLogged sync.Map // call id -> true: one line per call and process
+
+// logHeld says once that a call's raw material was kept back.
+func (s *Server) logHeld(c *Call, now time.Time) {
+	if _, dup := heldLogged.LoadOrStore(s.cfg.DataDir+"/"+c.ID, true); !dup {
+		log.Printf("Snoop: call %s waits for Claude's read (%.0f h since it ended): no Drive doc, nothing raw shown or handed on", c.ID, now.Sub(c.End).Hours())
+	}
 }
 
 // shown is the call as Snoop may show it or hand it on.

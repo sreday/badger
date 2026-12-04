@@ -53,7 +53,7 @@ type claudeState struct {
 	mu       sync.Mutex
 	events   string
 	eventsAt time.Time
-	seen     time.Time // the routine's last visit (sides.go: claudeAlive)
+	seen     time.Time // the routine's last visit (sides.go: lastVisit)
 
 	lastFire time.Time // when Snoop last started the reading routine itself
 	firedFor string    // the queue it was started for
@@ -442,6 +442,7 @@ func (s *Server) handleClaudeQueue(w http.ResponseWriter, r *http.Request) {
 	s.claude.mu.Lock()
 	s.claude.seen = now
 	s.claude.mu.Unlock()
+	s.saveVisit(now) // on disk: the privacy hold must survive a restart (sides.go)
 	all := s.claudeFree(s.claudeQueue(now), now, claudeBatch)
 	items := all
 	if len(items) > claudeBatch {
