@@ -285,6 +285,7 @@ func (s *Server) intake(sweep bool) {
 		t, why := s.readSubmission(m)
 		s.sp.mu.Lock()
 		first, waits := s.sp.pend.Mail[m.ID]
+		before := len(s.sp.pend.Mail)
 		switch {
 		case why == whyUnknownEvent && (!waits || now.Sub(first) <= pendingKeep) && len(s.sp.pend.Mail) < pendingMax:
 			// Not seen, not lost: read again at every sweep until its event
@@ -316,6 +317,9 @@ func (s *Server) intake(sweep bool) {
 				s.skipLocked("mail", why)
 			}
 		}
+		if len(s.sp.pend.Mail) != before {
+			s.savePendingLocked()
+		}
 		s.sp.mu.Unlock()
 	}
 	s.sp.mu.Lock()
@@ -328,10 +332,10 @@ func (s *Server) intake(sweep bool) {
 				delete(s.sp.pend.Mail, id)
 				s.sp.st.Seen[id] = true
 				s.skipLocked("mail", whyExpired)
+				s.savePendingLocked()
 			}
 		}
 	}
-	s.savePendingLocked()
 	s.saveSpeakersLocked()
 	s.sp.mu.Unlock()
 	if added > 0 {

@@ -69,6 +69,10 @@ func TestCFPUnknownEventWaitsForItsEvent(t *testing.T) {
 	if err != nil || len(s2.sp.pend.CFP) != 1 || s2.sp.pend.CFP[0].C.ID != 4242 {
 		t.Fatalf("the waiting confirmation did not survive a restart: %v", err)
 	}
+	// Its photo waits in a file, not in memory or in pending.json.
+	if disk, _ := os.ReadFile(s.pendingPath()); strings.Contains(string(disk), "base64") || !strings.Contains(string(disk), `"photo": "pending:"`) {
+		t.Fatal("pending.json holds the photo itself")
+	}
 
 	// The event is listed (the sites were read again): the card appears, with its photo.
 	s.mu.Lock()
@@ -82,6 +86,9 @@ func TestCFPUnknownEventWaitsForItsEvent(t *testing.T) {
 	}
 	if b, err := os.ReadFile(s.talkDir("cfp-4242") + "/original-0"); err != nil || string(b) != "a jpeg" {
 		t.Fatal("the card lost the photo while it waited")
+	}
+	if _, err := os.Stat(s.pendingPhotoFile(4242, 0)); err == nil {
+		t.Fatal("the parked photo was left behind")
 	}
 	s.cfpIntake()
 	s.sp.mu.Lock()

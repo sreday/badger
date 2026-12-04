@@ -210,6 +210,45 @@ type pendingState struct {
 
 func (s *Server) pendingPath() string { return filepath.Join(s.dir, "pending.json") }
 
+// A waiting confirmation's photos go to files (DataDir/snort/pending/) and
+// leave memory: a photo is megabytes, the server has 1 GB, and a
+// confirmation for an event of another brand waits its full two weeks.
+const pendingPhoto = "pending:"
+
+func (s *Server) pendingPhotoFile(id uint, k int) string {
+	return filepath.Join(s.dir, "pending", fmt.Sprintf("cfp-%d-%d", id, k))
+}
+
+func (s *Server) parkPhotos(c *cfpConfirmed) {
+	c.Speakers = append([]cfpSpeaker(nil), c.Speakers...)
+	for k := range c.Speakers {
+		data, ok := dataURLBytes(c.Speakers[k].Photo)
+		c.Speakers[k].Photo = ""
+		if ok {
+			p := s.pendingPhotoFile(c.ID, k)
+			os.MkdirAll(filepath.Dir(p), 0o700)
+			if os.WriteFile(p, data, 0o600) == nil {
+				c.Speakers[k].Photo = pendingPhoto
+			}
+		}
+	}
+}
+
+func (s *Server) dropParkedPhotos(c cfpConfirmed) {
+	for k := range c.Speakers {
+		os.Remove(s.pendingPhotoFile(c.ID, k))
+	}
+}
+
+// photoOf is a speaker's photo: from the proposal, or parked on disk.
+func (s *Server) photoOf(c cfpConfirmed, k int) ([]byte, bool) {
+	if c.Speakers[k].Photo == pendingPhoto {
+		data, err := os.ReadFile(s.pendingPhotoFile(c.ID, k))
+		return data, err == nil && len(data) > 0
+	}
+	return dataURLBytes(c.Speakers[k].Photo)
+}
+
 // savePendingLocked writes the pending list; the caller holds sp.mu.
 func (s *Server) savePendingLocked() { writeJSON(s.pendingPath(), s.sp.pend) }
 
@@ -258,6 +297,7 @@ func (s *Server) retryPending() {
 		if s.settleCFP(p.C, t, why) {
 			added++
 		}
+		s.dropParkedPhotos(p.C)
 	}
 	if len(keep) == len(list) {
 		return
@@ -381,6 +421,7 @@ func (s *Server) cfpIntake() {
 				// Not seen, not lost: it waits on disk for its event.
 				s.sp.mu.Lock()
 				if len(s.sp.pend.CFP) < pendingMax {
+					s.parkPhotos(&c)
 					s.sp.pend.CFP = append(s.sp.pend.CFP, pendingCFP{First: s.now(), C: c})
 					s.savePendingLocked()
 					s.skipLocked("confirmation", why)
@@ -439,11 +480,11 @@ func (s *Server) cfpCard(c cfpConfirmed) (*talk, string) {
 	dir := s.talkDir(t.ID)
 	os.MkdirAll(dir, 0o700)
 	k := 0
-	for _, sp := range c.Speakers {
+	for i, sp := range c.Speakers {
 		if strings.TrimSpace(sp.Name) == "" {
 			continue
 		}
-		if data, ok := dataURLBytes(sp.Photo); ok {
+		if data, ok := s.photoOf(c, i); ok {
 			os.WriteFile(filepath.Join(dir, fmt.Sprintf("original-%d", k)), data, 0o600)
 			t.People[k].Photo = "cfp.ninja"
 		}
