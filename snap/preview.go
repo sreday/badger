@@ -32,6 +32,7 @@ type Fix struct {
 	At     time.Time `json:"at,omitempty"`
 	Want   string    `json:"want,omitempty"`   // the text Mark wants in the draft
 	Status string    `json:"status,omitempty"` // saving, done, failed
+	Draft  string    `json:"draft,omitempty"`  // the draft being corrected
 }
 
 // Saving: Claude is putting Mark's version into Gmail.
@@ -121,8 +122,8 @@ func (s *Server) handleCorrect(w http.ResponseWriter, r *http.Request) {
 	}
 	s.keepCorrection(draft, t, before, want)
 	s.recordPick("correct", "", &t)
-	s.store.Update(id, func(t *Thread) { t.Fix = Fix{At: now, Want: want, Status: "saving"} })
-	go s.watchFix(id, draft, want)
+	s.store.Update(id, func(t *Thread) { t.Fix = Fix{At: now, Want: want, Status: "saving", Draft: draft} })
+	s.kickJobs() // the reconciler watches until Gmail shows his version
 	back(w, r)
 }
 
@@ -153,11 +154,24 @@ func (s *Server) keepCorrection(draft string, t Thread, before, after string) {
 	writeJSON(s.dir, "sends.json", s.sends)
 }
 
-// watchFix looks at the thread's draft until it reads as Mark wrote it.
-func (s *Server) watchFix(id, oldDraft, want string) {
-	defer s.pumpDrafts() // a slot is free: the next queued draft starts
-	for end := time.Now().Add(fixWatch); time.Now().Before(end); {
-		time.Sleep(s.draftGap)
+// fixTick looks at the drafts being corrected: done once Gmail shows Mark's
+// version, failed after fixWatch. Part of the reconciler (jobs.go), so a
+// correction under way survives a restart.
+func (s *Server) fixTick(now time.Time) {
+	for _, t := range s.store.All() {
+		if t.Fix.Status != "saving" {
+			continue
+		}
+		id, oldDraft, want := t.ID, t.Fix.Draft, t.Fix.Want
+		if now.Sub(t.Fix.At) >= fixWatch {
+			s.store.Update(id, func(t *Thread) {
+				if t.Fix.Status == "saving" {
+					t.Fix.Status = "failed"
+				}
+			})
+			log.Printf("Snap: correction for %s: not in Gmail in time", id)
+			continue
+		}
 		draft := s.draftFor(id)
 		if draft == "" {
 			continue
@@ -166,11 +180,9 @@ func (s *Server) watchFix(id, oldDraft, want string) {
 		if err != nil || !sameText(text, want) {
 			continue
 		}
-		if t, ok := s.store.Get(id); ok {
-			s.noteTook("fix", s.now().Sub(t.Fix.At))
-		}
+		s.noteTook("fix", now.Sub(t.Fix.At))
 		s.store.Update(id, func(t *Thread) { t.Fix.Status, t.HasDraft = "done", true })
-		if draft != oldDraft {
+		if draft != oldDraft && oldDraft != "" {
 			// Claude made a new draft in place of the old one: the old one
 			// isn't a send to wait for any more, the new one is.
 			s.updateSend(oldDraft, func(p *Send) { p.Gone = true })
@@ -179,12 +191,9 @@ func (s *Server) watchFix(id, oldDraft, want string) {
 			if t.DraftID != "" {
 				s.store.Update(id, func(t *Thread) { t.DraftID = draft })
 			}
+			if j, ok := s.replyJob(id); ok && j.live() && s.claimDraft(draft, j.ID) {
+				s.setJob(j.ID, func(j *Job) { j.Draft = draft })
+			}
 		}
-		return
 	}
-	s.store.Update(id, func(t *Thread) {
-		if t.Fix.Status == "saving" {
-			t.Fix.Status = "failed"
-		}
-	})
 }

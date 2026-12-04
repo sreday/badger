@@ -189,6 +189,7 @@ func (s *Server) checkSends() {
 	if away {
 		s.checkAway(still)
 	}
+	s.settleJobs(still)
 	now := s.now()
 	for _, p := range open {
 		if still[p.Draft] {

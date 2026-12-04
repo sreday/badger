@@ -201,6 +201,7 @@ type Server struct {
 	listEvents func(key string) ([]luma.Event, error)     // tests replace Luma
 	getGuests  func(id, key string) ([]luma.Guest, error) // tests replace Luma
 
+	jobs         ledger                                                  // every draft Claude was asked for (jobs.go)
 	outbox       outbox                                                  // the gate for mail Snap sends by itself (outbox.go)
 	listSponsors func(repos []string) (map[string][]sites.Sponsor, error) // tests replace the event pages
 }
@@ -287,6 +288,7 @@ func New(cfg Config) (*Server, error) {
 	s.loadMoves()
 	s.loadComposes()
 	s.loadOutbox()
+	s.loadJobs()
 	s.loadLearning()
 	s.loadStyle()
 	s.rereadFlagged("2026-11-12-options")
@@ -324,6 +326,7 @@ func loadToken(path string) (string, error) {
 // Start begins the hourly Gmail sync; the first one a minute after start.
 func (s *Server) Start() {
 	go s.keepRecentDrafts()
+	s.kickJobs() // draft jobs a restart interrupted carry on (jobs.go)
 	go func() {
 		timer := time.NewTimer(time.Minute)
 		for {
@@ -1051,16 +1054,13 @@ func (s *Server) row(t Thread, now time.Time) Row {
 		}
 		r.Prompts = append(r.Prompts, a.Prompt+"\n\n"+ctx+"\nShow me any draft before anything is sent.")
 	}
-	r.Waits = t.Queued4Draft(now) && !t.Drafting(now)
-	r.Drafting = t.Drafting(now) || r.Waits
-	pick := t.DraftPick
-	if r.Waits {
-		pick = draftPick(t.DraftWait.A, t.DraftWait.Note)
-	}
+	face := s.draftFace(t, now) // the wheel reads the job ledger (jobs.go)
+	r.Waits, r.Drafting = face.Waits, face.Drafting
+	pick := face.Pick
 	if r.Drafting && pick > 1 { // the recommended one is gold already
 		r.Pick = fmt.Sprintf("p%d", pick-1)
 	}
-	if r.Locked = !r.Drafting && t.DraftLocked(now); r.Locked {
+	if r.Locked = face.Locked; r.Locked {
 		i := max(t.DraftPick-1, 0)
 		r.LockPick, r.LockOpt, r.LockTitle = fmt.Sprintf("p%d", i), fmt.Sprintf("o%d", i), "Reply"
 		switch {

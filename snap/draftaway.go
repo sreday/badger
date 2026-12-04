@@ -16,19 +16,6 @@ import (
 // that sits in a thread of the same topic or goes to the same people, and
 // the card remembers where its draft lives (Thread.DraftThread, DraftID).
 
-// draftSet: the ids of the drafts in Gmail right now.
-func (s *Server) draftSet() map[string]bool {
-	out := map[string]bool{}
-	ds, err := s.gmail.Drafts()
-	if err != nil {
-		return nil
-	}
-	for _, d := range ds {
-		out[d.ID] = true
-	}
-	return out
-}
-
 // DraftTo: who a draft goes to (To and Cc), lower case.
 func (g *Gmail) DraftTo(id string) []string {
 	var d struct {
@@ -75,16 +62,14 @@ func outsiders(t Thread) map[string]bool {
 	return out
 }
 
-// draftElsewhere finds the reply to thread id when Claude saved it in
-// another thread: a draft that wasn't there when Snap asked, in a thread on
-// the same topic or with the same people, or addressed to them.
-func (s *Server) draftElsewhere(id string, before map[string]bool) (DraftRef, bool) {
+// draftElsewhere finds the reply of a job when Claude saved it in another
+// thread: a draft that wasn't there when Snap asked and that no other job
+// holds, in a thread on the same topic or with the same people, or
+// addressed to them. ds: Gmail's drafts right now.
+func (s *Server) draftElsewhere(j Job, ds []DraftRef) (DraftRef, bool) {
+	id := j.Thread
 	t, ok := s.store.Get(id)
-	if !ok || before == nil {
-		return DraftRef{}, false
-	}
-	ds, err := s.gmail.Drafts()
-	if err != nil {
+	if !ok || !j.Listed {
 		return DraftRef{}, false
 	}
 	taken := map[string]bool{}
@@ -100,7 +85,7 @@ func (s *Server) draftElsewhere(id string, before map[string]bool) (DraftRef, bo
 	s.mu.Unlock()
 	who, topic := outsiders(t), normTopic(t.Topic)
 	for _, d := range ds {
-		if before[d.ID] || taken[d.ID] || d.Thread == "" || d.Thread == id || s.threadDrafting(d.Thread) {
+		if !s.newFor(j, d.ID) || taken[d.ID] || d.Thread == "" || d.Thread == id || s.threadDrafting(d.Thread) {
 			continue
 		}
 		if o, ok := s.store.Get(d.Thread); ok {

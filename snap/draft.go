@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -28,6 +27,7 @@ const (
 	draftRefire  = 3 * time.Minute  // a second click within this just waits for the first
 	draftWatch   = 15 * time.Minute // how long Snap looks for the draft
 	draftUnlock  = 5 * time.Minute  // a draft not in Gmail by then frees the wheel (Marek 2026-12-01); a late one still locks it again
+	lateLook     = time.Hour        // a click this soon after a request that got no draft looks in Gmail for it first
 	draftLookGap = 10 * time.Second // a longer gap made the progress bar sit at the end waiting for Snap to look
 )
 
@@ -145,6 +145,11 @@ func (s *Server) activeDrafts(now time.Time) int {
 			n++
 		}
 	}
+	for _, j := range s.allJobs() {
+		if j.Kind == "reply" && j.State == jobRequested && !j.Fired.IsZero() {
+			n++ // being started right now: its card does not say so yet
+		}
+	}
 	return n
 }
 
@@ -170,8 +175,10 @@ func (s *Server) handleDraft(w http.ResponseWriter, r *http.Request) {
 	now := s.now()
 	// One draft per thread until it's finished (Marek 2026-12-01: three
 	// drafts in one thread): the wheel sticks with the option picked while
-	// Claude writes and while the draft waits in Gmail.
-	if now.Sub(t.DraftAsked) < draftRefire || t.Queued4Draft(now) || t.DraftLocked(now) {
+	// Claude writes and while the draft waits in Gmail. A click on a thread
+	// with a live job joins that job (jobs.go).
+	prev, had := s.replyJob(id)
+	if now.Sub(t.DraftAsked) < draftRefire || t.Queued4Draft(now) || t.DraftLocked(now) || (had && prev.State == jobRequested) {
 		back(w, r) // Claude is already on it, it's in the queue, or its draft waits in Gmail
 		return
 	}
@@ -183,16 +190,39 @@ func (s *Server) handleDraft(w http.ResponseWriter, r *http.Request) {
 	if len(note) > 2000 {
 		note = note[:2000]
 	}
+	job := Job{ID: newJobID(), Kind: "reply", Thread: id, State: jobRequested, Asked: now, A: ai, Note: note}
+	// The wheel is free again, but the last request never got its draft
+	// linked (over five minutes, or a restart in between): its routine may
+	// have saved one all the same. Look in Gmail before asking for another,
+	// so a thread never gets a second draft while one sits there.
+	if had && !t.DraftAsked.IsZero() && now.Sub(prev.Fired) < lateLook && (prev.State == jobWriting || (prev.State == jobFailed && prev.Why == "no draft")) {
+		found, err := s.lateDraft(prev)
+		if err != nil {
+			log.Printf("Snap: draft for %s: looking for the earlier draft: %v", id, err)
+			http.Error(w, "Snap can't see the Gmail drafts right now. Try again in a minute.", http.StatusBadGateway)
+			return
+		}
+		if found {
+			back(w, r)
+			return
+		}
+		// None there: this request takes over. A draft the earlier routine
+		// still saves is then this job's too, not a second one to track.
+		s.endJob(prev.ID, jobFailed, "replaced")
+		job.Before, job.Listed = prev.Before, prev.Listed
+	}
 	if note != "" {
 		s.recordBrief("other", note, &t)
 	}
+	s.addJob(job) // on record before anything is started
 	if s.activeDrafts(now) >= maxDrafts {
 		// All three slots are busy: this one waits its turn, wheel spinning.
 		s.store.Update(id, func(t *Thread) { t.DraftWait = DraftWait{At: now, A: ai, Note: note} })
+		s.kickJobs()
 		back(w, r)
 		return
 	}
-	if err := s.startDraft(id, ai, note); err != nil {
+	if err := s.fireJob(job.ID); err != nil {
 		log.Printf("Snap: draft for %s: %v", id, err)
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
@@ -219,16 +249,89 @@ func (s *Server) releaseStart(id string) {
 	s.startMu.Unlock()
 }
 
-// startDraft fires the draft routine for one thread and watches for the draft.
+// startDraft asks for a thread's reply without a click (the anonymized
+// list's reply, export.go). It joins the thread's live job when there is one.
 func (s *Server) startDraft(id string, ai int, note string) error {
+	if !s.claimStart(id) {
+		return nil
+	}
+	defer s.releaseStart(id)
+	if j, ok := s.replyJob(id); ok && (j.State == jobRequested || (j.State == jobWriting && s.now().Sub(j.Fired) < draftUnlock)) {
+		return nil
+	}
+	job := Job{ID: newJobID(), Kind: "reply", Thread: id, State: jobRequested, Asked: s.now(), A: ai, Note: note}
+	s.addJob(job)
+	return s.fireJob(job.ID)
+}
+
+// lateDraft looks in Gmail, right now, for the draft of a job that never
+// got one linked, and links it when it is there.
+func (s *Server) lateDraft(j Job) (bool, error) {
+	ds, derr := s.gmail.Drafts()
+	p, err := s.gmail.Thread(j.Thread, false)
+	if err != nil {
+		return false, err
+	}
+	if derr != nil {
+		if p.HasDraft {
+			s.linkReply(j, DraftRef{Thread: j.Thread}, false)
+			return true, nil
+		}
+		return false, derr
+	}
+	for _, d := range ds {
+		if d.Thread == j.Thread && s.newFor(j, d.ID) {
+			s.linkReply(j, d, false)
+			return true, nil
+		}
+	}
+	if !j.Listed {
+		if p.HasDraft {
+			s.linkReply(j, DraftRef{Thread: j.Thread}, false)
+		}
+		return p.HasDraft, nil
+	}
+	if d, ok := s.draftElsewhere(j, ds); ok {
+		s.linkReply(j, d, true)
+		return true, nil
+	}
+	return false, nil
+}
+
+// fireJob starts the draft routine for a job on record. The job is marked
+// as being started, on disk, before the routine is called: a restart in
+// between watches for the draft instead of starting a second routine.
+func (s *Server) fireJob(jobID string) error {
+	var job Job
+	s.setJob(jobID, func(j *Job) {
+		if j.State == jobRequested && j.Fired.IsZero() {
+			job = *j
+		}
+	})
+	if job.ID == "" {
+		return nil // started meanwhile, or gone
+	}
+	id := job.Thread
+	fail := func(err error) error {
+		s.store.Update(id, func(t *Thread) { t.DraftWait = DraftWait{} })
+		s.endJob(jobID, jobFailed, "not started")
+		return err
+	}
 	t, ok := s.store.Get(id)
 	if !ok {
-		return fmt.Errorf("no such thread")
+		return fail(fmt.Errorf("no such thread"))
 	}
 	now := s.now()
-	before := s.draftSet()
+	before, listed := job.Before, job.Listed
+	if !listed {
+		if ds, err := s.gmail.DraftIDs(); err == nil {
+			before, listed = ds, true
+		}
+	}
+	s.setJob(jobID, func(j *Job) { j.Fired, j.Before, j.Listed = now, before, listed })
+	ai, note := job.A, job.Note
 	if err := s.fireDraft(t, ai, note); err != nil {
-		return err
+		return fail(err)
 	}
 	switch {
 	case note != "":
@@ -245,88 +348,12 @@ func (s *Server) startDraft(id string, ai int, note string) error {
 			t.ClaudeHistory = ""
 		}
 	})
+	s.setJob(jobID, func(j *Job) { j.State = jobWriting })
 	if again {
 		s.runNow()
 	}
-	brief := note
-	if brief == "" && ai >= 0 && ai < len(t.Actions) {
-		brief = t.Actions[ai].Title
-	}
-	if brief == "" {
-		brief = replyBrief(t)
-	}
-	go s.watchDraft(id, brief, before)
+	s.kickJobs()
 	return nil
-}
-
-// pumpDrafts starts the queued drafts, oldest first, while a slot is free.
-// It runs whenever a draft finishes and with every minute's look at Gmail.
-func (s *Server) pumpDrafts() {
-	s.pumpMu.Lock()
-	defer s.pumpMu.Unlock()
-	now := s.now()
-	var waiting []Thread
-	for _, t := range s.store.All() {
-		switch {
-		case t.DraftWait.At.IsZero():
-		case !t.Queued4Draft(now):
-			s.store.Update(t.ID, func(t *Thread) { t.DraftWait = DraftWait{} }) // waited too long
-		default:
-			waiting = append(waiting, t)
-		}
-	}
-	sort.Slice(waiting, func(i, j int) bool { return waiting[i].DraftWait.At.Before(waiting[j].DraftWait.At) })
-	active := s.activeDrafts(now)
-	for _, t := range waiting {
-		if active >= maxDrafts {
-			return
-		}
-		if !s.claimStart(t.ID) {
-			continue // a click on this thread is being handled right now
-		}
-		err := s.startDraft(t.ID, t.DraftWait.A, t.DraftWait.Note)
-		s.releaseStart(t.ID)
-		if err != nil {
-			log.Printf("Snap: queued draft for %s: %v", t.ID, err)
-			s.store.Update(t.ID, func(t *Thread) { t.DraftWait = DraftWait{} })
-			continue
-		}
-		active++
-	}
-}
-
-// watchDraft looks at the thread until the draft shows up.
-// Claude may have saved it in another thread of the same conversation: that
-// counts too (draftaway.go).
-func (s *Server) watchDraft(id, brief string, before map[string]bool) {
-	defer s.pumpDrafts() // a slot is free: the next queued draft starts
-	for end := time.Now().Add(draftWatch); time.Now().Before(end); {
-		time.Sleep(s.draftGap)
-		p, err := s.gmail.Thread(id, false)
-		if err != nil {
-			continue
-		}
-		if !p.HasDraft {
-			d, ok := s.draftElsewhere(id, before)
-			if !ok {
-				continue
-			}
-			if t, ok := s.store.Get(id); ok && !t.DraftAsked.IsZero() {
-				s.noteTook("draft", s.now().Sub(t.DraftAsked))
-			}
-			s.store.Update(id, func(t *Thread) { t.HasDraft, t.DraftThread, t.DraftID = true, d.Thread, d.ID })
-			s.keepDraft(d.ID, d.Thread, "reply", brief)
-			return
-		}
-		if t, ok := s.store.Get(id); ok && !t.DraftAsked.IsZero() {
-			s.noteTook("draft", s.now().Sub(t.DraftAsked))
-		}
-		s.store.Update(id, func(t *Thread) { t.HasDraft = true })
-		if d := s.draftInThread(id); d != "" {
-			s.keepDraft(d, id, "reply", brief) // as Claude wrote it, before Mark edits it
-		}
-		return
-	}
 }
 
 // draftPick says which option a draft is for: 1-3 the options, 4 Other, 0 none.

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -87,9 +88,9 @@ func TestExportDecide(t *testing.T) {
 
 func TestExportFlow(t *testing.T) {
 	now := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
-	fired := 0
+	var fired atomic.Int32 // the routine is started from another goroutine
 	fire := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fired++
+		fired.Add(1)
 		w.Write([]byte(`{"type":"routine_fire"}`))
 	}))
 	defer fire.Close()
@@ -135,10 +136,10 @@ func TestExportFlow(t *testing.T) {
 	if rec := call(t, h, "POST", "/admin/thread/acme/export", "pw", "a=0&draft=0"); rec.Code >= 400 {
 		t.Fatalf("export: %d %s", rec.Code, rec.Body)
 	}
-	for i := 0; i < 200 && fired == 0; i++ {
+	for i := 0; i < 200 && fired.Load() == 0; i++ {
 		time.Sleep(10 * time.Millisecond)
 	}
-	if fired != 1 {
+	if fired.Load() != 1 {
 		t.Fatal("the routine was not started")
 	}
 	var queue struct {

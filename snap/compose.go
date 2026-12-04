@@ -2,8 +2,6 @@ package snap
 
 import (
 	"bytes"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -28,7 +26,8 @@ import (
 // draft (a reply in the right thread, or a new email). Nothing is sent.
 //
 // Snap notes the drafts that exist when it fires, then lists the drafts
-// every 30 seconds for 15 minutes; the first new one is Claude's.
+// for 15 minutes (the job ledger, jobs.go); the first new one that no
+// other job holds is Claude's.
 
 const (
 	composeMarker = "MODE: NEW DRAFT"
@@ -213,16 +212,13 @@ func (s *Server) startCompose(text, label string, call *CallRef, auto ...func(*C
 		log.Printf("Snap: compose: listing drafts: %v", err)
 		return Compose{}, fmt.Errorf("Snap can't see the Gmail drafts: %v", err)
 	}
-	if err := s.fireRoutine(s.composePrompt(text)); err != nil {
-		log.Printf("Snap: compose: %v", err)
-		return Compose{}, err
-	}
-	var rb [6]byte
-	rand.Read(rb[:])
-	c := Compose{ID: hex.EncodeToString(rb[:]), Brief: clip(label, 4000), Asked: s.now(), Before: before, Call: call}
+	now := s.now()
+	c := Compose{ID: newJobID(), Brief: clip(label, 4000), Asked: now, Before: before, Call: call}
 	for _, f := range auto {
 		f(&c)
 	}
+	// On record before the routine is started (jobs.go): a restart in
+	// between still watches for the draft.
 	s.mu.Lock()
 	s.composes = append(s.composes, c)
 	if len(s.composes) > composeKeep {
@@ -230,43 +226,24 @@ func (s *Server) startCompose(text, label string, call *CallRef, auto ...func(*C
 	}
 	s.saveComposes()
 	s.mu.Unlock()
-	go s.watchCompose(c)
+	s.addJob(Job{ID: c.ID, Kind: "compose", State: jobRequested, Asked: now, Fired: now, Before: before, Listed: true, Auto: c.AutoAfter > 0, People: c.People})
+	if err := s.fireRoutine(s.composePrompt(text)); err != nil {
+		log.Printf("Snap: compose: %v", err)
+		s.mu.Lock()
+		for i := range s.composes {
+			if s.composes[i].ID == c.ID {
+				s.composes = append(s.composes[:i], s.composes[i+1:]...)
+				break
+			}
+		}
+		s.saveComposes()
+		s.mu.Unlock()
+		s.endJob(c.ID, jobFailed, "not started")
+		return Compose{}, err
+	}
+	s.setJob(c.ID, func(j *Job) { j.State = jobWriting })
+	s.kickJobs() // the reconciler waits for the first draft that wasn't there (jobs.go)
 	return c, nil
-}
-
-// watchCompose waits for the first draft that wasn't there at fire time.
-func (s *Server) watchCompose(c Compose) {
-	defer s.pumpDrafts() // a slot is free: the next queued draft starts
-	old := map[string]bool{}
-	for _, id := range c.Before {
-		old[id] = true
-	}
-	for end := c.Asked.Add(draftWatch); time.Now().Before(end); {
-		time.Sleep(s.draftGap)
-		drafts, err := s.gmail.Drafts()
-		if err != nil {
-			continue
-		}
-		for _, d := range drafts {
-			if old[d.ID] || s.threadDrafting(d.Thread) {
-				continue
-			}
-			subj, to := s.gmail.DraftHead(d.ID)
-			s.updateCompose(c.ID, func(c *Compose) {
-				c.Ready, c.Thread, c.Message, c.Subject, c.To, c.Before, c.Draft = time.Now(), d.Thread, d.Message, subj, to, nil, d.ID
-			})
-			s.noteTook("compose", time.Since(c.Asked))
-			s.keepDraft(d.ID, d.Thread, "compose", c.Brief)
-			if c.AutoAfter > 0 {
-				s.scheduleSend(c.ID, d.Thread)
-			}
-			if c.Call != nil {
-				s.traceCall(d.Thread, *c.Call)
-			}
-			return
-		}
-	}
-	s.updateCompose(c.ID, func(c *Compose) { c.Before = nil })
 }
 
 // threadDrafting: a thread reply is being drafted there (not this job's).

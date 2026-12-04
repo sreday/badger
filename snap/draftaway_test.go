@@ -49,7 +49,8 @@ func TestDraftInAnotherThread(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.now = func() time.Time { return now }
+	var clockMu sync.Mutex // the reconciler reads the clock too
+	s.now = func() time.Time { clockMu.Lock(); defer clockMu.Unlock(); return now }
 	s.gmail = NewGmail(func() (string, error) { return "tok", nil })
 	s.gmail.API = gm.URL
 	s.gmail.Gap = 0
@@ -101,7 +102,9 @@ func TestDraftInAnotherThread(t *testing.T) {
 	mu.Lock()
 	drafts, sent = drafts[1:], true
 	mu.Unlock()
+	clockMu.Lock()
 	now = now.Add(10 * time.Minute)
+	clockMu.Unlock()
 	s.checkSends()
 	got, _ = s.store.Get("form")
 	if got.HasDraft || got.DraftID != "" || got.Waiting != "them" || !got.SnoozeUntil.After(now) {
