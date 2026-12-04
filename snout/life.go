@@ -40,7 +40,8 @@ func serve(life *web.Life, ln net.Listener, h http.Handler, stop <-chan struct{}
 	began := time.Now()
 	log.Printf("stopping: no new background work, waiting for what is in flight")
 	life.Stop()
-	if !life.Wait(jobs) {
+	cut := !life.Wait(jobs)
+	if cut {
 		log.Printf("stopping: background work still running after %s, not waiting longer", jobs)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), reqs)
@@ -52,6 +53,10 @@ func serve(life *web.Life, ln net.Listener, h http.Handler, stop <-chan struct{}
 	if err := <-failed; err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
-	log.Printf("stopped cleanly in %s", time.Since(began).Round(time.Millisecond))
+	if cut {
+		log.Printf("stopped in %s; a background step was cut off", time.Since(began).Round(time.Millisecond))
+	} else {
+		log.Printf("stopped cleanly in %s", time.Since(began).Round(time.Millisecond))
+	}
 	return nil
 }

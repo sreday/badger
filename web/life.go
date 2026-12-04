@@ -12,7 +12,7 @@ import (
 // asked to stop, no new step starts and the ones in flight get a moment to
 // finish (snout waits for them before it closes the door).
 //
-// A loop looks like this:
+// A loop whose step saves something looks like this:
 //
 //	for web.JobStart() {
 //		step()
@@ -21,6 +21,10 @@ import (
 //			return
 //		}
 //	}
+//
+// A loop that only re-reads something (an events list, a guest list) uses
+// Sleep alone: it ends between steps, and a stop does not wait for a read
+// that can simply be done again.
 type Life struct {
 	ctx    context.Context
 	cancel context.CancelFunc

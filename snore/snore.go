@@ -217,21 +217,20 @@ func (s *Server) save() { writeJSON(filepath.Join(s.dir, "state.json"), s.st) }
 // the board, and queues Saturday's scouting.
 func (s *Server) Start() {
 	go func() {
-		for web.JobStart() { // false: the server is stopping
+		for {
 			s.fp.Refresh(s.now())
 			s.mu.Lock()
 			s.prune(s.now())
 			s.mu.Unlock()
 			s.syncHumans()
 			s.photosLater()
-			web.JobDone()
-			if !web.Sleep(footprintEvery) {
+			if !web.Sleep(footprintEvery) { // false: the server is stopping
 				return
 			}
 		}
 	}()
 	go func() {
-		for web.JobStart() {
+		for web.JobStart() { // a step that saves: a stop waits for it
 			s.mu.Lock()
 			now := s.now().UTC()
 			feeds := now.Hour() >= daily0-1 && s.feedsDay != now.Format(dayFmt) // from 04:00 UTC: every feed read again before the day's jobs

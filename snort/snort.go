@@ -157,10 +157,9 @@ func New(cfg Config) (*Server, error) {
 // Start reads the events list in the background, then every few hours.
 func (s *Server) Start() {
 	go func() {
-		for web.JobStart() { // false: the server is stopping
+		for {
 			s.refreshEvents()
-			web.JobDone()
-			if !web.Sleep(eventsTTL) {
+			if !web.Sleep(eventsTTL) { // false: the server is stopping
 				return
 			}
 		}
