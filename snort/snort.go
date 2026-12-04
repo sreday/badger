@@ -66,7 +66,9 @@ type Push struct {
 	Note   string // the refusal, in Snort's own words
 	Repo   string
 	Commit string
-	Build  string // building, live, failed
+	Build  string    // building, live, failed (sitelive.go: what the website shows, never a run result)
+	Hash   string    `json:",omitempty"` // of the pushed file, to know it on the live site
+	Since  time.Time `json:",omitempty"` // when Commit was pushed
 }
 
 type state struct {
@@ -389,7 +391,7 @@ func (s *Server) push(ev Event) pushAnswer {
 		return s.note(ev, &Push{Result: "refused", Note: "GitHub did not take it, try again in a minute"})
 	}
 	log.Printf("snort: pushed %s (%d bytes)", ev.ID, len(file))
-	return s.note(ev, &Push{Result: "pushed", Note: "pushed, the website is building", Repo: ev.Repo, Commit: sha, Build: "building"})
+	return s.note(ev, &Push{Result: "pushed", Note: "pushed, the website is building", Repo: ev.Repo, Commit: sha, Build: "building", Hash: hashOf(file), Since: s.now()})
 }
 
 // lineupFor builds the site file of an event from the sheet, or says why not.
@@ -424,7 +426,7 @@ func (s *Server) note(ev Event, p *Push) pushAnswer {
 	s.mu.Lock()
 	// "Up to date" or a refusal keeps the last commit and its build.
 	if old := s.st.Pushes[ev.ID]; old != nil && p.Commit == "" && old.Commit != "" {
-		p.Repo, p.Commit, p.Build = old.Repo, old.Commit, old.Build
+		p.Repo, p.Commit, p.Build, p.Hash, p.Since = old.Repo, old.Commit, old.Build, old.Hash, old.Since
 	}
 	s.st.Pushes[ev.ID] = p
 	writeJSON(filepath.Join(s.dir, "state.json"), s.st)
@@ -432,41 +434,10 @@ func (s *Server) note(ev Event, p *Push) pushAnswer {
 	return a
 }
 
-// handleBuild answers how the site build of the event's last push is going.
+// handleBuild answers whether the event's last push is on the website yet
+// (sitelive.go). The page asks while it is open.
 func (s *Server) handleBuild(w http.ResponseWriter, r *http.Request) {
-	id := r.URL.Query().Get("event")
-	s.mu.Lock()
-	p := s.st.Pushes[id]
-	var repo, sha, was string
-	if p != nil {
-		repo, sha, was = p.Repo, p.Commit, p.Build
-	}
-	s.mu.Unlock()
-	if sha == "" {
-		writeJSONResp(w, http.StatusOK, map[string]string{"build": ""})
-		return
-	}
-	if was == "building" || was == "" {
-		if st := s.gh.buildState(repo, sha); st != "" {
-			was = st
-			s.mu.Lock()
-			changed := false
-			if q := s.st.Pushes[id]; q != nil && q.Commit == sha && q.Build != st {
-				q.Build, changed = st, true
-				writeJSON(filepath.Join(s.dir, "state.json"), s.st)
-			}
-			s.mu.Unlock()
-			if changed && st != "building" {
-				ev, _ := s.event(id)
-				note := "the website is live"
-				if st == "failed" {
-					note = "the website build failed"
-				}
-				s.record(Entry{What: "build", Event: ev.Name, Result: st, Note: note, Repo: repo, Commit: sha})
-			}
-		}
-	}
-	writeJSONResp(w, http.StatusOK, map[string]string{"build": was})
+	writeJSONResp(w, http.StatusOK, map[string]string{"build": s.checkBuild(r.URL.Query().Get("event"))})
 }
 
 // --- Headshots ------------------------------------------------------------------

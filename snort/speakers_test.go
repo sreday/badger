@@ -249,6 +249,12 @@ func speakerWorld(t *testing.T) (*Server, *fakeGH, *fakeMail, *fakeSheet, *fakeR
 
 	onb := 0
 	form := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" && strings.HasSuffix(r.URL.Path, "/talks.csv") { // the live site's lineup
+			gh.mu.Lock()
+			gh.serveLineup(w, r, "sreday/sreday", "2027-testville-q1")
+			gh.mu.Unlock()
+			return
+		}
 		if r.Method == "GET" {
 			fmt.Fprintf(w, "<script>\nvar OB_URL   = \"http://%s/exec\";\nvar OB_EVENT = {\"brand\": \"sreday\", \"event_name\": \"SREday Testville 2027 Q1\"};\nvar OB_KEY = 1;\n</script>", r.Host)
 			return

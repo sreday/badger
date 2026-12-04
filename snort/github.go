@@ -230,30 +230,3 @@ func (g *github) commitOnce(repo, message string, blobs map[string]string) (stri
 	}
 	return nc.SHA, nil
 }
-
-// buildState says how the site build of a commit is going: building, live,
-// failed or "" when GitHub has not started one yet.
-func (g *github) buildState(repo, sha string) string {
-	out, err := g.get(repo, "actions/runs?head_sha="+url.QueryEscape(sha)+"&per_page=10")
-	if err != nil {
-		return ""
-	}
-	var r struct {
-		Runs []struct {
-			Name, Path, Status, Conclusion string
-		} `json:"workflow_runs"`
-	}
-	if json.Unmarshal(out, &r) != nil || len(r.Runs) == 0 {
-		return ""
-	}
-	state := "live"
-	for _, run := range r.Runs {
-		switch {
-		case run.Status != "completed":
-			state = "building"
-		case run.Conclusion != "success" && run.Conclusion != "skipped" && run.Conclusion != "neutral":
-			return "failed"
-		}
-	}
-	return state
-}

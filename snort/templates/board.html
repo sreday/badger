@@ -120,7 +120,7 @@
 (function () {
     function toast(t) { var el = document.getElementById('toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(function () { el.classList.remove('on'); }, 4200); }
     function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : s; return d.innerHTML; }
-    var buildWords = { building: ['wait', 'website building'], live: ['live', 'live on the website'], failed: ['bad', 'website build failed'] };
+    var buildWords = { building: ['wait', 'website building'], live: ['live', 'live on the website'], failed: ['bad', 'not on the website yet'] };
     function phase(cls, text) { return '<span class="phase ' + cls + '">' + esc(text) + '</span>'; }
 
     // --- Brand tabs: switch in place --------------------------------------------
@@ -140,12 +140,14 @@
                 if (!el) return;
                 var w = buildWords[j.build];
                 if (w) el.innerHTML = phase(w[0], w[1]);
-                if ((j.build === 'building' || j.build === '') && ++tries < 90) setTimeout(poll, 10000);
+                // "failed" is never final: Snort asks the website again at every look, so keep looking (slower).
+                if ((j.build === 'building' || j.build === '') && ++tries < 200) setTimeout(poll, 10000);
+                else if (j.build === 'failed' && ++tries < 200) setTimeout(poll, 60000);
             }).catch(function () { if (++tries < 90) setTimeout(poll, 15000); });
         })();
     }
     document.querySelectorAll('.ev .bstate').forEach(function (el) {
-        if (el.getAttribute('data-build') === 'building') watch(el.closest('.ev'));
+        if (el.getAttribute('data-build') !== 'live') watch(el.closest('.ev'));
     });
     document.addEventListener('click', function (e) {
         var b = e.target.closest('[data-push]');
@@ -227,5 +229,5 @@
 </body>
 </html>
 
-{{define "last"}}{{if eq .Result "pushed"}}<span class="phase ok">pushed {{when .At}}</span>{{if .Commit}} <a href="https://github.com/{{.Repo}}/commit/{{.Commit}}" target="_blank" rel="noopener">{{short .Commit}}</a> <span class="bstate" data-build="{{.Build}}">{{if eq .Build "live"}}<span class="phase live">live on the website</span>{{else if eq .Build "failed"}}<span class="phase bad">website build failed</span>{{else}}<span class="phase wait">website building</span>{{end}}</span>{{end}}{{else if eq .Result "same"}}<span class="phase off">up to date {{when .At}}</span>{{else}}<span class="phase bad">{{.Note}}</span>{{end}}{{end}}
+{{define "last"}}{{if eq .Result "pushed"}}<span class="phase ok">pushed {{when .At}}</span>{{if .Commit}} <a href="https://github.com/{{.Repo}}/commit/{{.Commit}}" target="_blank" rel="noopener">{{short .Commit}}</a> <span class="bstate" data-build="{{.Build}}">{{if eq .Build "live"}}<span class="phase live">live on the website</span>{{else if eq .Build "failed"}}<span class="phase bad">not on the website yet</span>{{else}}<span class="phase wait">website building</span>{{end}}</span>{{end}}{{else if eq .Result "same"}}<span class="phase off">up to date {{when .At}}</span>{{else}}<span class="phase bad">{{.Note}}</span>{{end}}{{end}}
 {{define "logwhat"}}{{$c := "off"}}{{if or (eq .Result "pushed") (eq .Result "added") (eq .Result "live")}}{{$c = "ok"}}{{else if or (eq .Result "refused") (eq .Result "failed")}}{{$c = "bad"}}{{end}}<span class="phase {{$c}}">{{.What}} · {{.Result}}</span>{{end}}

@@ -96,6 +96,7 @@ type talk struct {
 	Synced     *bool     `json:"synced,omitempty"`    // the website matched the sheet before the row
 	SheetRow   int       `json:"sheet_row,omitempty"` // 0 = not yet
 	Commit     string    `json:"commit,omitempty"`
+	LiveSince  time.Time `json:"live_since,omitempty"` // Snort started looking for the speaker on the website then
 	OnbDue     time.Time `json:"onb_due,omitempty"`
 	OnbSentAt  time.Time `json:"onb_sent_at,omitempty"`
 	OnbPushed  bool      `json:"onb_pushed,omitempty"` // Snort sent the waiting draft itself
@@ -731,6 +732,7 @@ func (s *Server) runSteps() {
 			}
 		}
 	}
+	s.recheckLive()
 	s.cutoutTimeouts()
 	s.fireRoutineIfNeeded()
 }
@@ -1407,22 +1409,26 @@ func (s *Server) lastPush(id string) *Push {
 	return nil
 }
 
-// stepLive waits for the site build, then checks the speaker is listed.
+// stepLive waits until the website itself lists the speaker (sitelive.go).
+// A GitHub run result is not asked: a green build with a failed check job
+// read as "the website build failed" twice (2026-12-03, 12-04).
 func (s *Server) stepLive(t *talk) (string, string, bool) {
 	ev, ok := s.event(t.EventID)
 	if !ok {
 		return "", "Snort no longer lists this event.", true
 	}
-	if t.Commit != "" && t.Commit != "-" {
-		switch s.gh.buildState(ev.Repo, t.Commit) {
-		case "failed":
-			return "", "The website build failed.", true
-		case "live":
-		default:
-			return "", "the website is building", false
-		}
+	if shows, _ := s.siteShows(ev, "", t.People); shows {
+		t.LiveSince = time.Time{}
+		return "onboarding", "", false
 	}
-	return "onboarding", "", false
+	if t.LiveSince.IsZero() {
+		t.LiveSince = s.now()
+	}
+	if s.now().Sub(t.LiveSince) <= liveWait {
+		return "", "the website is building", false
+	}
+	// Not for good: recheckLive keeps looking and lets the card go on.
+	return "", "The website does not list the speaker 30 minutes after the push: look at the site's build. Snort keeps looking and goes on by itself.", true
 }
 
 // stepOnboarding schedules the site's onboarding email an hour ahead.

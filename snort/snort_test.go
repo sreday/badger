@@ -34,6 +34,54 @@ type fakeGH struct {
 	made     map[string]int               // repo -> commits made
 	moveNext bool                         // the next ref update finds main moved
 	n        int
+
+	// The live website (sitelive.go): it serves each event's lineup as main
+	// holds it, unless the test froze it (a build that has not landed) or
+	// took it down. pages are Conf42's event pages.
+	frozen   map[string][]byte // repo + ":" + path -> what the site still serves
+	isFrozen bool
+	siteDown bool
+	pages    map[string][]byte
+	siteHits int
+}
+
+// freezeSite: from now on the website serves what main holds at this
+// moment, whatever is pushed (the build has not landed). thawSite lands it.
+func (f *fakeGH) freezeSite() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.frozen, f.isFrozen = map[string][]byte{}, true
+	for repo, files := range f.files {
+		for p, data := range files {
+			f.frozen[repo+":"+p] = data
+		}
+	}
+}
+
+func (f *fakeGH) thawSite() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.frozen, f.isFrozen = nil, false
+}
+
+// serveLineup is the website's <event>/talks.csv. The caller holds f.mu.
+func (f *fakeGH) serveLineup(w http.ResponseWriter, r *http.Request, repo, folder string) {
+	f.siteHits++
+	if f.siteDown {
+		http.Error(w, "down", 503)
+		return
+	}
+	for _, p := range []string{folder + "/_db/talks.csv", "past/" + folder + "/_db/talks.csv"} {
+		data, ok := f.files[repo][p]
+		if f.isFrozen {
+			data, ok = f.frozen[repo+":"+p]
+		}
+		if ok {
+			w.Write(data)
+			return
+		}
+	}
+	http.NotFound(w, r)
 }
 
 func newFakeGH() *fakeGH {
@@ -58,6 +106,18 @@ func (f *fakeGH) id(kind string) string {
 func (f *fakeGH) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if rest, ok := strings.CutPrefix(r.URL.Path, "/site/"); ok { // the live website: owner/repo/folder/talks.csv, or page/<short>
+		parts := strings.Split(rest, "/")
+		switch {
+		case len(parts) == 2 && parts[0] == "page" && f.pages[parts[1]] != nil && !f.siteDown:
+			w.Write(f.pages[parts[1]])
+		case len(parts) == 4 && parts[3] == "talks.csv":
+			f.serveLineup(w, r, parts[0]+"/"+parts[1], parts[2])
+		default:
+			http.NotFound(w, r)
+		}
+		return
+	}
 	if rest, ok := strings.CutPrefix(r.URL.Path, "/raw/"); ok { // the file server: owner/repo/main/path
 		parts := strings.SplitN(rest, "/", 4)
 		if len(parts) == 4 {
@@ -173,7 +233,8 @@ func (f *fakeGH) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.made[repo]++
 		w.Write([]byte(`{}`))
 	case r.Method == "GET" && strings.HasPrefix(rest, "actions/runs"):
-		w.Write([]byte(`{"workflow_runs":[{"name":"build","status":"completed","conclusion":"success"}]}`))
+		// A failed run for every commit: Snort must not ask, and must not care.
+		w.Write([]byte(`{"workflow_runs":[{"name":"build","status":"completed","conclusion":"failure"}]}`))
 	default:
 		http.NotFound(w, r)
 	}
@@ -196,10 +257,10 @@ func testServer(t *testing.T, gh *fakeGH) *Server {
 	s.now = func() time.Time { return time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC) }
 	s.events = map[string][]Event{
 		"llmday": {
-			{ID: "llmday/2026-london-q4", Brand: "llmday", Name: "LLMday London 2026 Q4", Day: "2026-11-26", Repo: "sreday/llmday", File: "2026-london-q4/_db/talks.csv", City: "London", Year: 2026, Quarter: 4},
-			{ID: "llmday/2026-hamburg-q4", Brand: "llmday", Name: "LLMday Hamburg 2026 Q4", Day: "2026-11-18", Repo: "sreday/llmday", File: "past/2026-hamburg-q4/_db/talks.csv", City: "Hamburg", Year: 2026, Quarter: 4},
+			{ID: "llmday/2026-london-q4", Brand: "llmday", Name: "LLMday London 2026 Q4", Day: "2026-11-26", URL: ts.URL + "/site/sreday/llmday/2026-london-q4/", Repo: "sreday/llmday", File: "2026-london-q4/_db/talks.csv", City: "London", Year: 2026, Quarter: 4},
+			{ID: "llmday/2026-hamburg-q4", Brand: "llmday", Name: "LLMday Hamburg 2026 Q4", Day: "2026-11-18", URL: ts.URL + "/site/sreday/llmday/2026-hamburg-q4/", Repo: "sreday/llmday", File: "past/2026-hamburg-q4/_db/talks.csv", City: "Hamburg", Year: 2026, Quarter: 4},
 		},
-		"conf42": {{ID: "conf42/devops2027", Brand: "conf42", Name: "Conf42 DevOps 2027", Day: "2027-01-21", Repo: "conf42/src", File: "_db/DEVOPS_2027.csv", Tab: "DEVOPS_2027", Suffix: "devops"}},
+		"conf42": {{ID: "conf42/devops2027", Brand: "conf42", Name: "Conf42 DevOps 2027", Day: "2027-01-21", URL: ts.URL + "/site/page/devops2027", Repo: "conf42/src", File: "_db/DEVOPS_2027.csv", Tab: "DEVOPS_2027", Suffix: "devops"}},
 	}
 	return s
 }
@@ -315,7 +376,7 @@ func TestPushAndSame(t *testing.T) {
 	if a2 := pushOf(t, s, "llmday/2026-hamburg-q4"); a2.Result != "same" || gh.made["sreday/llmday"] != 1 {
 		t.Fatalf("second push: %+v, commits %d", a2, gh.made["sreday/llmday"])
 	}
-	// The build state comes from GitHub's runs.
+	// The build state comes from the website itself, which serves the file.
 	rec := do(t, s.Handler(), "GET", "/admin/build?event=llmday%2F2026-hamburg-q4", nil, "", true)
 	if !strings.Contains(rec.Body.String(), `"live"`) {
 		t.Fatalf("build: %s", rec.Body.String())
