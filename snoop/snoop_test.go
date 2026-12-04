@@ -396,6 +396,7 @@ type fakeGoogle struct {
 	moved   time.Time // rebooked to this start, out of the listing window
 	deleted bool      // the event is gone from the calendar
 	adhoc   bool      // a Meet made on the spot: Meet has a record of it, the calendar has no event
+	denied  bool      // Gemini's notes doc isn't ours to read (404)
 }
 
 func (f *fakeGoogle) event(start time.Time, code string) map[string]any {
@@ -477,6 +478,10 @@ func (f *fakeGoogle) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		js(map[string]any{"smartNotes": []map[string]any{{"name": "conferenceRecords/C1/smartNotes/N1", "state": "FILE_GENERATED",
 			"docsDestination": map[string]any{"document": "documents/NDOC"}}}})
 	case p == "/drive/files/NDOC/export":
+		if f.denied {
+			http.Error(w, "File not found", 404)
+			return
+		}
 		io.WriteString(w, geminiNotesHTML)
 	case p == "/drive/files" && r.Method == "POST":
 		js(map[string]any{"id": "FOLDER"})

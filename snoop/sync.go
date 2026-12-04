@@ -6,6 +6,7 @@ import (
 	"log"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sreday/badger/web"
@@ -99,6 +100,11 @@ func (s *Server) sync(now time.Time) error {
 		}
 		if c.Start.Before(now) && c.Start.After(now.Add(-lookBack)) && s.wantsCollect(&c, now) {
 			s.collect(c, now)
+		} else if notesDenied(c.Error) {
+			// Stored before a doc we can't open counted as "no notes": nothing
+			// would ever fetch this call again, so the error is taken off here.
+			s.store.Update(c.ID, func(c *Call) { c.Error = "" })
+			s.logOnce("notes "+c.ID, fmt.Sprintf("Snoop: call %s: an old \"can't read Gemini's notes\" error cleared", c.ID))
 		}
 	}
 	if err := s.adHoc(now); err != nil {
@@ -313,14 +319,34 @@ func (s *Server) collectErr(c *Call, now time.Time) error {
 		}
 		if c.NotesDoc != "" {
 			doc, err := s.google.ExportHTML(c.NotesDoc)
-			if err != nil {
+			switch {
+			case isStatus(err, 403, 404):
+				// A notes doc this account can't read (somebody else's): the
+				// call has no Gemini notes. Not an error to keep on the call.
+				s.logOnce("notes "+c.ID, fmt.Sprintf("Snoop: call %s: Gemini's notes can't be read (not ours to open): the call goes without them", c.ID))
+			case err != nil:
 				return fmt.Errorf("reading Gemini's notes: %w", err)
+			default:
+				n := ParseGeminiNotes(doc)
+				c.APINotes = &n
 			}
-			n := ParseGeminiNotes(doc)
-			c.APINotes = &n
 		}
 	}
 	return nil
+}
+
+// notesDenied: the sync error of a notes doc that isn't ours to read.
+func notesDenied(e string) bool {
+	return strings.HasPrefix(e, "reading Gemini's notes: Google API 403") || strings.HasPrefix(e, "reading Gemini's notes: Google API 404")
+}
+
+var onceLogged sync.Map
+
+// logOnce writes a line once per key and process.
+func (s *Server) logOnce(key, line string) {
+	if _, dup := onceLogged.LoadOrStore(s.cfg.DataDir+"\x00"+key, true); !dup {
+		log.Print(line)
+	}
 }
 
 // pickConference returns the finished conference record that matches the
