@@ -132,7 +132,8 @@ type speakersState struct {
 type speakers struct {
 	mu   sync.Mutex
 	st   speakersState
-	pend pendingState // confirmations and mails waiting for their event (cfpintake.go)
+	pend pendingState      // confirmations and mails waiting for their event (cfpintake.go)
+	last map[string]string // every card's and job's state as last written to the transitions log (transitions.go)
 	kick chan struct{}
 
 	mail  bridge.SpeakerMail
@@ -170,6 +171,7 @@ func (s *Server) loadSpeakers() {
 		s.sp.pend.Mail = map[string]time.Time{}
 	}
 	s.started = s.now()
+	s.sp.last, _, _ = statesOf(s.sp.st.Talks) // what is on disk is known: a restart writes no lines
 	// SNORT_ROUTINE="trig_...:<token>" sets the headshot routine up from the env.
 	if v := os.Getenv("SNORT_ROUTINE"); v != "" && s.sp.st.Routine.Trigger == "" {
 		if trig, tok, ok := strings.Cut(v, ":"); ok {
@@ -181,6 +183,7 @@ func (s *Server) loadSpeakers() {
 
 // saveSpeakersLocked writes the state; the caller holds sp.mu.
 func (s *Server) saveSpeakersLocked() {
+	s.noteTransitionsLocked()
 	writeJSON(s.speakersPath(), s.sp.st)
 }
 
