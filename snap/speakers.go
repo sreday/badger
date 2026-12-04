@@ -439,10 +439,21 @@ func talkRowCells(vals [][]string, row []string, at int, between bool, gid int64
 }
 
 // AppendTalk writes one talk under the last row of its track in the event's tab
-// and reads it back. Returns the row (0 = the header).
+// and reads it back. Returns the row (0 = the header). The talk always gets
+// a fresh row, opened and filled in one request, under the spreadsheet's
+// lock: it never writes over a row that is already there.
 func (s *Server) AppendTalk(eventID string, cells map[string]string) (int, error) {
 	if r := s.SheetReady(); r != "" {
 		return 0, fmt.Errorf("%s", r)
+	}
+	ev, err := s.lineupEvent(eventID)
+	if err != nil {
+		return 0, err
+	}
+	if sheet := sheetIDs(s.dir)[ev.Brand]; sheet != "" {
+		mu := sheetLock(sheet)
+		mu.Lock()
+		defer mu.Unlock()
 	}
 	id, tab, err := s.eventTab(eventID)
 	if err != nil {
@@ -473,32 +484,53 @@ func (s *Server) AppendTalk(eventID string, cells map[string]string) (int, error
 			return 0, fmt.Errorf("The event's tab has no %q column.", k)
 		}
 	}
-	at, between := talkRowFor(vals, cells["day"], cells["track"])
-	switch {
-	case between:
-		// Its track ends above other rows: a new row opens there.
-		if err := s.sheets.InsertRow(id, tab.GID, at); err != nil {
-			return 0, err
-		}
-	case tab.Rows > 0 && at >= tab.Rows:
-		// A full tab (every row of its grid in use) gets a row first.
-		if err := s.sheets.AddRows(id, tab.GID, at+1-tab.Rows); err != nil {
-			return 0, err
-		}
+	at, _ := talkRowFor(vals, cells["day"], cells["track"])
+	grow := 0
+	if tab.Rows > 0 && at >= tab.Rows {
+		grow = at + 1 - tab.Rows // a full tab: a row at the bottom first, so the new row opens inside the grid
 	}
 	// The row is written the way a person fills the tab (2026-12-03): day
 	// and track as numbers, the photo as the tab's own formula on the name,
-	// and the track cell in its track's colour.
-	typed, look := talkRowCells(vals, row, at, between, tab.GID)
-	if err := s.sheets.SetCells(id, tab.GID, at, typed, look...); err != nil {
+	// and the track cell in its track's colour. A new row opens at `at`, so
+	// the rows from there on move down by one.
+	typed, look := talkRowCells(vals, row, at, true, tab.GID)
+	if err := s.sheets.InsertTalkRow(id, tab.GID, at, grow, typed, look...); err != nil {
 		return 0, err
 	}
 	back, err := s.sheets.Values(id, tab.Title)
 	if err != nil {
 		return at, err
 	}
-	if at >= len(back) || cell(back[at], colOf(header, "name")) != strings.TrimSpace(cells["name"]) {
-		return at, fmt.Errorf("The row did not read back as written.")
+	nc, name := colOf(header, "name"), strings.TrimSpace(cells["name"])
+	if at >= len(back) || cell(back[at], nc) != name {
+		// Someone moved rows while Snap wrote: the talk is where its name is.
+		at = -1
+		for i := 1; i < len(back) && name != ""; i++ {
+			if cell(back[i], nc) == name {
+				at = i
+			}
+		}
+		if at < 0 {
+			return 0, fmt.Errorf("The row did not read back as written.")
+		}
+	}
+	for i, want := range row {
+		if !sameShown(want, cell(back[at], i)) {
+			log.Printf("Snap: a new talk's row read back differently in column %d", i+1)
+			return at, fmt.Errorf("The row did not read back as written: check it in the sheet.")
+		}
 	}
 	return at, nil
+}
+
+// sameShown: a cell shows what was written (spaces aside; a number may be
+// shown in the tab's own format).
+func sameShown(want, got string) bool {
+	w, g := strings.Join(strings.Fields(want), " "), strings.Join(strings.Fields(got), " ")
+	if w == g {
+		return true
+	}
+	a, err1 := strconv.ParseFloat(w, 64)
+	b, err2 := strconv.ParseFloat(g, 64)
+	return err1 == nil && err2 == nil && a == b
 }

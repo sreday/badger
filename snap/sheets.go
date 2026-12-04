@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -113,10 +114,14 @@ type SheetCell struct {
 	Formula string
 }
 
-// SetCells writes one row from column A on, each cell in its own kind, and
-// leaves the row's look alone. more: further requests of the same batch
-// (all of it happens, or none).
-func (c *Sheets) SetCells(id string, gid int64, row int, cells []SheetCell, more ...any) error {
+// InsertTalkRow opens a fresh row at a 0-based row index and fills it, in
+// ONE batch: Google does all of it or none. Because the row is always new,
+// nothing a person typed can be written over: a row someone added a moment
+// ago only ends up one line lower. The new row takes the look (fills,
+// borders) of the row above. grow: rows to add at the bottom first, for a
+// tab whose grid is full. Each cell goes in in its own kind; more: further
+// requests of the same batch (the track colour).
+func (c *Sheets) InsertTalkRow(id string, gid int64, at, grow int, cells []SheetCell, more ...any) error {
 	vals := make([]any, len(cells))
 	for i, x := range cells {
 		v := map[string]any{}
@@ -130,35 +135,39 @@ func (c *Sheets) SetCells(id string, gid int64, row int, cells []SheetCell, more
 		}
 		vals[i] = map[string]any{"userEnteredValue": v}
 	}
-	reqs := []any{map[string]any{"updateCells": map[string]any{
-		"start":  map[string]any{"sheetId": gid, "rowIndex": row, "columnIndex": 0},
-		"rows":   []any{map[string]any{"values": vals}},
-		"fields": "userEnteredValue",
-	}}}
+	var reqs []any
+	if grow > 0 {
+		reqs = append(reqs, map[string]any{"appendDimension": map[string]any{"sheetId": gid, "dimension": "ROWS", "length": grow}})
+	}
+	reqs = append(reqs,
+		map[string]any{"insertDimension": map[string]any{
+			"range":             map[string]any{"sheetId": gid, "dimension": "ROWS", "startIndex": at, "endIndex": at + 1},
+			"inheritFromBefore": at > 0,
+		}},
+		map[string]any{"updateCells": map[string]any{
+			"start":  map[string]any{"sheetId": gid, "rowIndex": at, "columnIndex": 0},
+			"rows":   []any{map[string]any{"values": vals}},
+			"fields": "userEnteredValue",
+		}})
 	reqs = append(reqs, more...)
 	return c.do(http.MethodPost, "/"+id+":batchUpdate", nil, map[string]any{"requests": reqs}, nil)
 }
 
-// InsertRow opens one empty row at a 0-based row index; it takes the look
-// (fills, borders) of the row above, so a track's colour carries on.
-func (c *Sheets) InsertRow(id string, gid int64, at int) error {
-	return c.do(http.MethodPost, "/"+id+":batchUpdate", nil, map[string]any{"requests": []any{
-		map[string]any{"insertDimension": map[string]any{
-			"range":             map[string]any{"sheetId": gid, "dimension": "ROWS", "startIndex": at, "endIndex": at + 1},
-			"inheritFromBefore": true,
-		}},
-	}}, nil)
-}
+var (
+	sheetLocksMu sync.Mutex
+	sheetLocks   = map[string]*sync.Mutex{}
+)
 
-// AddRows puts n empty rows at the bottom of a tab. A tab only has the rows
-// it was made with: writing under its last one is refused (400) otherwise.
-func (c *Sheets) AddRows(id string, gid int64, n int) error {
-	if n <= 0 {
-		return nil
+// sheetLock: one writer per spreadsheet in this process. Whoever reads a
+// tab to decide where to write holds it from that read to the read-back,
+// so two writes never work from the same picture of the tab.
+func sheetLock(id string) *sync.Mutex {
+	sheetLocksMu.Lock()
+	defer sheetLocksMu.Unlock()
+	if sheetLocks[id] == nil {
+		sheetLocks[id] = &sync.Mutex{}
 	}
-	return c.do(http.MethodPost, "/"+id+":batchUpdate", nil, map[string]any{"requests": []any{
-		map[string]any{"appendDimension": map[string]any{"sheetId": gid, "dimension": "ROWS", "length": n}},
-	}}, nil)
+	return sheetLocks[id]
 }
 
 func quoteTab(tab string) string { return "'" + strings.ReplaceAll(tab, "'", "''") + "'" }

@@ -656,6 +656,9 @@ func (s *Server) sheetFix(e *FixEntry, ev bridge.LineupEvent, asker Asker) error
 			return err
 		}
 	}
+	mu := sheetLock(id) // not while a new talk's row is going in (speakers.go)
+	mu.Lock()
+	defer mu.Unlock()
 	tabs, err := s.sheets.Tabs(id)
 	if err != nil {
 		return err
