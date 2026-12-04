@@ -36,14 +36,14 @@ func TestRestartKeepsTheCounts(t *testing.T) {
 	if why := s.CanStart(3); why != Backoff {
 		t.Fatalf("after a restart the refusal must still hold, got %q", why)
 	}
-	s.ClearBackoff()
+	c.t = c.t.Add(10 * time.Minute)
 	if why := s.CanStart(3); why != Capped {
 		t.Fatalf("after a restart the day's starts must still be used up, got %q", why)
 	}
 	if s.Start(3, "q1") {
 		t.Fatal("a fourth start went through after a restart")
 	}
-	if mark, n, at := s.Last(); mark != "q1" || n != 3 || !at.Equal(c.t) {
+	if mark, n, at := s.Last(); mark != "q1" || n != 3 || !at.Equal(c.t.Add(-10*time.Minute)) {
 		t.Fatalf("last start lost: %q %d %v", mark, n, at)
 	}
 	if n, total := s.Count("call-1"); n != 2 || total != 2 {
@@ -149,7 +149,7 @@ func TestNilStore(t *testing.T) {
 	s.Answer(1, 0)
 	s.Reset("x")
 	s.ClearMark()
-	s.ClearBackoff()
+	s.ResetLast()
 	if s.Snapshot(1).Pill() != "" {
 		t.Fatal("a nil store has nothing to show")
 	}

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/sreday/badger/bridge"
+	"github.com/sreday/badger/budget"
 	"github.com/sreday/badger/sites"
 )
 
@@ -48,6 +49,14 @@ const (
 	claudeLease  = 15 * time.Minute    // a call handed out isn't handed out again this long, unless it changed
 )
 
+// The routine budget (budget.go in package budget; kept in
+// DataDir/snoop/budget.json, so a restart doesn't hand out a new one). The
+// routine's own scheduled runs are not limited: they read what waits.
+const (
+	maxReadStarts   = 12 // times a UTC day Snoop starts the reading routine itself
+	maxReadsPerCall = 3  // times one call is handed out in 24 hours (Mark's correction is always read)
+)
+
 type claudeState struct {
 	token    string
 	mu       sync.Mutex
@@ -55,8 +64,10 @@ type claudeState struct {
 	eventsAt time.Time
 	seen     time.Time // the routine's last visit (sides.go: claudeAlive)
 
-	lastFire time.Time // when Snoop last started the reading routine itself
-	firedFor string    // the queue it was started for
+	// budget: the starts per day, the reads per call, the queue the routine
+	// was last started for and the back-off after a refusal. On disk.
+	budget     *budget.Store
+	budgetOnce sync.Once
 
 	// handed: the calls a fetch of the queue took and hasn't answered yet, so
 	// two runs that overlap don't read the same calls. Memory only: a restart
@@ -73,7 +84,7 @@ type handOut struct {
 func newClaude(dir string) (*claudeState, error) {
 	path := dir + string(os.PathSeparator) + "claude-token"
 	if data, err := os.ReadFile(path); err == nil && len(bytes.TrimSpace(data)) >= 32 {
-		return &claudeState{token: string(bytes.TrimSpace(data))}, nil
+		return &claudeState{token: string(bytes.TrimSpace(data)), budget: budget.Open(filepath.Join(dir, "budget.json"), "Snoop")}, nil
 	}
 	b := make([]byte, 24)
 	if _, err := rand.Read(b); err != nil {
@@ -83,8 +94,21 @@ func newClaude(dir string) (*claudeState, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	return &claudeState{token: tok}, os.WriteFile(path, []byte(tok+"\n"), 0o600)
+	return &claudeState{token: tok, budget: budget.Open(filepath.Join(dir, "budget.json"), "Snoop")}, os.WriteFile(path, []byte(tok+"\n"), 0o600)
 }
+
+// budget is the routine budget, on Snoop's clock.
+func (s *Server) budget() *budget.Store {
+	cs := s.claude
+	if cs == nil {
+		return nil
+	}
+	cs.budgetOnce.Do(func() { cs.budget.SetClock(func() time.Time { return s.now() }) })
+	return cs.budget
+}
+
+// BudgetView is the routine budget for the page's pill.
+func (s *Server) BudgetView() budget.View { return s.budget().Snapshot(maxReadStarts) }
 
 // ClaudeInstructions go out with every queue, so the routine's own prompt
 // stays short and a change here ships with Snout.
@@ -129,14 +153,27 @@ Write plainly, as Mark's sharp chief of staff would: no fluff, no em dashes. Nev
 // claudeInput is what Claude reads for one call; the hash says whether it
 // changed since Claude's last read (ticks don't count).
 func (s *Server) claudeInput(c *Call) (input, hash string) {
+	input, hash, _ = s.claudeInputs(c)
+	return input, hash
+}
+
+// claudeInputs also returns the hash as it was made until 2026-12-04, over
+// the whole text: the title and each guest's name and RSVP were in it, and
+// the calendar rewrites those for days after a call, so an RSVP changed
+// after the call made it due again. The hash now covers only what a new
+// read would be for: the slot, who was invited (addresses), the Calendly
+// answers, Mark's corrections, the automatic notes and the transcript.
+func (s *Server) claudeInputs(c *Call) (input, hash, legacy string) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Title: %s\n", c.Title)
+	head := b.Len() // the title line is read, not hashed
 	fmt.Fprintf(&b, "When: %s to %s (%s)\n", c.Start.In(s.tz).Format("Mon 2 Jan 2006, 15:04"), c.End.In(s.tz).Format("15:04"), s.tz)
 	if c.Organizer != "" {
 		fmt.Fprintf(&b, "Organiser: %s\n", c.Organizer)
 	}
+	invFrom, invTo, invited := b.Len(), b.Len(), ""
 	if len(c.Attendees) > 0 {
-		var who []string
+		var who, emails []string
 		for _, a := range c.Attendees {
 			w := a.Email
 			if a.Name != "" {
@@ -146,8 +183,12 @@ func (s *Server) claudeInput(c *Call) (input, hash string) {
 				w += " (" + a.Response + ")"
 			}
 			who = append(who, w)
+			emails = append(emails, strings.ToLower(a.Email))
 		}
 		fmt.Fprintf(&b, "Invited: %s\n", strings.Join(who, "; "))
+		invTo = b.Len()
+		sort.Strings(emails) // the calendar's order is not ours to rely on
+		invited = "Invited: " + strings.Join(emails, "; ") + "\n"
 	}
 	if c.Lang != "" {
 		fmt.Fprintf(&b, "Language: %s (the lines are Meet's live captions in it, not Meet's transcript)\n", c.LangName())
@@ -192,6 +233,11 @@ func (s *Server) claudeInput(c *Call) (input, hash string) {
 		input = input[:maxInput] + "\n[transcript cut here: the call was very long]\n"
 	}
 	sum := sha256.Sum256([]byte(claudeReadVersion + input))
+	legacy = hex.EncodeToString(sum[:8])
+	// (the cut at maxInput is far behind the invite's lines)
+	if invTo <= len(input) {
+		sum = sha256.Sum256([]byte(claudeReadVersion + input[head:invFrom] + invited + input[invTo:]))
+	}
 	hash = hex.EncodeToString(sum[:8])
 	// Outside the hash: Snap rewrites its facts on every answer, and the line
 	// goes away once the call has its own facts, so inside the hash it made
@@ -207,7 +253,7 @@ func (s *Server) claudeInput(c *Call) (input, hash string) {
 		// their words, so Mark's ticks and "important" marks stay on them.
 		input += "Your earlier notes on this call had these steps (keep a step's exact words when it still holds): " + strings.Join(n.NextSteps, "; ") + "\n"
 	}
-	return input, hash
+	return input, hash, legacy
 }
 
 const (
@@ -346,7 +392,13 @@ func (s *Server) claudeDue(c *Call, now time.Time) (string, string, bool) {
 		// one per piece.
 		return "", "", false
 	}
-	in, hash := s.claudeInput(c)
+	in, hash, legacy := s.claudeInputs(c)
+	if c.ClaudeRead != "" && c.ClaudeRead == legacy && hash != legacy {
+		// Read under the old hash and unchanged since: it is read, and from
+		// now on it is known by the new hash (no re-read of every call).
+		s.store.Update(c.ID, func(c *Call) { c.ClaudeRead = hash })
+		c.ClaudeRead = hash
+	}
 	return in, hash, hash != c.ClaudeRead
 }
 
@@ -397,6 +449,7 @@ func (s *Server) claudeQueue(now time.Time) []claudeItem {
 // left the queue anyway.
 func (s *Server) claudeFree(all []claudeItem, now time.Time, take int) []claudeItem {
 	cs := s.claude
+	bud := s.budget()
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 	due := make(map[string]string, len(all))
@@ -405,6 +458,13 @@ func (s *Server) claudeFree(all []claudeItem, now time.Time, take int) []claudeI
 		due[it.ID] = it.Read
 		if h, ok := cs.handed[it.ID]; ok && h.read == it.Read && now.Sub(h.at) < claudeLease {
 			continue
+		}
+		if !bud.Allow(it.ID, maxReadsPerCall) {
+			// Read as often as a day allows: it waits, unless Mark corrected
+			// the notes since (his word is always read).
+			if c, ok := s.store.Get(it.ID); !ok || !c.correctedSinceRead() {
+				continue
+			}
 		}
 		free = append(free, it)
 	}
@@ -418,6 +478,7 @@ func (s *Server) claudeFree(all []claudeItem, now time.Time, take int) []claudeI
 			cs.handed = map[string]handOut{}
 		}
 		cs.handed[free[i].ID] = handOut{free[i].Read, now}
+		bud.Record(free[i].ID)
 	}
 	return free
 }
@@ -453,6 +514,7 @@ func (s *Server) handleClaudeQueue(w http.ResponseWriter, r *http.Request) {
 			items[i].Input += s.claudeContext(&c)
 		}
 	}
+	s.budget().HandedOut(len(items), len(all)-len(items))
 	api := s.cfg.PublicURL + s.cfg.Base + "/api/claude/"
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{
@@ -574,6 +636,7 @@ func (s *Server) handleClaudeAnswers(w http.ResponseWriter, r *http.Request) {
 		s.store.Update(a.ID, func(c *Call) { applyClaude(c, a, by, now) })
 		applied++
 	}
+	s.budget().Answer(applied, stale+unknown)
 	if applied > 0 {
 		s.syncNow() // rewrites the Drive docs
 	}
@@ -794,37 +857,43 @@ func (s *Server) readCfg() draftCfg {
 func (s *Server) CanRead() bool { c := s.readCfg(); return c.Routine != "" && c.Token != "" }
 
 // fireIfWaiting starts the reading routine when calls wait for it: at most
-// once every ten minutes, not while the routine is visiting, and once per
-// queue. When a start changes nothing (it failed, or the run couldn't settle
-// a call), the same queue waits for the hourly run instead of being fired at
-// all day.
+// once every five minutes, not while the routine is visiting, once per
+// queue, and within the day's budget (maxReadStarts; none while the routine
+// API's last refusal holds). When a start changes nothing (it failed, or the
+// run couldn't settle a call), the same queue waits for the scheduled run
+// instead of being fired at all day. Which queue was fired for is kept on
+// disk: a restart is not a reason to start the routine again.
 func (s *Server) fireIfWaiting(now time.Time) {
 	cfg := s.readCfg()
 	if cfg.Routine == "" || cfg.Token == "" {
-		return // the hourly run reads them
+		return // the scheduled run reads them
 	}
 	all := s.claudeQueue(now)
-	q := s.claudeFree(all, now, 0) // calls a run already holds don't start another
+	q := s.claudeFree(all, now, 0) // calls a run already holds, or read too often today, don't start another
 	keys := make([]string, 0, len(all))
 	for _, it := range all {
 		keys = append(keys, it.ID+"@"+it.Read)
 	}
 	sort.Strings(keys)
-	mark := strings.Join(keys, "\n")
+	sum := sha256.Sum256([]byte(strings.Join(keys, "\n")))
+	mark := hex.EncodeToString(sum[:8])
+	bud := s.budget()
+	if len(all) == 0 {
+		bud.ClearMark()
+		return
+	}
+	firedFor, _, lastFire := bud.Last()
 	cs := s.claude
 	cs.mu.Lock()
-	busy := len(q) == 0 || now.Sub(cs.lastFire) < readFireGap || now.Sub(cs.seen) < readFireGap || mark == cs.firedFor
-	if len(all) == 0 {
-		cs.firedFor = ""
-	} else if !busy {
-		cs.lastFire, cs.firedFor = now, mark
-	}
+	busy := len(q) == 0 || now.Sub(lastFire) < readFireGap || now.Sub(cs.seen) < readFireGap || mark == firedFor
 	cs.mu.Unlock()
-	if busy {
+	if busy || !bud.Start(maxReadStarts, mark) {
 		return
 	}
 	text := fmt.Sprintf("SNOOP CALLS\n\n%d call(s) wait in Snoop's queue. Read the queue now and answer it, exactly as your prompt says for a scheduled run.", len(q))
-	if _, err := s.fire(cfg, text); err != nil {
+	status, err := s.fire(cfg, text)
+	bud.Result(status)
+	if err != nil {
 		log.Printf("Snoop: starting Claude for %d waiting call(s): %v", len(q), err)
 		return
 	}
@@ -844,9 +913,7 @@ func (s *Server) handleReadSetup(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	s.claude.mu.Lock()
-	s.claude.lastFire, s.claude.firedFor = time.Time{}, ""
-	s.claude.mu.Unlock()
-	s.syncNow() // calls that wait don't wait for the next pass
+	s.budget().ResetLast() // a new token: the queue is tried again, and the refusal is forgotten
+	s.syncNow()            // calls that wait don't wait for the next pass
 	s.goBack(w, r)
 }

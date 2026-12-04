@@ -224,6 +224,7 @@ func (s *Server) render(w http.ResponseWriter, name string, data map[string]any)
 	data["Devices"] = s.store.Devices()
 	data["AutoSends"] = s.autoSends() // the navbar's Automated sends menu (noshow.go)
 	data["Now"] = s.now()
+	data["Budget"] = s.BudgetView() // the routine limit pill (claude.go)
 	data["Version"] = s.cfg.Version
 	// Render in full first: a template error is a 500, never half a page.
 	var buf bytes.Buffer

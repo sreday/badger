@@ -92,6 +92,17 @@ If Snout's `PUBLIC_URL` is empty, Snoop uses `https://scan.sreday.com` for the O
 
 **Starting the reading routine.** After every sync (every 5 minutes; every minute while a call that ended in the last two hours is still coming in; right away when the extension says you left a call, and right after a correction) Snoop looks at the calls waiting for Claude. When there are some, it starts the routine through its API trigger: at most once every 5 minutes, not within 5 minutes of the routine's last visit, and only once for the same queue, so a start that fails or a call a run can't settle waits for the hourly run instead of being fired at again.
 
+**The routine budget.** The routine runs on an allowance shared with other daily routines, so Snoop keeps a budget on disk (`DATA_DIR/snoop/budget.json`; a restart doesn't reset it):
+
+- Snoop starts the routine at most 12 times a UTC day.
+- One call is handed out at most 3 times in 24 hours. A correction is always read.
+- When the routine API refuses a start (limit reached, token replaced, an error), Snoop waits before the next one: 5 minutes, then 10, 20 and so on, at most 6 hours. Pasting a new token clears the wait.
+- "The same queue" is remembered across restarts.
+
+Nothing is dropped: what waits is read by the routine's own scheduled run, or the next day. While a limit holds, `/snoop` shows a red pill ("Routine limit reached today"), and the journal has one line per start, per answer and per refusal, with counts only. The limits are the constants at the top of `claude.go`.
+
+A call is due for another read only when what Claude reads has changed: new transcript lines or notes, a correction, the slot, or a new address on the invite. The title, guests' display names and their RSVPs are not part of that check (the calendar keeps rewriting them after a call).
+
 **One run per call.** A call the queue hands out is not handed out again for 15 minutes, so two runs that overlap don't read the same calls. It comes back at once when it changes (new transcript lines, a correction), leaves for good when its answer arrives, and is handed out again after the 15 minutes when the run never answered. "remaining" counts only calls a next fetch would get, so an empty list always comes with 0. The hand-outs are kept in memory: a restart forgets them.
 
 ## Data

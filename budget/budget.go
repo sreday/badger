@@ -245,8 +245,21 @@ func (s *Store) Last() (mark string, n int, at time.Time) {
 	return s.st.Mark, s.st.MarkN, s.st.LastStart
 }
 
-// ClearMark forgets which queue the last start was for (the queue emptied, or
-// a new token was pasted), so the next queue starts the routine again.
+// ResetLast forgets the last start altogether (a new token was pasted): the
+// queue is tried again at once. The day's count stays.
+func (s *Store) ResetLast() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.st.Mark, s.st.MarkN, s.st.LastStart = "", 0, time.Time{}
+	s.st.RefusedN, s.st.Until = 0, time.Time{}
+	s.saveLocked()
+}
+
+// ClearMark forgets which queue the last start was for (the queue emptied),
+// so the next queue starts the routine again.
 func (s *Store) ClearMark() {
 	if s == nil {
 		return
@@ -288,17 +301,6 @@ func (s *Store) Result(status int) {
 	s.st.RefusedAt, s.st.RefusedStatus, s.st.Until = now, status, now.Add(wait)
 	s.dayLocked(now).Refused++
 	log.Printf("%s: budget: the routine API refused the start (%d), refusal %d in a row: no start for %s", s.name, status, s.st.RefusedN, wait)
-	s.saveLocked()
-}
-
-// ClearBackoff lifts the back-off: a new token was pasted.
-func (s *Store) ClearBackoff() {
-	if s == nil {
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.st.RefusedN, s.st.Until = 0, time.Time{}
 	s.saveLocked()
 }
 
