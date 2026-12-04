@@ -97,9 +97,12 @@ type talk struct {
 	SheetRow   int       `json:"sheet_row,omitempty"` // 0 = not yet
 	Commit     string    `json:"commit,omitempty"`
 	LiveSince  time.Time `json:"live_since,omitempty"` // Snort started looking for the speaker on the website then
+	OnbAsked   time.Time `json:"onb_asked,omitempty"`  // the form was asked for the draft then (on disk before the call)
 	OnbDue     time.Time `json:"onb_due,omitempty"`
+	OnbDraft   string    `json:"onb_draft,omitempty"` // the draft Snort set out to send (on disk before the send)
+	OnbMsg     string    `json:"onb_msg,omitempty"`   // the sent onboarding mail's id: sent is a fact, and never done twice
 	OnbSentAt  time.Time `json:"onb_sent_at,omitempty"`
-	OnbPushed  bool      `json:"onb_pushed,omitempty"` // Snort sent the waiting draft itself
+	OnbPushed  bool      `json:"onb_pushed,omitempty"` // Snort sent the draft itself (not the form's timer)
 	ReadAt     time.Time `json:"read_at,omitempty"`
 }
 
@@ -1434,7 +1437,67 @@ func (s *Server) stepLive(t *talk) (string, string, bool) {
 	return "", "The website does not list the speaker 30 minutes after the push: look at the site's build. Snort keeps looking and goes on by itself.", true
 }
 
-// stepOnboarding schedules the site's onboarding email an hour ahead.
+// persist writes a fact a step learned to disk at once. A step works on a
+// copy that is saved only when the step ends: what must never be done twice
+// (asking the form for a draft, sending it) is on disk before it is done,
+// so a restart in between finds it.
+func (s *Server) persist(cp *talk, set func(t *talk)) {
+	set(cp)
+	s.sp.mu.Lock()
+	defer s.sp.mu.Unlock()
+	if t := s.talkByID(cp.ID); t != nil {
+		set(t)
+		s.saveSpeakersLocked()
+	}
+}
+
+func onboardingEmails(t *talk) []string {
+	var emails []string
+	for _, p := range t.People {
+		if p.Email != "" {
+			emails = append(emails, p.Email)
+		}
+	}
+	return emails
+}
+
+// sentOnboarding finds the talk's onboarding mail in Sent: the id of a
+// message to its speakers, sent since the draft was asked for, that no
+// other card counts as its own (the same speaker may be onboarded for two
+// events on one day). "" = not there.
+func (s *Server) sentOnboarding(t *talk, emails []string) (string, error) {
+	since := t.OnbAsked
+	if since.IsZero() {
+		since = t.OnbDue.Add(-onboardingDelay)
+	}
+	q := fmt.Sprintf(`in:sent subject:"%s" after:%d`, onboardingSubject, since.Add(-time.Minute).Unix())
+	for _, e := range emails {
+		q += " bcc:" + e
+	}
+	ids, err := s.sp.mail.MailIDs(q, 10)
+	if err != nil {
+		return "", err
+	}
+	s.sp.mu.Lock()
+	defer s.sp.mu.Unlock()
+	taken := map[string]bool{}
+	for _, o := range s.sp.st.Talks {
+		if o.ID != t.ID && o.OnbMsg != "" {
+			taken[o.OnbMsg] = true
+		}
+	}
+	for k := len(ids) - 1; k >= 0; k-- { // the oldest first
+		if !taken[ids[k]] {
+			return ids[k], nil
+		}
+	}
+	return "", nil
+}
+
+// stepOnboarding has the site's onboarding form make the email's draft, due
+// an hour ahead. Once per talk: that the form was asked is on disk before
+// the call, so a restart between the form's answer and the save looks for
+// the draft instead of asking for a second one (two drafts are two mails).
 func (s *Server) stepOnboarding(t *talk) (string, string, bool) {
 	if !t.OnbDue.IsZero() {
 		return "sent", "", false
@@ -1443,63 +1506,89 @@ func (s *Server) stepOnboarding(t *talk) (string, string, bool) {
 	if !ok {
 		return "", "Snort no longer lists this event.", true
 	}
-	var emails []string
-	for _, p := range t.People {
-		if p.Email != "" {
-			emails = append(emails, p.Email)
-		}
-	}
+	emails := onboardingEmails(t)
 	if len(emails) == 0 {
 		return "", "No email address for the onboarding.", true
 	}
-	if err := s.scheduleOnboarding(ev, emails); err != nil {
-		return s.retry(t, err)
+	if !t.OnbAsked.IsZero() {
+		// Asked before, the answer never reached the disk. The mailbox tells.
+		d, err := s.sp.mail.WaitingDraft(onboardingSubject, emails)
+		if err != nil {
+			return s.retry(t, err)
+		}
+		msg := ""
+		if d == "" {
+			if msg, err = s.sentOnboarding(t, emails); err != nil {
+				return s.retry(t, err)
+			}
+		}
+		if d != "" || msg != "" {
+			log.Printf("snort: speakers: the onboarding draft was already made before a restart, not asked for again")
+			s.persist(t, func(t *talk) { t.OnbDue, t.OnbMsg = t.OnbAsked.Add(onboardingDelay), msg })
+			return "sent", "", false
+		}
 	}
-	t.OnbDue = s.now().Add(onboardingDelay)
+	s.persist(t, func(t *talk) { t.OnbAsked = s.now() })
+	if err := s.scheduleOnboarding(ev, emails); err != nil {
+		return s.retry(t, err) // OnbAsked stays: the form may have made the draft before it failed to answer
+	}
+	s.persist(t, func(t *talk) { t.OnbDue = t.OnbAsked.Add(onboardingDelay) })
 	return "sent", "", false
 }
 
-// stepSent waits until the onboarding email went out.
+// stepSent sends the onboarding draft at its due time and waits until it
+// is out. Snort is the only sender, and sends once: the draft's id is on
+// disk before the send and the sent message's id after it. A restart in
+// between finds the draft gone and the mail in Sent, and writes its id
+// down; it has nothing left to send a second time.
 func (s *Server) stepSent(t *talk) (string, string, bool) {
 	now := s.now()
-	if now.Before(t.OnbDue.Add(3 * time.Minute)) {
+	if t.OnbMsg != "" {
+		if t.OnbSentAt.IsZero() {
+			t.OnbSentAt = now
+		}
+		return "read", "", false
+	}
+	if now.Before(t.OnbDue) {
 		return "", "onboarding scheduled: deleting the Gmail draft cancels it", false
 	}
-	sent := true
-	var emails []string
-	for _, p := range t.People {
-		if p.Email == "" {
-			continue
-		}
-		emails = append(emails, p.Email)
-		q := fmt.Sprintf(`in:sent bcc:%s subject:"Info for speakers" after:%s`, p.Email, t.OnbDue.Add(-2*time.Hour).Format("2006/01/02"))
-		ok, err := s.sp.mail.MailExists(q)
+	emails := onboardingEmails(t)
+	d, err := s.sp.mail.WaitingDraft(onboardingSubject, emails)
+	if err != nil {
+		return s.retry(t, err) // e.g. Snap may not send mail yet: the card says so at once
+	}
+	if d != "" {
+		s.persist(t, func(t *talk) { t.OnbDraft = d })
+		msg, sent, err := s.sp.mail.SendDraft(d)
 		if err != nil {
-			return "", "checking the sent onboarding email", false
+			return s.retry(t, err)
 		}
-		sent = sent && ok
-	}
-	if !sent {
-		// The form sends the draft by a timer of its own. Five minutes late
-		// and the draft still waits: Snort sends it. No draft = sent a
-		// moment ago, or deleted (cancelled).
-		if !t.OnbPushed && now.After(t.OnbDue.Add(onboardingGrace)) {
-			ok, err := s.sp.mail.SendWaitingDraft("Info for speakers", emails)
-			if err != nil {
-				return "", "sending the onboarding email", false
+		if sent {
+			if msg == "" {
+				msg = "sent:" + d // Gmail gave no id: still a fact
 			}
-			if ok {
-				t.OnbPushed = true
-				return "", "the onboarding email is going out", false
-			}
+			s.persist(t, func(t *talk) { t.OnbMsg, t.OnbPushed, t.OnbSentAt = msg, true, now })
+			log.Printf("snort: speakers: onboarding email sent by Snort at its due time")
+			return "read", "", false
 		}
-		if now.After(t.OnbDue.Add(48 * time.Hour)) {
-			return "", "The onboarding email never went out (was the draft deleted?).", true
-		}
-		return "", "waiting for the onboarding email to go out", false
 	}
-	t.OnbSentAt = now
-	return "read", "", false
+	// No draft: it went out (Snort's own send before a restart, or the
+	// form's timer), or it was deleted, which cancels it.
+	msg, err := s.sentOnboarding(t, emails)
+	if err != nil {
+		return "", "checking the sent onboarding email", false
+	}
+	if msg != "" {
+		if t.OnbDraft != "" {
+			log.Printf("snort: speakers: an onboarding email sent before a restart was found in Sent, not sent again")
+		}
+		s.persist(t, func(t *talk) { t.OnbMsg, t.OnbSentAt = msg, now })
+		return "read", "", false
+	}
+	if now.After(t.OnbDue.Add(48 * time.Hour)) {
+		return "", "The onboarding email never went out (was the draft deleted?).", true
+	}
+	return "", "waiting for the onboarding email to go out", false
 }
 
 // stepRead marks the speaker's mail read: on the website and onboarded.

@@ -2,8 +2,10 @@ package snap
 
 import (
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"net/mail"
 	"net/url"
 	"strconv"
@@ -170,37 +172,70 @@ func (s *Server) MailExists(q string) (bool, error) {
 	return len(list.Messages) > 0, nil
 }
 
-// SendWaitingDraft sends the draft whose subject holds subjectHas and whose
-// Bcc holds every one of bcc, as it is. The onboarding form leaves such a
-// draft and sends it an hour later by a timer of its own; this is Snort's
-// way to send it when that timer did not (2026-12-03: it never ran). The
-// sent thread leaves the inbox read, as the form files it (a mail to Mark's
-// own address would sit there as a received copy).
-func (s *Server) SendWaitingDraft(subjectHas string, bcc []string) (bool, error) {
+// MailIDs: the ids of the messages matching q, newest first, at most max.
+func (s *Server) MailIDs(q string, max int) ([]string, error) {
+	var list struct {
+		Messages []struct {
+			ID string `json:"id"`
+		} `json:"messages"`
+	}
+	if err := s.gmail.get("/messages", url.Values{"q": {q}, "maxResults": {strconv.Itoa(max)}}, &list); err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(list.Messages))
+	for _, m := range list.Messages {
+		ids = append(ids, m.ID)
+	}
+	return ids, nil
+}
+
+// WaitingDraft finds the draft whose subject holds subjectHas and whose Bcc
+// holds every one of bcc ("" = none). The onboarding form leaves such a
+// draft; Snort sends it at the due time (SendDraft) and is the only sender:
+// the form's own timer did not run on 2026-12-03 and the mail went out 3.5
+// hours late.
+func (s *Server) WaitingDraft(subjectHas string, bcc []string) (string, error) {
 	if !s.google.Allowed(scopeModify) {
-		return false, fmt.Errorf("Reconnect Google in Snap and allow sending mail.")
+		return "", fmt.Errorf("Reconnect Google in Snap and allow sending mail.")
 	}
 	drafts, err := s.gmail.Drafts()
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	for _, d := range drafts {
 		subject, to := s.gmail.DraftSubjectBcc(d.ID)
-		if !strings.Contains(strings.ToLower(subject), strings.ToLower(subjectHas)) || !holdsAll(to, bcc) {
-			continue
+		if strings.Contains(strings.ToLower(subject), strings.ToLower(subjectHas)) && holdsAll(to, bcc) {
+			return d.ID, nil
 		}
-		thread, err := s.gmail.SendDraftThread(d.ID)
-		if err != nil {
-			return false, err
-		}
-		if thread != "" {
-			if err := s.gmail.post("/threads/"+thread+"/modify", map[string][]string{"removeLabelIds": {"INBOX", "UNREAD"}}, nil); err != nil {
-				log.Printf("Snap: a waiting draft went out, its thread stayed in the inbox: %v", err)
-			}
-		}
-		return true, nil
 	}
-	return false, nil
+	return "", nil
+}
+
+// SendDraft sends one draft as it is and returns the sent message's id.
+// The sent thread leaves the inbox read, as the form files it (a mail to
+// Mark's own address would sit there as a received copy). sent = false:
+// Gmail no longer has the draft (sent by somebody else, or deleted).
+func (s *Server) SendDraft(draftID string) (string, bool, error) {
+	if !s.google.Allowed(scopeModify) {
+		return "", false, fmt.Errorf("Reconnect Google in Snap and allow sending mail.")
+	}
+	var out struct {
+		ID       string `json:"id"`
+		ThreadID string `json:"threadId"`
+	}
+	if err := s.gmail.post("/drafts/send", map[string]string{"id": draftID}, &out); err != nil {
+		var ge *GmailError
+		if errors.As(err, &ge) && ge.Status == http.StatusNotFound {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	if out.ThreadID != "" {
+		if err := s.gmail.post("/threads/"+out.ThreadID+"/modify", map[string][]string{"removeLabelIds": {"INBOX", "UNREAD"}}, nil); err != nil {
+			log.Printf("Snap: a waiting draft went out, its thread stayed in the inbox: %v", err)
+		}
+	}
+	return out.ID, true, nil
 }
 
 // holdsAll: every one of want is among have (addresses, any case).
@@ -241,16 +276,6 @@ func (g *Gmail) DraftSubjectBcc(id string) (subject string, bcc []string) {
 		}
 	}
 	return subject, bcc
-}
-
-// SendDraftThread sends one Gmail draft as it is and says which thread it
-// went into.
-func (g *Gmail) SendDraftThread(id string) (string, error) {
-	var out struct {
-		ThreadID string `json:"threadId"`
-	}
-	err := g.post("/drafts/send", map[string]string{"id": id}, &out)
-	return out.ThreadID, err
 }
 
 // MarkThreadRead takes the unread mark off a thread (never archives).

@@ -5,7 +5,8 @@ Push a website's lineup, or speaker headshots, without the sheets or GitHub. At 
 ## Push
 
 - **Tabs**: SRE, LLM, PLATFORM, Conf42 (PEC is left out for now). Each tab lists that brand's upcoming events, soonest first, then the last three past ones. The list is read from the site repos (GitHub's file server, no hourly limit) every 6 hours (**Refresh events** reads it again now).
-- **Push** reads the event's tab of the brand's WWW sheet and commits it as the event's lineup file (`<event>/_db/talks.csv` on the in-person sites, `_db/<TOPIC>_<year>.csv` on Conf42's `src`). The site builds itself; the row shows the commit and whether the website is building, live or failed.
+- **Push** reads the event's tab of the brand's WWW sheet and commits it as the event's lineup file (`<event>/_db/talks.csv` on the in-person sites, `_db/<TOPIC>_<year>.csv` on Conf42's `src`). The site builds itself; the row shows the commit and whether the website shows the lineup yet.
+- **Live is what the website shows**, never a GitHub run result (`sitelive.go`). The in-person sites serve each event's lineup at `<event page>talks.csv`: live = that file is the pushed one (or what `main` holds now, when someone pushed again). Conf42 serves no file: live = the event's page shows every talk title. Snort keeps looking for 30 minutes; after that the row says "not on the website yet", and every later look asks the site again, so a build that lands late clears it.
 - **Nothing from a sheet is ever shown** on a Snort page: no rows, names, counts, tab names or differences. A push answers one of three things: pushed, already up to date, or why it was refused, in Snort's own words.
 - **The sheets are read through the Snort feed**, an Apps Script deployed by Marek (`SNORT_FEED`, its address with the key). The feed finds the event's tab itself (in-person: "<City> <year> Q<n>"; Conf42: the lineup file's name, e.g. `DEVOPS_2027`) and cuts the email column inside Google. If an email address or a phone number is still left anywhere, it sends nothing. Snort checks again and refuses too. The sheet ids live only in the script.
 - **Refused when**: the feed isn't set up, the event has no tab (or two), the sheet's columns don't match the website's file, the tab is empty, or an email address or phone number is left.
@@ -24,6 +25,9 @@ Push a website's lineup, or speaker headshots, without the sheets or GitHub. At 
 The second tab, at `/snort/speakers`. Speakers who send a site's fast-track form, or confirm a talk on cfp.ninja, show up here within about a minute (SREday, LLMday and PLATFORMday; Conf42 and past events are left out).
 
 - **cfp.ninja**: the confirmation itself is the trigger. Every minute Snort reads cfp.ninja's database (read-only login `SNORE_CFP_DB`) for talks whose speakers confirmed attendance, and makes the card with the photo from the proposal (`cfpintake.go`). The "Confirmed - <Name> - <Event>" mail is the double-check: it is matched to the card (same event, same speakers) and gives it its thread for the final mark-read. A mail with no card (the database could not be read) still makes one; a skipped card never comes back.
+  - A confirmation (or a mail) for an event Snort does not list yet is not lost: it waits in `data/snort/pending.json` and is tried again every minute and whenever the event list changes, for two weeks.
+  - Whatever makes no card is counted by reason code (`skips` in `speakers.json`: `unknown-event`, `conf42`, `past-event`, `no-people`, `on-lineup`, `not-a-submission`, `has-card`, `expired`) and logged once, codes and counts only.
+  - At start Snort runs the intake's query once and logs `snort: cfp.ninja: start-up check ok` or `START-UP CHECK FAILED (...)`; a refused read (e.g. `42501`, no SELECT right) also shows on the page. The page shows a small "last good read N minutes ago" line when the last good read is older than 15 minutes.
 - **Fast track**: Snort checks the mailbox every minute through Snap's Google connection and only reads: the mail stays unread until the very end.
 
 The headshot is made as soon as the mail lands, before anyone clicks: step 1 below runs on its own and the headshot goes to the sites' `speakers/` while the card still waits ("Headshot on the sites"). An unused photo in a repo is fine; when the speaker is added, only the sheet row and the rest are left. If the pictures need a decision, the card shows **Needs you** and goes back to waiting once a creation is picked or a photo dropped.
@@ -38,9 +42,11 @@ The headshot is made as soon as the mail lands, before anyone clicks: step 1 bel
    - Duos: each person is edited on their own, then both go on one circle (first-named on the left, `A & B.png`). Three or more people are only proposed: Marek clicks **Use it**.
 2. **Sheet.** A row under the last row of its track in the event's tab, written as plain text through Snap. One track: the first track. More tracks: the track with the fewest talks so far (the lower number on a tie). Events of several days: first the day with the fewest talks, then that day's quietest track. The status is always `talk`, never keynote or workshop: those are changed by hand.
 3. **Push.** The event's lineup, through the Push button's own code. Only if the website matched the sheet before the new row: otherwise someone is typing, and the card asks Marek to check the tab and push. Add all pushes each event once.
-4. **Live.** The site build finished.
-5. **Onboarding.** The site's own onboarding form (`/<event>/onboarding/`) schedules the email an hour ahead: a Gmail draft, deleting it cancels the send.
-6. **Read.** Once the onboarding email is in Sent, the speaker's mail is marked read (never archived).
+4. **Live.** The website's own lineup file lists the speaker (not a GitHub run result). After 30 minutes without it the card asks, keeps looking, and goes on by itself when the site catches up.
+5. **Onboarding.** The site's own onboarding form (`/<event>/onboarding/`) makes the email as a Gmail draft, due an hour ahead; deleting the draft cancels it. **Snort is the only sender**: at the due time its own loop sends the draft through Snap and writes the sent message's id on the card. That the form was asked, and which draft Snort set out to send, are on disk before each is done, so a restart in between neither asks for a second draft nor sends twice (a draft goes out once; a mail found in Sent is taken as the fact). The form's own timer is not relied on. If Snap may not send mail, the card says so at the due time.
+6. **Read.** Once the onboarding email is out, the speaker's mail is marked read (never archived).
+
+**Nothing done is never "ok".** Add, Skip, Try again, Use and Add headshots answer 422 with the reason in plain words when they changed nothing (the card is gone, already being added, ...), and the page shows that reason. `routes_test.go` calls every POST route through the real mux with the body the page sends (FormData, a plain form, JSON) and fails for a route that has no case.
 
 **The routine budget (`data/snort/budget.json`).** A start of the headshot routine uses the Claude allowance the daily routines share, and every edit handed out is a new pair of pictures on paid credits, so Snort counts on disk (a restart resets nothing):
 
@@ -57,8 +63,9 @@ Set up: `SNORT_ONBOARDING` (`sreday=<passphrase>,llmday=...,platformday=...`) fo
 
 ## Log
 
-- The board's **Log** shows what happened, newest first: who pushed what and how it ended, headshot drops (sorted or turned away, by file name) and additions, refreshes, and when a website build went live or failed. Each entry links its commit.
+- The board's **Log** shows what happened, newest first: who pushed what and how it ended, headshot drops (sorted or turned away, by file name) and additions, refreshes, and when a pushed lineup showed on the website (or did not within 30 minutes). Each entry links its commit.
 - Only Snort's own words and public facts go in, never anything from a sheet. The last 500 entries are kept in `DataDir/snort/log.json`.
+- **Transitions** (`transitions.go`): every change of state of a card or of a headshot job is one JSON line in `DataDir/snort/transitions.jsonl`: time, kind, an opaque id (a hash), from, to, a reason code. No names, addresses or file names. The lines stay when a card is deleted with its folder; at 1 MB the file turns over (one earlier file is kept as `.1`). Each line is also in the journal (`snort: transition ...`). To read it: `sudo jq -r '[.at,.kind,.id,.from,.to,.reason]|@tsv' /opt/badger-scan/data/snort/transitions.jsonl`.
 
 ## Set up
 

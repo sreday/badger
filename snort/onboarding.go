@@ -16,14 +16,20 @@ import (
 // Apps Script behind /<event>/onboarding/, llmday/_build/onboarding-form.gs),
 // exactly as the page does: the event's facts come from the page itself,
 // the passphrase from SNORT_ONBOARDING ("sreday=<pass>,llmday=<pass>,...").
-// Snort always schedules: the script leaves a Gmail draft that sends itself
-// an hour later, and deleting the draft cancels the send.
+// Snort always schedules: the script leaves a Gmail draft, and deleting the
+// draft cancels the send.
+//
+// Snort is the only sender (speakers.go, stepSent): at the due time its own
+// loop sends the waiting draft through Snap and writes the sent message's
+// id on the card. The form's own timer is not relied on (2026-12-03: it did
+// not run and the mail went out 3.5 hours late); should it still fire, it
+// finds the draft gone, as Snort does when the timer was first: a draft goes
+// out once.
 
 const onboardingDelay = 60 * time.Minute
 
-// onboardingGrace: how late the form's own timer may be before Snort sends
-// the waiting draft itself.
-const onboardingGrace = 5 * time.Minute
+// onboardingSubject is in the subject of every onboarding draft.
+const onboardingSubject = "Info for speakers"
 
 var (
 	obURLRe   = regexp.MustCompile(`var OB_URL\s*=\s*"([^"]*)"`)

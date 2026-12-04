@@ -144,11 +144,17 @@ type fakeMail struct {
 	mu    sync.Mutex
 	msgs  []bridge.SpeakerMessage
 	files map[string][]byte
-	sent  bool
+	sent  bool     // the form's own timer sent the onboarding mail
 	draft bool     // the onboarding draft still waits
 	sends []string // drafts Snort sent itself: the Bcc addresses
+	inbox []string // ids of the onboarding mails in Sent, oldest first
 	read  []string
 	hist  string
+
+	lastBcc   []string
+	sendErr   error  // SendDraft fails (nothing went out)
+	afterSend func() // runs when a draft went out, before Snort hears of it
+	findErr   error  // WaitingDraft fails (Snap may not send mail)
 }
 
 func (f *fakeMail) MailboxHistory() (string, error) { return f.hist, nil }
@@ -157,15 +163,50 @@ func (f *fakeMail) SpeakerMails(q string, max int) ([]bridge.SpeakerMessage, err
 }
 func (f *fakeMail) Attachment(m, a string) ([]byte, error) { return f.files[a], nil }
 func (f *fakeMail) MailExists(q string) (bool, error)      { return f.sent, nil }
-func (f *fakeMail) SendWaitingDraft(subject string, bcc []string) (bool, error) {
+func (f *fakeMail) MailIDs(q string, max int) ([]string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if !f.draft {
-		return false, nil
+	if f.sent && len(f.inbox) == 0 {
+		f.inbox = []string{"sent-by-the-form"}
 	}
-	f.draft, f.sent = false, true
-	f.sends = append(f.sends, strings.Join(bcc, ","))
-	return true, nil
+	var out []string
+	for i := len(f.inbox) - 1; i >= 0; i-- { // newest first
+		out = append(out, f.inbox[i])
+	}
+	return out, nil
+}
+func (f *fakeMail) WaitingDraft(subject string, bcc []string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.findErr != nil {
+		return "", f.findErr
+	}
+	if !f.draft {
+		return "", nil
+	}
+	f.lastBcc = bcc
+	return "draft-1", nil
+}
+func (f *fakeMail) SendDraft(id string) (string, bool, error) {
+	f.mu.Lock()
+	if f.sendErr != nil {
+		f.mu.Unlock()
+		return "", false, f.sendErr
+	}
+	if !f.draft {
+		f.mu.Unlock()
+		return "", false, nil
+	}
+	f.draft = false
+	f.sends = append(f.sends, strings.Join(f.lastBcc, ","))
+	msg := fmt.Sprintf("sent-%d", len(f.sends))
+	f.inbox = append(f.inbox, msg)
+	hook := f.afterSend
+	f.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+	return msg, true, nil
 }
 func (f *fakeMail) MarkThreadRead(th string) error {
 	f.mu.Lock()
