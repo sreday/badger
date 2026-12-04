@@ -239,7 +239,19 @@ func lightSVG(s string) bool {
 }
 
 // lightPNG: most of the picture's visible pixels are white or close to it.
+// (A large picture is looked at in the picture worker: logopics.go.)
 func lightPNG(data []byte) bool {
+	switch logoSize(data, 30_000_000) {
+	case logoLarge:
+		_, _, light := logoInWorker("light", data)
+		return light
+	case logoTooBig:
+		return false
+	}
+	return lightPNGHere(data)
+}
+
+func lightPNGHere(data []byte) bool {
 	img, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		return false
@@ -278,6 +290,17 @@ func inkDark(data []byte, ext string) ([]byte, string, bool) {
 		})
 		return []byte(out), "svg", !lightSVG(out)
 	}
+	switch logoSize(data, 16_000_000) {
+	case logoLarge:
+		out, ok, _ := logoInWorker("ink", data)
+		return out, "png", ok
+	case logoTooBig:
+		return nil, "", false
+	}
+	return inkDarkHere(data)
+}
+
+func inkDarkHere(data []byte) ([]byte, string, bool) {
 	src, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, "", false
@@ -305,6 +328,17 @@ func inkDark(data []byte, ext string) ([]byte, string, bool) {
 // white that touches the edge becomes see-through, white inside the
 // drawing stays. False when the picture has no white box around it.
 func cutWhite(data []byte) ([]byte, bool) {
+	switch logoSize(data, 60_000_000) {
+	case logoLarge:
+		out, ok, _ := logoInWorker("cut", data)
+		return out, ok
+	case logoTooBig:
+		return nil, false
+	}
+	return cutWhiteHere(data)
+}
+
+func cutWhiteHere(data []byte) ([]byte, bool) {
 	src, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, false
@@ -396,6 +430,17 @@ func cutWhite(data []byte) ([]byte, bool) {
 // see-through sheet fills its place on the card. False when there is no
 // margin worth cutting.
 func trimEdges(data []byte) ([]byte, bool) {
+	switch logoSize(data, 16_000_000) {
+	case logoLarge:
+		out, ok, _ := logoInWorker("trim", data)
+		return out, ok
+	case logoTooBig:
+		return nil, false
+	}
+	return trimEdgesHere(data)
+}
+
+func trimEdgesHere(data []byte) ([]byte, bool) {
 	src, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, false
@@ -466,6 +511,7 @@ func (s *Server) wantLogo(domain string) {
 	}
 	s.logoTried[domain] = s.now()
 	s.logoMu.Unlock()
+	logoPictures(filepath.Join(s.dir, "pictures"))
 
 	// A past sponsor's logo is on our own event pages: that one is right.
 	var cands []logoCand

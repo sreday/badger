@@ -10,6 +10,7 @@ import (
 	"image/jpeg"
 	_ "image/png"
 	"io"
+	"log"
 	"math"
 	"net/http"
 	"net/url"
@@ -57,9 +58,27 @@ func getImage(u string) (image.Image, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
-	img, _, err := image.Decode(io.LimitReader(resp.Body, 16<<20))
+	// The size is read from the header first: a small file can hold a
+	// picture of hundreds of megabytes once decoded (postmortem 2026-12-01).
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+	if err != nil {
+		return nil, err
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width*cfg.Height > maxFacePixels {
+		log.Printf("Sniff: a speaker picture of %d x %d was not decoded: too large", cfg.Width, cfg.Height)
+		return nil, fmt.Errorf("picture too large")
+	}
+	img, _, err := image.Decode(bytes.NewReader(data))
 	return img, err
 }
+
+// maxFacePixels: the largest picture Sniff decodes (the sites' headshots
+// are 1000 x 1000; this is 12 times that, 48 MB decoded).
+const maxFacePixels = 12_000_000
 
 // sniffFace is the session's speaker picture, cached for a day.
 func (s *Server) sniffFace(ss SniffSession) ([]byte, error) {
