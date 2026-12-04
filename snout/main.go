@@ -1727,6 +1727,9 @@ Disallow: /
 
 func main() {
 	picjob.MaybeWorker() // started as "<binary> picture-worker <job folder>": do that picture job and exit
+	if len(os.Args) > 1 && os.Args[1] == "--check-data" { // load the data, start nothing (checkdata.go)
+		os.Exit(checkDataMain(os.Args[2:]))
+	}
 	log.Printf("snout %s starting", version)
 	// The server is a 1 GB e2-micro. A soft memory limit makes the Go runtime
 	// collect hard before the box runs out (it froze on 2026-12-01 while

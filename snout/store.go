@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -178,7 +179,7 @@ func (s *Store) load(path string) error {
 		var rec record
 		if err := json.Unmarshal([]byte(line), &rec); err != nil {
 			// A torn last line after a crash is skipped, not fatal.
-			fmt.Fprintf(os.Stderr, "%s:%d: skipping bad line: %v\n", path, i+1, err)
+			log.Printf("%s:%d: skipping bad line: %v", path, i+1, err)
 			continue
 		}
 		s.apply(rec)
