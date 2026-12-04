@@ -2,7 +2,8 @@
 # Keeps the 1 GB server reachable when snout uses too much memory
 # (postmortem 2026-12-01: the box froze, web and SSH both, until a reset).
 # tools/deploy.sh runs this on the server before every restart; it only
-# changes what is missing, so running it again does nothing.
+# changes what is missing or different, so running it again does nothing
+# (changed=0).
 #
 #  - a 2 GB swap file: a spike makes the box slow instead of frozen;
 #  - a memory cap on the badger-scan service: above MemoryHigh the kernel
@@ -28,9 +29,24 @@ want='[Service]
 MemoryHigh=550M
 MemoryMax=700M
 '
-if [ "$(cat "$dropin" 2>/dev/null)" != "$want" ]; then
+# cmp, not a string compare: $(cat file) drops the last newline, so the two
+# never matched and the drop-in was rewritten on every deploy.
+if ! printf '%s' "$want" | cmp -s - "$dropin"; then
 	mkdir -p "$(dirname "$dropin")"
 	printf '%s' "$want" >"$dropin"
+	systemctl daemon-reload
+	changed=1
+fi
+
+# Stopping: snout lets work in flight finish (up to 20 s for background
+# steps, then 20 s for open requests; snout/life.go). systemd must wait
+# longer than that before it kills.
+stopconf=/etc/systemd/system/badger-scan.service.d/stop.conf
+wantstop='[Service]
+TimeoutStopSec=50
+'
+if ! printf '%s' "$wantstop" | cmp -s - "$stopconf"; then
+	printf '%s' "$wantstop" >"$stopconf"
 	systemctl daemon-reload
 	changed=1
 fi
