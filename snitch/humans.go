@@ -67,6 +67,10 @@ type HumansData struct {
 	Err   string `json:",omitempty"`
 	Weeks []*HumansWeek
 	Team  []string `json:",omitempty"` // the workers shown, a column each
+	// KeysErr: why the key prefixes couldn't be read last time ("" = they
+	// could). Kept so the log says it once per change, not on every read
+	// and every restart.
+	KeysErr string `json:",omitempty"`
 }
 
 type humanEvent struct {
@@ -196,7 +200,8 @@ func (h *humansState) refresh(loc *time.Location) {
 	}
 	var team HumansTeam
 	readJSON(h.team, &team)
-	names := teamNames(team, readHumanKeys(context.Background(), h.dsn))
+	keys, keysErr := readHumanKeys(context.Background(), h.dsn)
+	names := teamNames(team, keys)
 	people := readPeopleNames(context.Background(), h.dsn)
 	var rules *LeadRules
 	var profiles map[string]humanProfile
@@ -210,12 +215,25 @@ func (h *humansState) refresh(loc *time.Location) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if was := h.data.KeysErr; keysErr != was {
+		// Once per change of state (it was one line every 6 hours and at
+		// every restart: 142 of them in a week).
+		if keysErr != "" {
+			log.Printf("Snitch: humans app key prefixes not readable, using the account list (%s); said once until it changes", keysErr)
+		} else {
+			log.Printf("Snitch: humans app key prefixes are readable again")
+		}
+		h.data.KeysErr = keysErr
+		if err != nil {
+			writeJSON(h.path, h.data) // the rest of the read failed: keep at least this
+		}
+	}
 	if err != nil {
 		log.Printf("Snitch: humans app not read: %v", err)
 		h.data.Err = "The humans app couldn't be read just now."
 		return
 	}
-	h.data = HumansData{At: time.Now().UTC(), Weeks: onlyTeam(humanWeeks(evs, regs, loc), names), Team: teamList(names)}
+	h.data = HumansData{At: time.Now().UTC(), Weeks: onlyTeam(humanWeeks(evs, regs, loc), names), Team: teamList(names), KeysErr: keysErr}
 	addLeads(h.data.Weeks, leadsFor(evs, profiles, rules, loc))
 	whoIs(h.data.Weeks, people)
 	writeJSON(h.path, h.data)
@@ -500,24 +518,25 @@ func whoIs(weeks []*HumansWeek, names map[string]string) {
 // The page.
 
 // readHumanKeys: the start of each account's API key (users.api_key_prefix;
-// nothing else of users is asked for). Nil when the login may not read it.
-func readHumanKeys(ctx context.Context, dsn string) map[int]string {
+// nothing else of users is asked for). Nil when the login may not read it,
+// with the reason in a few words ("" when the database couldn't be reached
+// at all: that is the read's own error, not this one's).
+func readHumanKeys(ctx context.Context, dsn string) (map[int]string, string) {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {
-		return nil
+		return nil, ""
 	}
 	defer conn.Close(context.Background())
 	tx, err := conn.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 	if err != nil {
-		return nil
+		return nil, ""
 	}
 	defer tx.Rollback(context.Background())
 	rows, err := tx.Query(ctx, `SELECT id, coalesce(api_key_prefix,'') FROM users WHERE deleted_at IS NULL`)
 	if err != nil {
-		log.Printf("Snitch: humans app key prefixes not readable, using the account list (%v)", err)
-		return nil
+		return nil, keysErrText(err)
 	}
 	defer rows.Close()
 	out := map[int]string{}
@@ -529,10 +548,21 @@ func readHumanKeys(ctx context.Context, dsn string) map[int]string {
 		}
 	}
 	if rows.Err() != nil {
-		log.Printf("Snitch: humans app key prefixes not readable, using the account list (%v)", rows.Err())
-		return nil
+		return nil, keysErrText(rows.Err())
 	}
-	return out
+	return out, ""
+}
+
+// keysErrText is the state the log line is keyed on: the same refusal reads
+// the same every time.
+func keysErrText(err error) string {
+	if strings.Contains(err.Error(), "permission denied") {
+		return "permission denied for table users"
+	}
+	if len(err.Error()) > 120 {
+		return err.Error()[:120]
+	}
+	return err.Error()
 }
 
 // Name: the person's name in normal spelling ("JOHN SMITH" or "john

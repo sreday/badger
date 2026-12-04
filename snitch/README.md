@@ -32,7 +32,7 @@ Kept dirt simple on purpose: one calendar, one shelf of missions, drag, lock, do
 Every week of 2026, newest first, per week a few small tables side by side (Time, Tags, Leads, Tickets, then the comments), each with a column per team member and one for the team, a row per number, zeros shown. Rows: hours (and each day, Monday to Sunday), every tag set that week (new, and `+` changed, tinted in the humans app's colours), lead quality, tickets, and each worker's three longest notes as highlights, each with the person it is about (name and LinkedIn link). Only the team is shown: `humans-team.json` on the server names each worker by the start of their API key (`Keys`), with account numbers (`Accounts`) used until the key prefixes can be read. Any other account is left out until it is given to a worker there.
 
 - Read every 6 hours with a login that can only read: `SNITCH_HUMANS_DB`, or Snore's `SNORE_HUMANS_DB` when that isn't set. The result is kept in `humans.json`.
-- The key prefixes are read from the humans app's `users` (only `id` and `api_key_prefix`), once the login may read them: `GRANT SELECT (id, api_key_prefix) ON users TO <the read-only login>;`.
+- The key prefixes are read from the humans app's `users` (only `id` and `api_key_prefix`), once the login may read them: `GRANT SELECT (id, api_key_prefix) ON users TO <the read-only login>;`. Until then the account list is used, and the log says so once (and once more when it changes), not on every read.
 - **Tickets**: a pill beside the week's date counts every ticket booked in Luma that week, paid vs free (price 0), outreach or not; open it for the same per event. The "Tickets from outreach" table counts only the bookings by people a worker reached last before they booked (a visit alone doesn't count).
 - **Leads**: everyone an account reached that week (a visit alone doesn't count), graded great, ok (people without a profile read count here) or bad from their LinkedIn headline; click great or bad for the reasons. The rules are in `lead-rules.json` on the server only; without that file there is no lead quality. The worker sees the same line for their own account on their page, once their account is picked here.
 - The humans app has no clock. The hours come from the times of the clicks: each click counts 5 minutes before and 5 after it, windows that touch join up, and the time between them counts nothing. Work outside the app doesn't show.
@@ -53,6 +53,8 @@ One routine on the Claude subscription, "Snitch: read the logs" (no connectors).
 | Lessons from last week's missions (better default times, standing notes) | Mondays from 06:00 UTC |
 | Auto-fill a week | the button |
 | Answer a question about a person's log | the Ask box |
+
+An automatic job (the Friday summary, the Monday lessons) that is still unanswered after 6 hours starts the routine once more, at most twice per job; one that failed is queued again while its day is still on.
 
 The routine's prompt:
 

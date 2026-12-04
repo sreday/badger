@@ -35,6 +35,10 @@ type Job struct {
 	Done     time.Time
 	Answer   string
 	Err      string
+	// An automatic job nobody answered gets the routine started for it
+	// again, a few times at most (nudge): how often, and when last.
+	Nudges  int       `json:",omitempty"`
+	NudgeAt time.Time `json:",omitempty"`
 }
 
 func (j *Job) pending(now time.Time) bool { return j.Done.IsZero() && now.Sub(j.Asked) < jobLife }
@@ -142,9 +146,12 @@ func fireTrigger(base, id, token, text string) error {
 // 18:00 UTC, and the lessons from last week's missions from Monday 06:00.
 func (s *Server) dueJobs(now time.Time) {
 	u := now.UTC()
+	// An automatic job counts as taken care of while it waits for its
+	// answer, or once it was answered without an error. One that was dropped
+	// unanswered, or failed, is queued again.
 	has := func(kind, person, week string) bool {
 		for _, j := range s.jobs {
-			if j.Auto && j.Kind == kind && j.Person == person && j.Week == week {
+			if j.Auto && j.Kind == kind && j.Person == person && j.Week == week && (j.pending(now) || !j.Done.IsZero() && j.Err == "") {
 				return true
 			}
 		}
@@ -168,6 +175,45 @@ func (s *Server) dueJobs(now time.Time) {
 			s.addJob(&Job{Kind: "lessons", Week: last, Auto: true}, now)
 		}
 	}
+	s.nudge(now)
+}
+
+const (
+	nudgeAfter = 6 * time.Hour // an automatic job unanswered this long gets the routine started again
+	maxNudges  = 2             // at most this many extra starts per job
+)
+
+// nudge starts the routine again for automatic jobs that wait unanswered:
+// the first start can fail, or the run can end before it answers, and the
+// job would then sit in the queue until it is dropped after a week. One
+// start covers every waiting job; each job is nudged at most maxNudges
+// times, nudgeAfter apart.
+func (s *Server) nudge(now time.Time) {
+	if !s.canFire() {
+		return
+	}
+	n := 0
+	for _, j := range s.jobs {
+		last := j.Asked
+		if j.NudgeAt.After(last) {
+			last = j.NudgeAt
+		}
+		if j.Auto && j.pending(now) && j.Test == s.testing && j.Nudges < maxNudges && now.Sub(last) >= nudgeAfter {
+			j.Nudges, j.NudgeAt = j.Nudges+1, now
+			n++
+		}
+	}
+	if n == 0 {
+		return
+	}
+	s.saveJobs()
+	log.Printf("Snitch: %d automatic job(s) unanswered after %s: starting Claude again", n, nudgeAfter)
+	id, token, base := s.routineID(), s.routineToken(), s.fireBase
+	go func() {
+		if err := fireTrigger(base, id, token, "SNITCH JOBS\nThere is work in the Snitch queue. Read it and answer it."); err != nil {
+			log.Printf("Snitch: starting Claude: %v", err)
+		}
+	}()
 }
 
 // --- What Claude is given ---------------------------------------------------

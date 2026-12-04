@@ -2,6 +2,7 @@ package snitch
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -1616,5 +1618,74 @@ func TestBinStaysInItsFamily(t *testing.T) {
 	r = call(t, h, "POST", "/admin/unbin", url.Values{"p": {"anya"}, "w": {"2026-W47"}, "mission": {"lu-guests"}, "fam": {"inperson"}}, admin)
 	if has, _ = where(); r.code != 204 || !has["sreday"] {
 		t.Fatalf("dragged back: %d %v", r.code, has)
+	}
+}
+
+// The Friday summary is queued once and starts the routine once. While it
+// waits unanswered the routine is started again after six hours, twice at
+// most; a job that failed is queued again, an answered one is not.
+func TestAutoJobIsNudgedAndRequeued(t *testing.T) {
+	s, h, _ := testServer(t)
+	var fires atomic.Int32
+	fired := make(chan struct{}, 16)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fires.Add(1)
+		fired <- struct{}{}
+	}))
+	defer srv.Close()
+	s.fireBase = srv.URL + "/%s"
+	s.cfg.Routine, s.cfg.RoutineToken = "trig_test", "token"
+	call(t, h, "POST", "/admin/place", url.Values{"p": {"anya"}, "w": {"2026-W47"}, "mission": {"g-admin"}, "day": {"2"}}, admin)
+
+	friday := time.Date(2026, 11, 20, 18, 5, 0, 0, time.UTC) // W47
+	at := func(d time.Duration, wantJobs, wantFires int) {
+		t.Helper()
+		s.mu.Lock()
+		s.dueJobs(friday.Add(d))
+		n := 0
+		for _, j := range s.jobs {
+			if j.Auto && j.Kind == "summary" && j.Person == "anya" {
+				n++
+			}
+		}
+		s.mu.Unlock()
+		for int(fires.Load()) < wantFires {
+			select {
+			case <-fired:
+			case <-time.After(2 * time.Second):
+				t.Fatalf("after %s: %d start(s), want %d", d, fires.Load(), wantFires)
+			}
+		}
+		time.Sleep(20 * time.Millisecond) // a start too many would land now
+		if n != wantJobs || int(fires.Load()) != wantFires {
+			t.Fatalf("after %s: %d job(s), %d start(s); want %d and %d", d, n, fires.Load(), wantJobs, wantFires)
+		}
+	}
+	at(0, 1, 1)
+	at(time.Hour, 1, 1)    // waiting: nothing new
+	at(7*time.Hour, 1, 2)  // unanswered for six hours: one more start
+	at(8*time.Hour, 1, 2)  // not again straight away
+	at(14*time.Hour, 1, 3) // the second and last
+	at(30*time.Hour, 1, 3)
+
+	// It failed: asked again. Then answered: left alone.
+	s.mu.Lock()
+	s.jobs[len(s.jobs)-1].Done, s.jobs[len(s.jobs)-1].Err = friday.Add(31*time.Hour), "the run broke off"
+	s.mu.Unlock()
+	at(32*time.Hour, 2, 4)
+	s.mu.Lock()
+	s.jobs[len(s.jobs)-1].Done = friday.Add(33 * time.Hour)
+	s.mu.Unlock()
+	at(34*time.Hour, 2, 4)
+	at(45*time.Hour, 2, 4)
+}
+
+// The key-prefix refusal is logged when it starts and when it ends, not on
+// every read.
+func TestKeysErrText(t *testing.T) {
+	a := keysErrText(errors.New(`ERROR: permission denied for table users (SQLSTATE 42501)`))
+	b := keysErrText(errors.New(`ERROR: permission denied for table users (SQLSTATE 42501) at 12:00`))
+	if a != b || a != "permission denied for table users" {
+		t.Fatalf("the same refusal should read the same: %q, %q", a, b)
 	}
 }
