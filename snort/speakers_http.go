@@ -68,6 +68,8 @@ type speakersView struct {
 	Added    []card
 	Skipped  int
 	Problems []string
+	Limit    string // the routine budget's pill, "" while the routine can be started (routine.go)
+	LimitWhy string
 	Token    string // for the routine set-up, shown once Marek opens Set up
 	Routine  routineState
 }
@@ -176,6 +178,7 @@ func (s *Server) speakersData() speakersView {
 	} else if s.sp.st.Routine.Problem != "" {
 		v.Problems = append(v.Problems, s.sp.st.Routine.Problem)
 	}
+	v.Limit, v.LimitWhy = s.ShotBudgetPill()
 	return v
 }
 
@@ -361,6 +364,7 @@ func (s *Server) handleSpeakersRoutine(w http.ResponseWriter, r *http.Request) {
 	}
 	s.sp.mu.Lock()
 	s.sp.st.Routine.Trigger, s.sp.st.Routine.FireToken, s.sp.st.Routine.Problem = trig, tok, ""
+	s.shotBudget().ResetLast() // a new token: an earlier refusal no longer holds the starts back
 	s.saveSpeakersLocked()
 	s.sp.mu.Unlock()
 	s.kickSpeakers()

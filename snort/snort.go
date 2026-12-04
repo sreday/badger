@@ -31,6 +31,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sreday/badger/budget"
 	"github.com/sreday/badger/ui"
 	"github.com/sreday/badger/web"
 )
@@ -106,6 +107,8 @@ type Server struct {
 	redoMu    sync.Mutex
 	redoIdx   headshotIndex      // the sites' headshot names, for the redo list
 	circles   map[string]*circle // the sites' headshot circles, read once
+	bud       *budget.Store      // the headshot routine's budget, on disk (routine.go)
+	budOnce   sync.Once
 }
 
 func New(cfg Config) (*Server, error) {

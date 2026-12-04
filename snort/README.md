@@ -42,6 +42,15 @@ The headshot is made as soon as the mail lands, before anyone clicks: step 1 bel
 5. **Onboarding.** The site's own onboarding form (`/<event>/onboarding/`) schedules the email an hour ahead: a Gmail draft, deleting it cancels the send.
 6. **Read.** Once the onboarding email is in Sent, the speaker's mail is marked read (never archived).
 
+**The routine budget (`data/snort/budget.json`).** A start of the headshot routine uses the Claude allowance the daily routines share, and every edit handed out is a new pair of pictures on paid credits, so Snort counts on disk (a restart resets nothing):
+
+- Snort starts the routine at most 40 times a UTC day. The page shows a red pill ("Routine limit reached today") while that holds; jobs wait for the next day.
+- One photo gets at most 3 paid image rounds and is handed to the routine at most 6 times (edits and checks) in total. The routine is started at most 6 times in a row for a job it never comes for.
+- A job that uses up its share stops: the card goes to **Needs you** with the reason. **Try again** gives it a fresh budget.
+- When the routine API refuses a start, Snort waits before the next one: 5 minutes, then 10, 20 and so on, at most 6 hours.
+
+The journal has one line per start, per refusal and per stopped job, with counts and a hash of the job only. The limits are constants at the top of `routine.go`.
+
 **Dry tests**: a photo put in `data/snort/test-inbox` on the server (e.g. `gcloud compute scp`) becomes a "Dry tests" card within a minute and runs the real headshot path (routine, Seedream, the cut-out run, the check, compose). Nothing is looked up, saved to Drive or shipped, and Add is refused; the headshots stay in the card's folder as `test-<site>.png`.
 
 Set up: `SNORT_ONBOARDING` (`sreday=<passphrase>,llmday=...,platformday=...`) for the onboarding form; the headshot routine's trigger id and token in `SNORT_ROUTINE=trig_...:<token>` (server settings only, nothing to set up in the page). The routine's own prompt only points it at `GET /snort/api/shots/queue` with Snort's bearer token; the instructions come with the queue. Mail, sheets and Drive come from Snap's and Snoop's Google connections.

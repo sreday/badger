@@ -19,6 +19,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/sreday/badger/budget"
 )
 
 // The headshot routine ("Snort: headshots", Claude Code in the cloud on
@@ -40,6 +42,67 @@ const (
 	shotTTL     = 2 * time.Hour
 	fireGapShot = 4 * time.Minute
 	maxTries    = 3 // a third failed pair: Needs you (rarely: Marek wants as few as possible)
+)
+
+// The routine budget (package budget; kept in data/snort/budget.json, so a
+// restart doesn't hand out a new one). A start uses the Claude allowance the
+// daily routines share, and every edit handed out is a new pair of pictures
+// on paid image credits. A job that uses up its share stops and its card
+// says the pictures need Marek, with the reason.
+const (
+	maxShotStarts  = 40 // times a UTC day Snort starts the headshot routine
+	maxJobHandouts = 6  // times one job is handed to the routine (edits and checks), in total
+	maxJobRounds   = 3  // paid image rounds (an edit handed out) for one job, in total
+	maxJobFires    = 6  // starts of the routine in a row while one job waits and the routine never comes for it
+)
+
+// shotBudget is the headshot routine's budget, on Snort's clock.
+func (s *Server) shotBudget() *budget.Store {
+	s.budOnce.Do(func() {
+		s.bud = budget.Open(filepath.Join(s.dir, "budget.json"), "Snort")
+		s.bud.SetClock(func() time.Time { return s.now() })
+	})
+	return s.bud
+}
+
+// ShotBudgetPill is the page's pill while the routine can't be started:
+// the day's starts are used up, or the routine API refused.
+func (s *Server) ShotBudgetPill() (pill, title string) {
+	if v := s.shotBudget().Snapshot(maxShotStarts); v.Limit || v.Refused {
+		return v.Pill(), v.Title()
+	}
+	return "", ""
+}
+
+func jobKeys(id string) (handout, round, fire string) {
+	return "handout:" + id, "round:" + id, "fire:" + id
+}
+
+// freshJobLocked gives a job a new budget when a person asked for it again
+// (Try again, a new photo on the card). That is the only way a job is
+// "queued" with no failed try while image rounds are already counted against
+// it: the routine's own path back to "queued" is a failed try (shotFailed).
+func (s *Server) freshJobLocked(id string, j *shotJob) {
+	if j.State != jobQueued || j.Tries != 0 {
+		return
+	}
+	h, r, f := jobKeys(id)
+	if _, rounds := s.shotBudget().Count(r); rounds > 0 {
+		s.shotBudget().Reset(h, r, f)
+	}
+}
+
+// stopJobLocked parks a job that used up its budget: Needs you, with why.
+// Its creations (if any) show on the card, like after a third failed pair.
+func (s *Server) stopJobLocked(id string, j *shotJob, why string) {
+	log.Printf("snort: headshot job %s stopped in %q: %s", budget.Tag(id), j.State, why)
+	j.State, j.Reasons = "needs", why
+}
+
+const (
+	whyRounds   = "The photo was edited 3 times and no result came out of it. Have a look before more pictures are made."
+	whyHandouts = "The headshot routine was given this photo 6 times and never finished it. Have a look."
+	whyFires    = "The headshot routine was started 6 times for this photo and never finished it. Have a look."
 )
 
 type routineState struct {
@@ -162,6 +225,7 @@ type queueJob struct {
 func (s *Server) handleShotQueue(w http.ResponseWriter, r *http.Request) {
 	s.sp.mu.Lock()
 	s.sp.st.Routine.LastFetch = s.now()
+	bud, stopped := s.shotBudget(), false
 	jobs := []queueJob{} // never null: the routine reads "jobs" as a list
 	for _, t := range s.sp.st.Talks {
 		if !inHeadshot(t) {
@@ -170,11 +234,34 @@ func (s *Server) handleShotQueue(w http.ResponseWriter, r *http.Request) {
 		for i := range t.Shots {
 			j := &t.Shots[i]
 			orig := s.signedURL("/pic/" + t.ID + "/original-" + strconv.Itoa(i))
+			handout, round, fire := jobKeys(jobID(t, i))
+			s.freshJobLocked(jobID(t, i), j)
 			switch {
 			case j.State == jobQueued, j.State == jobEditing && s.now().Sub(j.Fired) > 30*time.Minute:
+				// Every edit handed out is a new pair on paid credits: a job
+				// left "editing" came back every 30 minutes with no end.
+				if !bud.AllowTotal(round, maxJobRounds) {
+					s.stopJobLocked(jobID(t, i), j, whyRounds)
+					stopped = true
+					continue
+				}
+				if !bud.AllowTotal(handout, maxJobHandouts) {
+					s.stopJobLocked(jobID(t, i), j, whyHandouts)
+					stopped = true
+					continue
+				}
+				bud.Record(handout, round)
+				bud.Reset(fire) // the routine came for it: the starts did their work
 				j.State, j.Fired = jobEditing, s.now()
 				jobs = append(jobs, queueJob{Job: jobID(t, i), Kind: "edit", Original: orig, Try: j.Tries + 1, Duo: len(t.People) > 1})
 			case j.State == jobChecking:
+				if !bud.AllowTotal(handout, maxJobHandouts) {
+					s.stopJobLocked(jobID(t, i), j, whyHandouts)
+					stopped = true
+					continue
+				}
+				bud.Record(handout)
+				bud.Reset(fire)
 				q := queueJob{Job: jobID(t, i), Kind: "check", Original: orig, Try: j.Tries + 1, Duo: len(t.People) > 1}
 				for n := 0; n < j.Creations; n++ {
 					q.Composites = append(q.Composites, s.signedURL(fmt.Sprintf("/pic/%s/hs-%d-%d.png", t.ID, i, n)))
@@ -186,6 +273,10 @@ func (s *Server) handleShotQueue(w http.ResponseWriter, r *http.Request) {
 	}
 	s.saveSpeakersLocked()
 	s.sp.mu.Unlock()
+	bud.HandedOut(len(jobs), 0)
+	if stopped {
+		s.kickSpeakers() // the cards say so
+	}
 	writeJSONResp(w, http.StatusOK, map[string]any{
 		"instructions": routineInstructions, "prompt": editPrompt, "model": editModel, "settings": editSettings, "jobs": jobs,
 	})
@@ -215,10 +306,12 @@ func (s *Server) handleShotEdit(w http.ResponseWriter, r *http.Request) {
 	tid := t.ID
 	s.sp.mu.Unlock()
 	if req.Error != "" || len(req.URLs) == 0 {
+		s.shotBudget().Answer(0, 1)
 		s.shotFailed(tid, i, "The photo edit failed: "+shortText(req.Error, 200))
 		writeJSONResp(w, http.StatusOK, map[string]string{"ok": "noted"})
 		return
 	}
+	s.shotBudget().Answer(1, 0)
 	// The better cut-out: the grey-backdrop creations go to the GitHub run
 	// (cutout.go); ElevenLabs' own cut-outs are kept as the fallback.
 	if len(req.Backdrops) > 0 && s.startCutout(tid, i, req.Backdrops, req.URLs) {
@@ -408,6 +501,7 @@ func (s *Server) handleShotVerdict(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tid, name, brand := t.ID, strings.TrimSpace(t.People[i].Name), t.Brand
+	s.shotBudget().Answer(1, 0)
 	creations := t.Shots[i].Creations
 	if req.NotAPerson || req.TooSmall {
 		t.Shots[i].State = "needs"
@@ -473,34 +567,63 @@ func (s *Server) usePick(talkID string, i, n int, name, brand string) error {
 	return nil
 }
 
-// fireRoutineIfNeeded starts the routine when an edit waits.
+// fireRoutineIfNeeded starts the routine when an edit or a check waits:
+// four minutes apart, not while the routine is fetching, within the day's
+// budget (maxShotStarts) and not while the routine API's last refusal holds.
+// A job the routine was started for maxJobFires times without a result
+// (a run that starts but can't finish: a missing connector, a limit reached
+// mid-run) stops there, instead of being fired for every four minutes for
+// as long as it sits in "checking".
 func (s *Server) fireRoutineIfNeeded() {
 	s.sp.mu.Lock()
 	now := s.now()
-	waiting := 0
+	rs := s.sp.st.Routine
+	if now.Sub(rs.LastFire) < fireGapShot || now.Sub(rs.LastFetch) < 2*time.Minute || rs.Trigger == "" || rs.FireToken == "" {
+		s.sp.mu.Unlock()
+		return
+	}
+	bud := s.shotBudget()
+	var fires []string
+	stopped := false
 	for _, t := range s.sp.st.Talks {
 		if inHeadshot(t) {
-			for _, j := range t.Shots {
+			for i := range t.Shots {
+				j := &t.Shots[i]
 				// A run that died mid-edit leaves its job "editing": after
 				// 30 minutes it is handed out again, so it counts as waiting.
 				if j.State == jobQueued || j.State == jobChecking || j.State == jobEditing && now.Sub(j.Fired) > 30*time.Minute {
-					waiting++
+					s.freshJobLocked(jobID(t, i), j)
+					_, _, fire := jobKeys(jobID(t, i))
+					if !bud.AllowTotal(fire, maxJobFires) {
+						s.stopJobLocked(jobID(t, i), j, whyFires)
+						stopped = true
+						continue
+					}
+					fires = append(fires, fire)
 				}
 			}
 		}
 	}
-	rs := s.sp.st.Routine
-	busy := now.Sub(rs.LastFire) < fireGapShot || now.Sub(rs.LastFetch) < 2*time.Minute
-	if waiting == 0 || busy || rs.Trigger == "" || rs.FireToken == "" {
+	waiting := len(fires)
+	if stopped {
+		s.saveSpeakersLocked()
+		s.kickSpeakers() // the cards say so
+	}
+	if waiting == 0 || !bud.Start(now, maxShotStarts, "") {
 		s.sp.mu.Unlock()
-		return
+		return // (past the day's budget the jobs wait: for the routine's own run, or tomorrow)
 	}
 	s.sp.st.Routine.LastFire = now
 	s.saveSpeakersLocked()
 	s.sp.mu.Unlock()
-	err := fireRoutine(rs.Trigger, rs.FireToken, fmt.Sprintf("%d headshot job(s) wait in Snort. Work the queue now, exactly as your prompt says.", waiting))
+	status, err := fireRoutine(rs.Trigger, rs.FireToken, fmt.Sprintf("%d headshot job(s) wait in Snort. Work the queue now, exactly as your prompt says.", waiting))
+	bud.Result(status)
+	if err == nil {
+		bud.Record(fires...) // a start that was refused is not held against the jobs
+	}
 	s.sp.mu.Lock()
 	if err != nil {
+		log.Printf("snort: starting the headshot routine for %d job(s) failed (status %d)", waiting, status)
 		s.sp.st.Routine.Problem = "Couldn't start the headshot routine: " + err.Error()
 	} else {
 		s.sp.st.Routine.Problem = ""
@@ -509,11 +632,13 @@ func (s *Server) fireRoutineIfNeeded() {
 	s.sp.mu.Unlock()
 }
 
-func fireRoutine(id, token, text string) error {
+// fireRoutine starts the routine; status is what the API answered (0 when it
+// couldn't be reached).
+func fireRoutine(id, token, text string) (status int, err error) {
 	body, _ := json.Marshal(map[string]string{"text": text})
 	req, err := http.NewRequest(http.MethodPost, fmt.Sprintf(routineFireURL, id), bytes.NewReader(body))
 	if err != nil {
-		return err
+		return 0, err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("anthropic-version", "2023-06-01")
@@ -521,16 +646,16 @@ func fireRoutine(id, token, text string) error {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer resp.Body.Close()
 	switch resp.StatusCode {
 	case http.StatusOK:
-		return nil
+		return resp.StatusCode, nil
 	case http.StatusUnauthorized:
-		return fmt.Errorf("the routine's token is wrong or was regenerated")
+		return resp.StatusCode, fmt.Errorf("the routine's token is wrong or was regenerated")
 	case http.StatusTooManyRequests:
-		return fmt.Errorf("Claude's hourly limit for routines is reached")
+		return resp.StatusCode, fmt.Errorf("Claude's hourly limit for routines is reached")
 	}
-	return fmt.Errorf("status %d", resp.StatusCode)
+	return resp.StatusCode, fmt.Errorf("status %d", resp.StatusCode)
 }

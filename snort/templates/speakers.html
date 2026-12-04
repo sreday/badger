@@ -129,7 +129,7 @@
         var key = JSON.stringify(v);
         if (key === last) return;
         last = key;
-        document.getElementById('problems').innerHTML = (v.Problems || []).map(function (p) { return '<div class="warn">' + esc(p) + '</div>'; }).join('');
+        document.getElementById('problems').innerHTML = (v.Limit ? '<p><span class="phase bad" title="' + esc(v.LimitWhy).replace(/"/g, '&quot;') + '">' + esc(v.Limit) + '</span></p>' : '') + (v.Problems || []).map(function (p) { return '<div class="warn">' + esc(p) + '</div>'; }).join('');
         var waiting = 0;
         document.getElementById('events').innerHTML = (v.Waiting || []).map(function (g) {
             waiting += g.Waiting;
