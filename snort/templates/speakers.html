@@ -51,6 +51,85 @@
     details.setup form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; margin-top: 10px; }
     @media (max-width: 700px) { form.redo, form.redo label { grid-template-columns: 1fr; } form.redo button { grid-row: auto; grid-column: auto; }
         .sp { grid-template-columns: 72px 1fr; } .acts { grid-column: 1 / -1; justify-content: flex-start; } details.setup form { grid-template-columns: 1fr; } }
+    .needs .pics { display: contents; }
+
+    /* On a phone the cards come first (Redo a headshot moves under them),
+       each card's actions are one full-width row, and the pictures to pick
+       from sit side by side in a row that swipes; a tap on one opens it as
+       wide as the screen (the viewer below). */
+    @media (max-width: 700px) {
+        main { display: flex; flex-direction: column; }
+        #events { order: 2; } #redobox { order: 3; } #addedbox { order: 4; }
+        #problems p { margin-bottom: 8px; }
+        #problems .phoneonly { color: var(--muted); font-weight: 600; font-size: .875rem; margin-top: -2px; }
+        .warn { font-size: .875rem; }
+        .lead { font-size: .9rem; }
+        #cfpstale { font-weight: 700; margin-top: 8px; }
+        .evhead { gap: 10px; }
+        .evhead > .push { width: 100%; min-height: 48px; }
+        #intro .evhead { flex-wrap: nowrap; }
+        #count { white-space: nowrap; }
+        #refresh { padding: 10px 12px; }
+
+        .sp { grid-template-columns: 64px minmax(0, 1fr); gap: 10px 12px; align-items: start; padding: 12px 12px 12px 17px; }
+        .sp img.sq, .sp .nophoto { width: 64px; height: 64px; }
+        .sp .faces img.sq { flex: 1 1 0; min-width: 0; width: auto; height: 64px; }  /* two, three or more share the square */
+        .sp .faces img.sq:only-child { width: 64px; }
+        .sp .nophoto { font-size: .75rem; }
+        .pill .pn { font-size: 1rem; }
+        .pill .pe { font-size: .8rem; }
+        .sp .t { font-size: .9rem; }
+        .meta { gap: 6px 8px; margin-top: 6px; }
+        .src { font-size: .8rem; padding: 4px 10px; position: relative; }
+        a.src::after { content: ""; position: absolute; inset: -9px -4px; }  /* the tap area, 44 px high */
+        .steps { gap: 5px; margin-top: 8px; }
+        .steps span { font-size: .78rem; padding: 3px 9px; }
+        .note { font-size: .875rem; margin-top: 7px; }
+        .acts { flex-wrap: nowrap; gap: 8px; }
+        .acts:empty { display: none; }
+        .acts button { min-height: 48px; }
+        .acts button:first-child { flex: 1; }
+
+        .needs { display: block; padding: 4px 0 0; }
+        .needs .who { font-size: .875rem; margin-bottom: 8px; }
+        .needs .pics { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain;
+                       margin: 0 -12px 0 -17px; padding: 0 12px 4px 17px; scroll-padding-left: 17px; }
+        .needs figure { flex: 0 0 46%; min-width: 0; scroll-snap-align: start; align-items: stretch; }
+        .needs figure img { width: 100%; height: auto; aspect-ratio: 1; cursor: zoom-in; }
+        .needs figcaption { font-size: .8rem; }
+        .needs figure button { min-height: 48px; padding: 8px 6px; font-size: .84rem; }
+        .needs figure:only-child { flex-basis: 70%; }
+        .needs figure.orig { order: 1; }  /* the two creations side by side; the original is a swipe away (and on the card) */
+
+        .added, .added tbody, .added tr, .added td { display: block; }
+        .added tr { padding: 10px 0; border-top: 1px solid rgba(20,28,37,.08); }
+        .added td { padding: 2px 0; border: 0; font-size: .9rem; }
+        .added td:last-child { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 4px; }
+
+        form.redo { gap: 10px; }
+        form.redo button.open { min-height: 48px; }
+        .redolist { display: grid; gap: 6px; }
+        .redolist button { justify-content: space-between; text-align: left; white-space: normal; min-height: 48px; }
+        .redolist .sub { font-weight: 600; text-align: right; }
+        form.redo .found { grid-template-columns: 64px minmax(0, 1fr); }
+        form.redo .found img, form.redo .nophoto { width: 64px; height: 64px; }
+        form.redo .swap { display: grid; gap: 4px; margin-top: 8px; font-size: .875rem; }
+
+        /* The viewer: one picture as wide as the screen, the others a swipe or
+           a tap away, and Use under it in its own row. */
+        .viewer { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; height: 100vh; height: 100dvh; background: #f0f6fa;
+                  padding: max(8px, env(safe-area-inset-top)) 0 max(12px, env(safe-area-inset-bottom)); }
+        .viewer .vbar { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 0 max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left)); }
+        .viewer .vwho { min-width: 0; font-weight: 800; font-size: .875rem; align-self: center; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+        .viewer .viewseg { align-self: center; max-width: calc(100% - 20px); margin-bottom: 8px; }
+        .viewer .viewseg a { display: flex; align-items: center; min-height: 44px; padding: 8px 14px; font-size: .875rem; white-space: nowrap; }
+        .viewer .vpics { flex: 1; min-height: 0; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; scrollbar-width: none; }
+        .viewer .vpics::-webkit-scrollbar { display: none; }
+        .viewer .vpics figure { flex: 0 0 100%; min-width: 0; min-height: 0; scroll-snap-align: center; display: flex; align-items: center; justify-content: center; }
+        .viewer .vpics img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; background: #dde3ea; }
+        .viewer .vact { padding: 10px max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left)); min-height: 62px; }
+        .viewer .vact .open { width: 100%; min-height: 52px; font-size: 1rem; }
+    }
 </style>
 </head>
 <body>
@@ -63,15 +142,16 @@
             <div><h2>Speakers</h2><span class="sub" id="count"></span></div>
             <button type="button" class="ghost" id="refresh">Look for new mail</button>
         </div>
-        <p class="lead">Fast-track forms and cfp.ninja confirmations land here within a minute. Add to the website makes the headshot (all three sites), puts the talk at the bottom of its track in the event's tab (the track with the fewest talks), pushes the lineup, schedules the onboarding email an hour ahead (a Gmail draft: delete it to cancel), and marks the mail read once both went out.</p>
+        <p class="lead fold">Fast-track forms and cfp.ninja confirmations land here within a minute. Add to the website makes the headshot (all three sites), puts the talk at the bottom of its track in the event's tab (the track with the fewest talks), pushes the lineup, schedules the onboarding email an hour ahead (a Gmail draft: delete it to cancel), and marks the mail read once both went out.</p>
         <p class="lead" id="cfpstale" hidden></p>
     </section>
     <section class="panel glass" id="redobox">
         <div class="evhead"><div><h2>Redo a headshot</h2></div></div>
-        <p class="lead">Type a speaker's name and pick it from the list. Snort takes their photo from cfp.ninja or their fast-track mail and asks for an upload only if it finds none. The headshot is made again (Seedream, the check, all three circles) and replaces the files on the sites; the old ones stay in the repos' history.</p>
+        <p class="lead fold">Type a speaker's name and pick it from the list. Snort takes their photo from cfp.ninja or their fast-track mail and asks for an upload only if it finds none. The headshot is made again (Seedream, the check, all three circles) and replaces the files on the sites; the old ones stay in the repos' history.</p>
         <form id="redoform" class="redo">
             <input type="text" id="redoname" list="redonames" placeholder="Speaker's name, as on the sites" autocomplete="off">
             <datalist id="redonames"></datalist>
+            <div id="redolist" class="redolist" hidden></div>
             <div id="redophotos"></div>
             <button class="open" type="submit" id="redogo" disabled>Make it again</button>
         </form>
@@ -83,6 +163,13 @@
     </section>
 </main>
 <input type="file" id="photopick" accept="image/*" hidden>
+{{/* On a phone: a tapped picture, as wide as the screen. */}}
+<div id="viewer" class="viewer" role="dialog" aria-modal="true" aria-label="Headshot pictures" hidden>
+    <div class="vbar"><div class="vwho" id="vwho"></div><button type="button" class="ghost" id="vclose">Close</button></div>
+    <nav class="viewseg kinds" id="vtabs"></nav>
+    <div class="vpics" id="vpics"></div>
+    <div class="vact"><button type="button" class="open" id="vuse"></button></div>
+</div>
 <div id="toast"></div>
 <script>
 (function () {
@@ -98,13 +185,15 @@
             });
         });
     }
+    // A phone: the same 700 px the styles turn at.
+    var phone = window.matchMedia ? matchMedia('(max-width: 700px)') : { matches: false };
     var stateWords = { waiting: 'waiting', working: 'working', needs: 'needs you', done: 'added' };
     var stateCls = { waiting: 'off', working: 'wait', needs: 'bad', done: 'ok' };
 
     function card(c) {
         var faces = c.People.map(function (p, i) {
             return p.Photo ? '<img class="sq" src="' + esc(p.Photo) + '" alt="">'
-                : '<div class="nophoto" data-photo="' + esc(c.ID) + '" data-person="' + i + '">drop a photo</div>';
+                : '<div class="nophoto" data-photo="' + esc(c.ID) + '" data-person="' + i + '">' + (phone.matches ? 'add a photo' : 'drop a photo') + '</div>';
         }).join('');
         var names = c.People.map(function (p) { return esc(p.Name) + (p.Company ? ' <span class="pe">· ' + esc(p.Company) + '</span>' : ''); }).join(' & ');
         var acts = '';
@@ -116,14 +205,14 @@
         var needs = '';
         c.People.forEach(function (p, i) {
             if (!p.Creations || !p.Creations.length) return;
-            needs += '<div class="needs"><div class="who">' + esc(p.Name) + (p.Reasons ? ': ' + esc(p.Reasons) : '') + '</div>' +
-                (p.Photo ? '<figure><img src="' + esc(p.Photo) + '" alt=""><figcaption>Original</figcaption></figure>' : '') +
+            needs += '<div class="needs"><div class="who">' + esc(p.Name) + (p.Reasons ? ': ' + esc(p.Reasons) : '') + '</div><div class="pics">' +
+                (p.Photo ? '<figure class="orig"><img src="' + esc(p.Photo) + '" alt=""><figcaption>Original</figcaption></figure>' : '') +
                 p.Creations.map(function (u, n) {
                     return '<figure><img src="' + esc(u) + '" alt=""><figcaption>Creation ' + (n + 1) + '</figcaption><button class="ghost" data-use="' + esc(c.ID) + '" data-person="' + i + '" data-n="' + n + '">Use creation ' + (n + 1) + '</button></figure>';
-                }).join('') + '</div>';
+                }).join('') + '</div></div>';
             if (!p.Creations.length && p.Reasons && c.State === 'needs') needs += '<div class="needs"><div class="who">' + esc(p.Name) + ': ' + esc(p.Reasons) + '</div></div>';
         });
-        if (c.Proposal && c.State === 'needs') needs += '<div class="needs"><figure><img src="' + esc(c.Proposal) + '" alt=""><figcaption>Proposed headshot</figcaption><button class="ghost" data-proposal="' + esc(c.ID) + '">Use it</button></figure></div>';
+        if (c.Proposal && c.State === 'needs') needs += '<div class="needs"><div class="pics"><figure><img src="' + esc(c.Proposal) + '" alt=""><figcaption>Proposed headshot</figcaption><button class="ghost" data-proposal="' + esc(c.ID) + '">Use it</button></figure></div></div>';
         return '<div class="pill sp" data-card="' + esc(c.ID) + '"><div class="faces">' + faces + '</div><div>' +
             '<div class="pn">' + names + '</div><div class="t">' + esc(c.Title) + '</div>' +
             '<div class="meta"><span class="src">' + esc(c.Source) + '</span>' + (c.Redo ? '' : '<a class="src" href="' + esc(c.Gmail) + '" target="_blank" rel="noopener">Gmail ↗</a>') +
@@ -136,7 +225,7 @@
         var key = JSON.stringify(v);
         if (key === last) return;
         last = key;
-        document.getElementById('problems').innerHTML = (v.Limit ? '<p><span class="phase bad" title="' + esc(v.LimitWhy).replace(/"/g, '&quot;') + '">' + esc(v.Limit) + '</span></p>' : '') + (v.Problems || []).map(function (p) { return '<div class="warn">' + esc(p) + '</div>'; }).join('');
+        document.getElementById('problems').innerHTML = (v.Limit ? '<p><span class="phase bad" title="' + esc(v.LimitWhy).replace(/"/g, '&quot;') + '">' + esc(v.Limit) + '</span></p>' + (v.LimitWhy ? '<p class="phoneonly">' + esc(v.LimitWhy) + '</p>' : '') : '') + (v.Problems || []).map(function (p) { return '<div class="warn">' + esc(p) + '</div>'; }).join('');
         var stale = document.getElementById('cfpstale');
         stale.textContent = v.CFPStale || ''; stale.hidden = !v.CFPStale;
         var waiting = 0;
@@ -162,8 +251,66 @@
     setInterval(function () { if (!document.hidden) load(); }, 10000);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) load(); });
 
+    // --- The viewer (phones): a tapped picture as wide as the screen; swipe or
+    // tap a tab for the others; Use is the card's own button, under the picture.
+    var viewer = document.getElementById('viewer'), vpics = document.getElementById('vpics'), vtabs = document.getElementById('vtabs'), vuse = document.getElementById('vuse');
+    var vItems = [], vAt = -1;
+    function vShow(i) {
+        if (i < 0 || i >= vItems.length || i === vAt) return;
+        vAt = i;
+        [].forEach.call(vtabs.children, function (a, n) { a.classList.toggle('on', n === i); if (n === i) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current'); });
+        var it = vItems[i];
+        ['use', 'person', 'n', 'proposal'].forEach(function (k) { delete vuse.dataset[k]; });
+        Object.keys(it.act || {}).forEach(function (k) { vuse.dataset[k] = it.act[k]; });
+        vuse.textContent = it.label || '';
+        vuse.hidden = !it.act;
+    }
+    function openViewer(img) {
+        var box = img.closest('.needs'), who = box.querySelector('.who'), start = 0;
+        vItems = [].map.call(box.querySelectorAll('figure'), function (f, n) {
+            var b = f.querySelector('button'), pic = f.querySelector('img'), d = b ? b.dataset : null;
+            if (pic === img) start = n;
+            return { src: pic.getAttribute('src'), cap: f.querySelector('figcaption').textContent, label: b ? b.textContent : '',
+                     act: !d ? null : d.proposal ? { proposal: d.proposal } : { use: d.use, person: d.person, n: d.n } };
+        });
+        var card = img.closest('[data-card]'), pn = card && card.querySelector('.pn');
+        document.getElementById('vwho').textContent = who ? who.textContent : (pn ? pn.textContent : '');
+        vtabs.innerHTML = vItems.map(function (it, n) { return '<a href="#" data-view="' + n + '">' + esc(it.cap) + '</a>'; }).join('');
+        vtabs.hidden = vItems.length < 2;
+        vpics.innerHTML = vItems.map(function (it) { return '<figure><img src="' + esc(it.src) + '" alt="' + esc(it.cap) + '"></figure>'; }).join('');
+        viewer.hidden = false;
+        document.body.style.overflow = 'hidden';
+        vAt = -1; vShow(start);
+        vpics.scrollLeft = start * vpics.clientWidth;
+        // The phone's Back closes the viewer, not the page.
+        try { history.pushState({ viewer: 1 }, ''); } catch (e) {}
+        document.getElementById('vclose').focus();
+    }
+    function hideViewer() { if (viewer.hidden) return; viewer.hidden = true; document.body.style.overflow = ''; vpics.innerHTML = ''; }
+    function closeViewer() { if (viewer.hidden) return; if (history.state && history.state.viewer) history.back(); else hideViewer(); }
+    window.addEventListener('popstate', hideViewer);
+    document.getElementById('vclose').addEventListener('click', closeViewer);
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeViewer(); });
+    vtabs.addEventListener('click', function (e) {
+        var a = e.target.closest('[data-view]');
+        if (!a) return;
+        e.preventDefault();
+        var i = +a.dataset.view;
+        vShow(i);
+        vpics.scrollTo({ left: i * vpics.clientWidth, behavior: 'smooth' });
+    });
+    var vTick = 0;
+    vpics.addEventListener('scroll', function () {
+        clearTimeout(vTick);
+        vTick = setTimeout(function () { if (!viewer.hidden && vpics.clientWidth) vShow(Math.round(vpics.scrollLeft / vpics.clientWidth)); }, 90);
+    });
+    // Use: the page's own click handler below posts it; the viewer only steps aside.
+    vuse.addEventListener('click', function () { setTimeout(closeViewer, 0); });
+
     var photoFor = null;
     document.addEventListener('click', function (e) {
+        var pic = phone.matches && e.target.closest('.needs figure img');
+        if (pic) { openViewer(pic); return; }
         var b = e.target.closest('[data-add],[data-addall],[data-skip],[data-retry],[data-use],[data-proposal],[data-photo]');
         if (!b) return;
         var a = b.dataset;
@@ -190,6 +337,7 @@
     var redoNames = null, redoName = document.getElementById('redoname'), redoPhotos = document.getElementById('redophotos'), redoGo = document.getElementById('redogo');
     function splitNames(s) { return s.replace(/ and /g, ' & ').replace(/, /g, ' & ').split('&').map(function (x) { return x.trim(); }).filter(Boolean); }
     function loadNames() {
+        if (phone.matches) redoName.removeAttribute('list'); else redoName.setAttribute('list', 'redonames');
         if (redoNames) return;
         redoNames = {};
         fetch('api/speakers/headshots', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (list) {
@@ -205,7 +353,26 @@
         rows.forEach(function (row) { var f = row.querySelector('input[type=file]'); if (row.dataset.need === '1' && !(f && f.files.length)) ok = false; });
         redoGo.disabled = !ok;
     }
+    // On a phone the names are listed under the field as full-width rows to
+    // tap (a datalist's own list is a thin strip above the keyboard there).
+    var redoList = document.getElementById('redolist');
+    function suggest() {
+        var q = redoName.value.trim().toLowerCase(), hits = [];
+        if (phone.matches && redoNames && q && !redoNames[redoName.value.trim()]) {
+            hits = Object.keys(redoNames).filter(function (n) { return n.toLowerCase().indexOf(q) >= 0; }).slice(0, 8);
+        }
+        redoList.innerHTML = hits.map(function (n) { return '<button type="button" class="ghost" data-name="' + esc(n).replace(/"/g, '&quot;') + '"><span>' + esc(n) + '</span><span class="sub">' + esc(redoNames[n].join(', ')) + '</span></button>'; }).join('');
+        redoList.hidden = !hits.length;
+    }
+    redoList.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-name]');
+        if (!b) return;
+        redoName.value = b.dataset.name;
+        redoName.blur();  // the keyboard goes away, the photos show
+        pickName();
+    });
     function pickName() {
+        suggest();
         var n = redoName.value.trim(), known = redoNames && redoNames[n];
         if (!known) { redoPhotos.innerHTML = ''; delete redoPhotos.dataset.name; redoGo.disabled = true; return; }
         if (redoPhotos.dataset.name === n) return;
