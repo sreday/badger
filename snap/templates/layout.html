@@ -810,7 +810,8 @@
         .promises .from { font-size: .8rem; }
         /* The card. */
         /* All threads and Quick question share the top line; "No related call" says nothing worth a line. */
-        .backbtn { float: left; min-height: 44px; margin: 0 8px 10px 0; }
+        /* The row beside it is positioned, so it would lie over the floated button and take its taps. */
+        .backbtn { float: left; position: relative; z-index: 2; min-height: 44px; margin: 0 8px 10px 0; }
         .qqpill, .callpill { height: 44px; margin-bottom: 10px; }
         .callpill.none { display: none; }
         .pillrow form.move { display: none; }

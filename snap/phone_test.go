@@ -1,6 +1,7 @@
 package snap
 
 import (
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -145,5 +146,17 @@ func TestPhoneListPageReadsInOneColumn(t *testing.T) {
 		if !strings.Contains(page, want) {
 			t.Errorf("the list page lost %s", want)
 		}
+	}
+}
+
+// "All threads" floats beside a positioned row; without its own layer that
+// row lies over it and the tap never reaches the button.
+func TestAllThreadsIsAboveTheRowBesideIt(t *testing.T) {
+	b, err := os.ReadFile("templates/layout.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), ".backbtn { float: left; position: relative; z-index: 2;") {
+		t.Fatal("on a phone the All threads button must sit above the row beside it, or it cannot be tapped")
 	}
 }
