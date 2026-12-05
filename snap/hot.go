@@ -83,8 +83,10 @@ func freshOf(r Row) time.Time {
 }
 
 // byStakes puts the ball in Mark's park first (Marek 2026-11-13: "always
-// show ball in your park as prioritary"), then sorts high, medium, low; the
-// freshest first within each.
+// show ball in your park as prioritary"), then sponsorship ahead of
+// everything else (Marek 2026-12-04: "the sponsorship emails always need
+// to be top priority"), then sorts high, medium, low; the freshest first
+// within each.
 func byStakes(rows []Row) {
 	mine := func(r Row) int {
 		if r.Waiting == "you" {
@@ -92,8 +94,17 @@ func byStakes(rows []Row) {
 		}
 		return 1
 	}
+	money := func(r Row) int {
+		if r.Category == "sponsors" || r.MovedTo == "sponsors" {
+			return 0
+		}
+		return 1
+	}
 	sort.SliceStable(rows, func(i, j int) bool {
 		if a, b := mine(rows[i]), mine(rows[j]); a != b {
+			return a < b
+		}
+		if a, b := money(rows[i]), money(rows[j]); a != b {
 			return a < b
 		}
 		if a, b := priorityRank(rows[i]), priorityRank(rows[j]); a != b {

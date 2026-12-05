@@ -396,3 +396,34 @@ func TestNoBudgetIsLow(t *testing.T) {
 		t.Fatalf("only sponsors: priority %q, no_budget %v", sp.Priority, sp.NoBudget)
 	}
 }
+
+// Sponsorship comes before everything else that waits on Mark, whatever
+// its stakes or age, and so never waits behind the five on the hot plate.
+func TestSponsorshipComesFirst(t *testing.T) {
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	mk := func(id, cat, prio, waiting string, ago time.Duration) Row {
+		return Row{Thread: Thread{ID: id, Category: cat, Priority: prio, Waiting: waiting, LastAt: now.Add(-ago)}}
+	}
+	rows := []Row{
+		mk("event-high", "events", "high", "you", time.Hour),
+		mk("speaker-high", "speakers", "high", "you", 2*time.Hour),
+		mk("e2", "events", "medium", "you", time.Hour),
+		mk("e3", "events", "medium", "you", time.Hour),
+		mk("e4", "events", "medium", "you", time.Hour),
+		mk("sponsor-theirs", "sponsors", "high", "them", time.Hour),
+		mk("sponsor-low-old", "sponsors", "low", "you", 40*time.Hour),
+		mk("sponsor-medium", "sponsors", "medium", "you", 3*time.Hour),
+	}
+	moved := mk("moved-to-sponsors", "events", "low", "you", 41*time.Hour)
+	moved.MovedTo = "sponsors"
+	rows = append(rows, moved)
+	plate, _ := hotPlate(rows)
+	var got []string
+	for _, r := range plate {
+		got = append(got, r.ID)
+	}
+	want := []string{"sponsor-medium", "sponsor-low-old", "moved-to-sponsors", "event-high", "speaker-high"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("plate = %v, want %v", got, want)
+	}
+}
