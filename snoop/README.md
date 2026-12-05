@@ -17,6 +17,8 @@ Every call gets a Google Doc in the `Snoop` folder on Drive and an entry on `/sn
 
 Once Snoop is running it uses only free tools. There's no meeting bot and no paid AI.
 
+**On a phone.** Under 760 px wide the pages are one column and nothing sticks over the calls: the header scrolls away, its three menus (Google, Chrome extension, Automated sends) and the other Badger tools fold into **Menu**, Upcoming comes before Past and Needs attention before Resolved, and the capture note and the limit pill sit between the calls and the board, so Join is on the first screen. A tile moves when its box is ticked. Nothing is dragged: a call goes to **Dead end** (and back) with the button in the row of buttons on its own page, a Luma event with the button on its row. On a call page the TLDR comes right under the title and the buttons follow in one row that scrolls sideways; **Calls** in the header leads back to the list. `mobile_test.go` keeps the pieces this relies on.
+
 ## How it works
 
 There are two sources, combined per call.

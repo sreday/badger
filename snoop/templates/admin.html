@@ -30,14 +30,14 @@
 {{define "content"}}
 {{if .SyncError}}<div class="note err glass">{{.SyncError}}</div>{{end}}
 {{with .Capture}}{{if .Total}}<div class="note{{if .MissedOthers}} err{{end}} glass" title="Calls of the last 14 days that took place, and how many left a transcript or notes. Mark's own Meets come through Meet itself; a Meet hosted by someone else only through the Snoop extension in Chrome.">{{.Captured}} of {{.Total}} calls captured in the last 14 days{{if .MissedOthers}}. {{.MissedOthers}} hosted by others {{if eq .MissedOthers 1}}was{{else}}were{{end}} missed{{if .NoCaptions}} ({{.NoCaptions}} where the extension found no captions){{end}}: those only come through the Snoop extension{{end}}.</div>{{end}}{{end}}
-{{with .Budget.Pill}}<p style="margin:0 0 14px"><span class="phase bad" title="{{$.Budget.Title}}">{{.}}</span></p>{{end}}
+{{with .Budget.Pill}}<p style="margin:0 0 14px"><span class="phase bad" title="{{$.Budget.Title}}">{{.}}</span>{{with $.Budget.Title}}<span class="sub tip">{{.}}</span>{{end}}</p>{{end}}
 
 <div id="results">
 {{if and (eq .View "dead") (not .Q)}}
 <div class="list deadlist">
     {{range .Rows}}{{template "callrow" .}}{{end}}
     {{range .DeadLuma}}{{template "lumarow" .}}{{end}}
-    {{if and (not .Rows) (not .DeadLuma)}}<div class="blank glass">Nothing in the bin. Drag a call onto <b>Dead end</b> when it is 100% dead; you can bring it back from here any time.</div>{{end}}
+    {{if and (not .Rows) (not .DeadLuma)}}<div class="blank glass">Nothing in the bin. Drag a call onto <b>Dead end</b> (on a phone: open the call and press Dead end) when it is 100% dead; you can bring it back from here any time.</div>{{end}}
 </div>
 {{else if eq .View "luma"}}
 <div class="cols">
@@ -136,6 +136,7 @@
                 {{if and .Trace.MeetingCode (or (eq .Trace.Status "upcoming") (eq .Trace.Status "live"))}}<a class="open join" href="{{joinURL .Trace.MeetingCode}}" target="_blank" rel="noopener">Join</a>{{end}}
             {{else if .Status}}<span class="phase {{if eq .Status "not recorded"}}bad{{else}}wait{{end}}">{{.Status}}</span>{{end}}
             <a class="ghost" href="{{.URL}}" target="_blank" rel="noopener">Luma</a>
+            {{if not .Dead}}<form class="tobin" method="post" action="{{.Base}}/admin/luma/dead"><input type="hidden" name="url" value="{{.URL}}"><input type="hidden" name="dead" value="1"><button class="ghost" title="Into the Dead end bin; bring it back from there any time">Dead end</button></form>{{end}}
             {{if .Dead}}<form class="bringback" method="post" action="{{.Base}}/admin/luma/dead"><input type="hidden" name="url" value="{{.URL}}"><input type="hidden" name="dead" value="0"><button class="ghost" title="Out of the bin, back on the Luma tab">Bring back to Luma</button></form>{{end}}
         </span>
     </div>

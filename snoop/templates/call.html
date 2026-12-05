@@ -2,7 +2,7 @@
 {{define "content"}}
 <div class="list">
 {{with .Row}}
-<div class="panel glass">
+<div class="panel glass callhead">
     <div class="row"><h1 class="grow">{{if .Title}}{{.Title}}{{else}}Meet {{.MeetingCode}}{{end}}</h1>{{if .WrongModel}}<span class="phase wait">{{.WrongModel}}</span>{{end}}{{template "status" .Status}}</div>
     <div class="sub" style="margin-top:6px">
         {{fmtTime .Start $.TZ}} – {{fmtTime .End $.TZ}} · <code>{{.MeetingCode}}</code> · {{if .Owned}}your Meet{{else if .Organizer}}organised by {{.Organizer}}{{else}}ad-hoc{{end}}{{if .CalendlyEvent}} · Calendly: {{.CalendlyEvent}}{{end}}
@@ -11,7 +11,7 @@
     </div>
     {{if .Attendees}}<p style="margin-top:10px;font-weight:500">{{range $i, $a := .Attendees}}{{if $i}}, {{end}}{{if $a.Name}}{{$a.Name}}{{else}}{{$a.Email}}{{end}}{{end}}</p>{{end}}
     {{if .Joined}}<p style="margin-top:10px;font-weight:500" title="Who was in the call, from Meet's own record">Joined: {{range $i, $n := .Joined}}{{if $i}}, {{end}}{{$n}}{{end}}</p>{{end}}
-    <div class="row" style="margin-top:14px">
+    <div class="row calltools" style="margin-top:14px">
         {{if .DocID}}<a class="open btn" href="https://docs.google.com/document/d/{{.DocID}}" target="_blank">Open Drive doc</a>{{end}}
         {{if .NotesDoc}}<a class="ghost btn" href="https://docs.google.com/document/d/{{.NotesDoc}}" target="_blank">Gemini's notes</a>{{end}}
         {{if and .TranscriptDoc (ne .TranscriptDoc .NotesDoc)}}<a class="ghost btn" href="https://docs.google.com/document/d/{{.TranscriptDoc}}" target="_blank">Meet's transcript</a>{{end}}
@@ -23,8 +23,9 @@
                 {{range $.Languages}}<option value="{{.Code}}"{{if eq .Code $.Row.Lang}} selected{{end}}>{{.Name}}</option>{{end}}
             </select>
         </form>
-        <a class="ghost btn" href="{{$.Base}}/admin/extension.zip" title="The Chrome extension that reads Meet's captions. Unzip it, open chrome://extensions, switch on Developer mode, Load unpacked, then Add device in the Chrome extension menu.">Download extension</a>
+        <a class="ghost btn getext" href="{{$.Base}}/admin/extension.zip" title="The Chrome extension that reads Meet's captions. Unzip it, open chrome://extensions, switch on Developer mode, Load unpacked, then Add device in the Chrome extension menu.">Download extension</a>
         <form method="post" action="{{$.Base}}/admin/call/{{.ID}}/retry"><button class="ghost" title="Fetch the transcript and notes again">Retry</button></form>
+        <form class="tobin" method="post" action="{{$.Base}}/admin/call/{{.ID}}/dead"><input type="hidden" name="dead" value="{{if .DeadEnd}}0{{else}}1{{end}}"><button class="ghost" title="{{if .DeadEnd}}Out of the bin, back on its tab{{else}}Into the Dead end bin; bring it back from there any time{{end}}">{{if .DeadEnd}}Bring back{{else}}Dead end{{end}}</button></form>
     </div>
     {{if or $.TLDR $.Notes}}<div class="tldr" id="tldr">
         {{if and $.TLDRShort (ne $.TLDRShort $.TLDR)}}<p class="brief">{{$.TLDRShort}} <button type="button" class="ghost more" data-more="tldrfull" aria-expanded="false">Read more</button></p>
@@ -145,6 +146,16 @@
         .fbranches { grid-template-columns: 1fr; padding-top: 0; gap: 10px; }
         .fbranches::before, .fb::before, .fb::after { display: none; }
         .fb.other form.morph { width: 100%; }
+        .fb .k { font-size: .72rem; }
+        .fb b { font-size: .98rem; }
+        .fb .st { font-size: .88rem; }
+        .fb small { font-size: .8rem; }
+        .fb .fmore { font-size: .88rem; }
+        .fb.other .mini { min-height: 44px; padding: 0 18px; font-size: .88rem; }
+        .fb.other.unfolded form.morph { height: 150px; }
+        .fb.other textarea { padding-bottom: 58px; }
+        .fstatus { font-size: .9rem; text-align: left; }
+        .fsetup input[name=token] { min-width: 0; flex: 1 1 100%; min-height: 44px; }
     }
 </style>
 <script>
@@ -339,7 +350,36 @@
     .trsearch .hits { white-space: nowrap; }
     .trbody { margin-top: 16px; }
     .trbody mark { background: rgba(var(--accent-rgb), .22); color: inherit; border-radius: 4px; padding: 0 2px; }
-    @media (max-width: 760px) { .sides { grid-template-columns: 1fr; } .sides .step { flex-wrap: wrap; } }
+    @media (max-width: 760px) {
+        /* On a phone the TLDR comes right under the title; the call's
+           buttons follow it as one row that scrolls sideways. */
+        .callhead { display: flex; flex-direction: column; }
+        .callhead > .tldr { order: 1; margin-top: 12px; padding-top: 12px; }
+        .callhead > .calltools { order: 2; flex-wrap: nowrap; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none;
+                                 margin: 14px -14px 0; padding: 0 14px 2px; -webkit-overflow-scrolling: touch; }
+        .callhead > .calltools::-webkit-scrollbar { display: none; }
+        .callhead > .calltools > * { flex: none; scroll-snap-align: start; }
+        .callhead > .calltools > .grow, .callhead > .calltools > .getext { display: none; } /* the extension is for a laptop's Chrome; it stays under Menu */
+        .callhead > .calltools select { min-height: 44px; }
+        .callhead > .note { order: 3; }
+        .tldr .brief .more { display: flex; width: max-content; margin-top: 10px; justify-self: start; }
+        .tldr .row .btn { max-width: 100%; white-space: normal; text-align: left; justify-content: flex-start; }
+        .sides { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+        .sides .step { align-items: center; padding: 2px 0; }
+        .sides .step .ghost { min-height: 44px; padding: 0 12px; font-size: .82rem; }
+        .ghost.more { min-height: 44px; padding: 0 14px; font-size: .85rem; }
+        .points { margin-left: 16px; gap: 2px; }
+        .points li { padding: 11px 0; }
+        .points .full { font-size: .95rem; }
+        .correct .row { align-items: stretch; }
+        .correct input { min-width: 0; flex: 1 1 100%; min-height: 44px; }
+        .correct .ghost { flex: 1; }
+        .trsearch input { padding: 12px 0; }
+        .para { overflow-wrap: anywhere; }
+        .snapbrief a.card { padding: 12px 14px; }
+        .snapbrief span { font-size: .88rem; }
+        .snapbrief .ball { font-size: .8rem; }
+    }
 </style>
 {{end}}
 </div>
