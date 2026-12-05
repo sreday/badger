@@ -207,6 +207,7 @@ type Server struct {
 	closeOnce    sync.Once
 	bgMu         sync.Mutex // guards done and joining bg
 	outbox       outbox                                                  // the gate for mail Snap sends by itself (outbox.go)
+	mail         mailLog                                                 // every automated mail, whoever sent it (maillog.go)
 	listSponsors func(repos []string) (map[string][]sites.Sponsor, error) // tests replace the event pages
 }
 
@@ -294,6 +295,9 @@ func New(cfg Config) (*Server, error) {
 	s.loadMoves()
 	s.loadComposes()
 	s.loadOutbox()
+	if err := s.loadMailLog(); err != nil {
+		return nil, fmt.Errorf("mail log key: %w", err)
+	}
 	s.loadJobs()
 	s.loadLearning()
 	s.loadStyle()
@@ -1009,6 +1013,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /admin/outbox", s.requireAdmin(s.handleOutboxToggle))
 	mux.HandleFunc("GET /linkhealth", s.handleLinkHealth) // counts only, for the uptime check (export.go)
 	mux.HandleFunc("GET /{secret}", web.Private(s.handleExportPage)) // a sponsor's anonymized list (export.go)
+	mux.HandleFunc("POST /api/mail", s.handleMailReport) // its own write-only key (maillog.go)
 	mux.HandleFunc("GET /api/queue", s.requireToken(s.handleQueue))
 	mux.HandleFunc("POST /api/answers", s.requireToken(s.handleAnswers))
 	mux.HandleFunc("GET /api/qa", s.requireToken(s.handleQAQueue))
@@ -1319,6 +1324,8 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		"NeedGoogle": s.needGoogle(),
 		"FixOff":     s.fixOff(),
 		"OutboxOn":   s.OutboxOn(),
+		"Mail":       s.mailRows(now),
+		"Flows":      s.flowRows(now),
 	})
 }
 

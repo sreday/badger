@@ -81,6 +81,8 @@ Setup, once: enable the Google Sheets API on the Cloud project; put the sheet id
 
 A hold is final: the draft stays in Gmail for Mark. Every send, hold and refusal is one line in `outbox.jsonl`, kept for good: time, the job's, thread's and draft's ids, and the rule that decided. No names, addresses, subjects or text. `outbox.json` holds the switch, the day counts and the claims.
 
+**The mail log: every email that goes out by itself** (`maillog.go`, Marek 2026-12-05: "tie all automated emails to the Snap tool, so it appears in its logs and is debuggable"). Whatever sends it (Snap's outbox, the Deck dump reminder's GitHub job, a form's Apps Script) reports to `POST /snap/api/mail` with `Authorization: Bearer <DATA_DIR/snap/mailkey>` (made on first start; it only writes log lines, so it can sit in GitHub secrets as `SNAP_MAIL_KEY`). Body: `flow`, `source`, `brand`, `event`, `outcome` (sent, test, dry, skipped, failed, or checked = looked, nothing to do), `recipients`, `subject`, `reason`, `note`, `thread` or `gmail_search`, `run` (link to the run), `every` (seconds between runs). Every report but `checked` is one line in `mail.jsonl`, kept for good; addresses are cut out of every field. `mailflows.json` keeps each flow's last report per source: a flow quiet for more than twice its interval shows red as "Silent since" in the Log menu, under which the last 14 days of automated mail (Snap's own outbox sends included) are listed with the outcome, why, an Open in Gmail link and The run. A new flow needs no change here: it shows under its own key (or add a name to `mailFlowNames`).
+
 **New talks in a sheet tab** (`AppendTalk`, for Snort). A new talk always gets its own fresh row: the row is opened and filled in one request that Google applies whole or not at all, under one lock per spreadsheet (lineup fixes take the same lock). Existing rows are never written over; a row someone adds by hand at the same moment just ends up one line away.
 
 `GET /snap/linkhealth` answers "n of n live links answer" (503 when they differ), in counts only, for the uptime check; a list page carries `data-rows` so the deploy's link check can tell a list from an empty page.
@@ -108,6 +110,7 @@ A hold is final: the draft stays in Gmail for Mark. Every send, hold and refusal
 - `DATA_DIR/snap/threads.json` holds one entry per thread: subject, people, dates, the rules' and Claude's read, and Mark's done, snooze and ticks. Mail bodies are never stored; the queue's excerpts live in memory only.
 - `runs.json` holds the last 20 Gmail reads, and `claude.json` the routine's last visit.
 - `jobs.json` is the draft-job ledger; `outbox.json`, `outbox.jsonl` and `sponsors.json` belong to the gate for automatic sends (see above).
+- `mail.jsonl`, `mailflows.json` and `mailkey` are the mail log (see above).
 - `token` is the routine's bearer token; `google.json` and `secret` are Snap's Google connection.
 
 ## Learning from Marek's picks (`tuning.go`)
