@@ -178,7 +178,7 @@ func TestExportFlow(t *testing.T) {
 	if !ok || len(l.Secret) != secretLen || l.Fit != 60 || strings.Join(l.Titles, "|") != "Senior Site Reliability Engineer|Software Engineer" || strings.Join(l.Companies, "|") != "Bank" {
 		t.Fatalf("link: %+v", l)
 	}
-	if line := s.exportLine(th); line != "PAGE for Acme: https://scan.example/snap/"+l.Secret+"\n" {
+	if line := s.exportLine(th); !strings.HasPrefix(line, "PAGE for Acme: https://scan.example/snap/"+l.Secret+"\n") {
 		t.Fatalf("drafter line: %q", line)
 	}
 	// The page, without a login; the downloads; the menu.

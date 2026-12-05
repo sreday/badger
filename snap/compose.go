@@ -119,7 +119,7 @@ func (s *Server) composePrompt(brief string) string {
 	b.WriteString("Mark typed this into Snap, the way he'd ask you in Claude Code:\n\n")
 	b.WriteString(brief + "\n\n")
 	fmt.Fprintf(&b, "Today is %s (Mark's time zone: %s). His mailbox is %s.\n", s.now().In(s.tz).Format("Mon 2 Jan 2006, 15:04"), s.tz, s.cfg.Account)
-	b.WriteString("Do it the way you would in a terminal session: search Gmail as widely as you need (company names, people, domains, subjects, his sent mail), open and read the whole threads that matter, and get the full picture before you write. Then save exactly ONE Gmail draft: a reply in the existing thread when there is one to continue, otherwise a new email. Never send.")
+	b.WriteString("Do it the way you would in a terminal session: search Gmail as widely as you need (company names, people, domains, subjects, his sent mail), open and read the whole threads that matter, and get the full picture before you write. Then save exactly ONE Gmail draft: a reply in the existing thread when there is one to continue, otherwise a new email. Never send. Anonymized audience lists are made by Snap, as a private link: never build one yourself from older lead lists or attach one. If the request needs one and no link is given here, save no draft and say so.")
 	return b.String()
 }
 
@@ -176,6 +176,15 @@ func (s *Server) handleCompose(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(brief) > 4000 {
 		brief = brief[:4000]
+	}
+	if asksForList(brief) && s.CanExport() { // the list first, then the reply with its link (exportask.go)
+		if err := s.composeList(brief); err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		s.recordBrief("compose", brief, nil)
+		back(w, r)
+		return
 	}
 	if _, err := s.startCompose(brief, brief, nil); err != nil {
 		code := http.StatusBadGateway
@@ -321,6 +330,7 @@ type LogRow struct {
 	At               time.Time
 	Brief            string // what was asked
 	Working, Missing bool
+	Why              string // why there is no draft, when Snap knows
 	Result           string // the draft's subject and recipient
 	Link             string
 }
@@ -339,6 +349,10 @@ func (s *Server) logRows(now time.Time) []LogRow {
 		out = append(out, r)
 	}
 	for _, t := range s.store.All() {
+		if j := t.Export; j.Words != "" && j.Status != "done" && now.Sub(j.At) < logWindow { // a list asked for in words, not built (yet)
+			r := LogRow{At: j.At, Brief: j.Words, Working: j.Working(now), Missing: !j.Working(now), Why: j.Note, Link: "https://mail.google.com/mail/u/?authuser=" + s.cfg.Account + "#all/" + t.ID}
+			out = append(out, r)
+		}
 		if t.DraftAsked.IsZero() || now.Sub(t.DraftAsked) >= logWindow {
 			continue
 		}

@@ -190,6 +190,22 @@ func (s *Server) handleDraft(w http.ResponseWriter, r *http.Request) {
 	if len(note) > 2000 {
 		note = note[:2000]
 	}
+	if t.Export.Working(now) {
+		back(w, r) // its list is in the making, the reply follows by itself
+		return
+	}
+	if s.listFirst(t, ai, note) { // the reply needs an anonymized list: build it, then draft (exportask.go)
+		asked := note
+		if asked == "" {
+			asked = firstOf(t.Actions[ai].Event, t.Event, t.Actions[ai].Title+" "+t.Subject)
+		}
+		if note != "" {
+			s.recordBrief("other", note, &t)
+		}
+		s.startExport(t, ai, asked, note, true)
+		back(w, r)
+		return
+	}
 	job := Job{ID: newJobID(), Kind: "reply", Thread: id, State: jobRequested, Asked: now, A: ai, Note: note}
 	// The wheel is free again, but the last request never got its draft
 	// linked (over five minutes, or a restart in between): its routine may

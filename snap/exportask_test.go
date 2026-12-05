@@ -1,0 +1,123 @@
+package snap
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/sreday/badger/luma"
+)
+
+func TestAsksForList(t *testing.T) {
+	for text, want := range map[string]bool{
+		"generate an anonymized list for Acme from past SREday London conferences": true,
+		"Acme - ship anonymised list for SREday London, keep match over 40%":       true,
+		"send Acme the anonymized job titles":                                      true,
+		"share the audience list, anonymized, with Acme":                           true,
+		"follow up on the anonymized list with Acme":                               false,
+		"ask Acme if they've seen the anonymized list":                             false,
+		"we already sent the anonymized list, thank them":                          false,
+		"ask Acme for a call":                                                      false,
+		"send the lead list to Acme":                                               false,
+	} {
+		if asksForList(text) != want {
+			t.Errorf("%q: want %v", text, want)
+		}
+	}
+}
+
+// A list asked for in "Draft with Claude": the list is built first, then one
+// reply is drafted in the right thread, with its link.
+func TestComposeBuildsTheList(t *testing.T) {
+	r := newJobRig(t)
+	r.cfg.LumaAPIKey, r.cfg.PublicURL = "luma", "https://scan.example"
+	var fired []string
+	texts := make(chan string, 20)
+	fire := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		var b struct{ Text string }
+		json.NewDecoder(q.Body).Decode(&b)
+		texts <- b.Text
+		w.Write([]byte(`{}`))
+	}))
+	defer fire.Close()
+	s := r.server()
+	s.fireBase = fire.URL + "/%s"
+	if err := os.WriteFile(filepath.Join(s.dir, recipeFile), []byte(testRecipe), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writeJSON(s.dir, "qq.json", qqConfig{Token: "sk-ant-oat01-qqqqqqqqqqqqqqqqqqqq"})
+	s.listEvents = func(string) ([]luma.Event, error) {
+		return []luma.Event{{APIId: "evt-1", Name: "SREday London 2026 Q3", StartAt: "2026-09-18T09:00:00Z", EndAt: "2026-09-18T18:00:00Z"}}, nil
+	}
+	s.getGuests = func(string, string) ([]luma.Guest, error) {
+		var g []luma.Guest
+		for i := 0; i < 20; i++ {
+			g = append(g, luma.Guest{ID: string(rune('a' + i)), Title: "SRE", Company: "Bank"})
+		}
+		return g, nil
+	}
+	card := func(id, company, domain string) {
+		r.card(s, id)
+		s.store.Update(id, func(x *Thread) {
+			x.Company, x.Event, x.People = company, "SREday London", []Person{{Name: "Jane Doe", Email: "jane@" + domain}}
+		})
+	}
+	card("one", "Globex Research", "globexgroup.com")
+	card("two", "Initech", "initech.com")
+	h := s.Handler()
+	compose := func(v string) int {
+		return call(t, h, "POST", "/admin/compose", "pw", "brief="+strings.ReplaceAll(v, " ", "+")).Code
+	}
+	next := func() string {
+		select {
+		case v := <-texts:
+			fired = append(fired, v)
+			return v
+		case <-time.After(5 * time.Second):
+			t.Fatal("no routine was started")
+			return ""
+		}
+	}
+
+	if c := compose("generate an anonymized list for Umbrella from SREday London"); c != http.StatusConflict {
+		t.Fatalf("a list for nobody Snap knows: %d", c)
+	}
+	brief := "generate an anonymized list for Globex from past SREday London conferences, no universities"
+	if c := compose(brief); c >= 400 {
+		t.Fatalf("compose: %d", c)
+	}
+	if v := next(); !strings.Contains(v, exportMarker) || strings.Contains(v, composeMarker) {
+		t.Fatalf("the drafter was started instead of the list: %q", v)
+	}
+	if c := compose(brief); c != http.StatusConflict {
+		t.Fatalf("a second ask while the list is in the making: %d", c)
+	}
+	bearer := "Bearer " + s.token
+	var queue struct {
+		Questions []qaItem `json:"questions"`
+	}
+	json.Unmarshal(call(t, h, "GET", "/api/qa", bearer, "").Body.Bytes(), &queue)
+	if len(queue.Questions) != 1 || !strings.Contains(queue.Questions[0].Question, "no universities") {
+		t.Fatalf("queue: %+v", queue.Questions)
+	}
+	call(t, h, "POST", "/api/qa", bearer, `{"answers":[{"id":"`+queue.Questions[0].ID+`","answer":"Done.","titles":{"sre":"Site Reliability Engineer"},"companies":{"bank":"Bank"},"good":["Site Reliability Engineer"]}]}`)
+	th, _ := s.store.Get("one")
+	l, ok := s.threadExport(th)
+	if !ok {
+		t.Fatalf("no list: %+v", th.Export)
+	}
+	if v := next(); !strings.Contains(v, "https://scan.example/snap/"+l.Secret) || !strings.Contains(v, "no universities") || strings.Contains(v, composeMarker) {
+		t.Fatalf("the reply's brief: %q", v)
+	}
+	if other, _ := s.store.Get("two"); other.Export.ID != "" {
+		t.Fatal("a list was built for the wrong company")
+	}
+	if len(liveJobs(s, "reply")) != 1 || len(liveJobs(s, "compose")) != 0 || len(fired) != 2 {
+		t.Fatalf("jobs: %+v", s.allJobs())
+	}
+}

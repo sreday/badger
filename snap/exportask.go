@@ -1,0 +1,154 @@
+package snap
+
+// An anonymized list asked for in Mark's own words (2026-12-05). The card's
+// option was the only way to a list: the same ask typed into "Draft with
+// Claude" or "Other" went to the drafter, who can't build one and attached a
+// file of its own making. Now the words start the list (export.go) and the
+// reply is drafted with its link once it is built.
+
+import (
+	"fmt"
+	"log"
+	"regexp"
+	"strings"
+	"time"
+)
+
+var (
+	listAsk = regexp.MustCompile(`(?i)\banonymi[sz]ed\b.{0,40}\b(lists?|audience|attendees?|titles|breakdown|export|registrations)\b|\b(audience|attendees?)\b.{0,20}\banonymi[sz]ed\b|\banonymi[sz]e\b.{0,40}\b(list|audience|attendees?|registrations)\b`)
+	// Words about a list that already went out: a plain email.
+	listSent = regexp.MustCompile(`(?i)\b(i|we|already|you)('ve| have)? (sent|shared|shipped)\b|\bfollow(ing)?[- ]?up (on|about)\b|\b(nudge|ask|check|remind)\b.{0,60}\b(got|saw|seen|received|think|thinks|thought|read|looked)\b`)
+)
+
+// asksForList: the words ask for an anonymized audience list to be made.
+func asksForList(text string) bool { return listAsk.MatchString(text) && !listSent.MatchString(text) }
+
+// briefThread finds the conversation a free-form ask is about, by the
+// company, the people or their domain. An ask that fits two companies
+// equally well fits none: a list is never drafted to a guess.
+func (s *Server) briefThread(brief string) (Thread, bool) {
+	low := " " + strings.Join(strings.FieldsFunc(strings.ToLower(brief), func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r > 127)
+	}), " ") + " "
+	has := func(v string) bool {
+		v = strings.Join(strings.FieldsFunc(strings.ToLower(v), func(r rune) bool {
+			return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r > 127)
+		}), " ")
+		return len(v) > 2 && strings.Contains(low, " "+v+" ")
+	}
+	var best Thread
+	top, tie := 0, false
+	who := func(t Thread) string {
+		if d := workDomains(outsidePeople(t.People)); len(d) > 0 {
+			return d[0]
+		}
+		return companyKey(t.Company)
+	}
+	for _, t := range s.store.All() {
+		score := 0
+		if has(t.Company) {
+			score = 4
+		} else if f := strings.Fields(t.Company); len(f) > 1 && len(f[0]) > 4 && has(f[0]) {
+			score = 3
+		}
+		for _, p := range outsidePeople(t.People) {
+			if strings.Contains(strings.TrimSpace(p.Name), " ") && has(p.Name) || p.Email != "" && strings.Contains(strings.ToLower(brief), strings.ToLower(p.Email)) {
+				score = 5
+			}
+		}
+		for _, d := range workDomains(outsidePeople(t.People)) {
+			if score < 3 && has(strings.SplitN(d, ".", 2)[0]) {
+				score = 3
+			}
+		}
+		switch {
+		case score == 0 || score < top:
+		case score > top:
+			best, top, tie = t, score, false
+		default:
+			if who(t) != who(best) {
+				tie = true
+			}
+			if t.LastAt.After(best.LastAt) {
+				best = t
+			}
+		}
+	}
+	return best, top > 0 && !tie
+}
+
+func outsidePeople(ps []Person) []Person {
+	var out []Person
+	for _, p := range ps {
+		if outside(p.Email) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// composeList handles a "Draft with Claude" ask for a list.
+func (s *Server) composeList(brief string) error {
+	t, ok := s.briefThread(brief)
+	if !ok {
+		return fmt.Errorf("Who is the list for? Name the company or person as on their card, so the link goes to the right conversation.")
+	}
+	now := s.now()
+	if t.Export.Working(now) {
+		return fmt.Errorf("The list for %s is already in the making.", firstOf(t.Company, t.Subject))
+	}
+	if t.DraftLocked(now) || t.Queued4Draft(now) {
+		return fmt.Errorf("A draft for %s is already there. Send or delete it first, then ask for the list again.", firstOf(t.Company, t.Subject))
+	}
+	s.startExport(t, -1, brief, brief, true)
+	return nil
+}
+
+// listFirst: the reply asked for needs a list that isn't built yet.
+func (s *Server) listFirst(t Thread, ai int, note string) bool {
+	words := note
+	if words == "" && ai >= 0 && ai < len(t.Actions) {
+		words = t.Actions[ai].Title + ". " + t.Actions[ai].Prompt
+	}
+	if !asksForList(words) || !s.CanExport() {
+		return false
+	}
+	_, built := s.threadExport(t)
+	return !built || s.now().Sub(t.Export.At) > 24*time.Hour
+}
+
+// startExport puts a list on record and starts Claude on it. asked names
+// the event; words are Mark's own, if he typed any.
+func (s *Server) startExport(t Thread, a int, asked, words string, draft bool) {
+	job := ExportJob{ID: "x" + newJobID(), Status: "asking", At: s.now(), A: a, Asked: clip(asked, 400), Words: words, Sponsor: s.exportSponsor(t), Round: 1, Draft: draft}
+	s.store.Update(t.ID, func(t *Thread) { t.Export = job })
+	s.spawn("snap: list", func() {
+		if words != "" { // free words may not name an event: the card does
+			if _, err := s.exportEvents(job.Asked, 1); err != nil && t.Event != "" {
+				s.store.Update(t.ID, func(t *Thread) { t.Export.Asked = t.Event })
+			}
+		}
+		if err := s.askExport(t.ID, true); err != nil {
+			log.Printf("Snap: anonymized list: %v", err)
+			s.failExport(t.ID, err.Error())
+		}
+	})
+}
+
+// exportSponsor: who the list is for, as the card names them.
+func (s *Server) exportSponsor(t Thread) string {
+	if c := strings.TrimSpace(t.Company); c != "" {
+		return c
+	}
+	d := workDomains(t.People)
+	if len(d) == 0 {
+		return "them"
+	}
+	// No company on the card yet: the name Snap knows for their domain, else the domain.
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if f, ok := s.facts[companyKey(strings.SplitN(d[0], ".", 2)[0])]; ok && f.Company != "" {
+		return f.Company
+	}
+	return d[0]
+}

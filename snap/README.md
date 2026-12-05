@@ -139,6 +139,8 @@ When a sponsor or prospect asks who attends, Claude offers "Send them the anonym
 
 The Exports menu lists the links: copy, open, kill. A link works for 90 days; a killed or expired page says the list is no longer available and its lists are deleted from the server. Everything is on the server (`exports.json`, and the clean-up Claude already did in `export-titles.json` and `export-companies.json`), so nothing depends on the machine that deployed it.
 
+The same list starts when Marek asks for it in his own words (`exportask.go`): in "Draft with Claude" ("send Acme the anonymized list for SREday London"), in a card's Other, or with a reply option that promises the list. Snap finds the conversation by the company or person named, builds the list first and then drafts the reply with the link; his words also reach the routine that cleans the list. When the words fit no conversation, or two companies, it asks who the list is for. The drafter itself never builds or attaches a list.
+
 `POST /snap/admin/thread/{id}/export` also takes `event=` (when the thread names none) and `draft=0` (build the page, draft nothing).
 
 **The recipe.** How a list is made is not in this repo: what Claude is told, what a list needs, which events it draws on and what is left out live in a private file on the server, `DATA_DIR/snap/export-recipe.json` (`exportrecipe.go` reads it, again whenever it changes). It is backed up with the rest of the data; the master copy is kept privately. Without the file the option does not show. Never commit a recipe: this repo is public.

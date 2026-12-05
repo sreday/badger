@@ -34,6 +34,9 @@ func (s *Server) activities(now time.Time) []Activity {
 		if t.Enrich.Working(now) {
 			out = append(out, Activity{ID: t.Enrich.ID, Label: "Enriching the thread", Done: "Thread enriched", Started: t.Enrich.At, Expect: expectFor("enrich", enrichExpect)})
 		}
+		if t.Export.Working(now) {
+			out = append(out, Activity{ID: t.Export.ID, Label: "Building the anonymized list", Done: "List finished", Started: t.Export.At, Expect: expectFor("export", composeExpect)})
+		}
 		if t.Queued4Draft(now) && !t.Drafting(now) {
 			out = append(out, Activity{ID: t.ID + "-wait", Label: "Draft queued (three in the making)", Done: "Drafting now", Started: t.DraftWait.At})
 		}

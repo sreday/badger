@@ -86,6 +86,7 @@ type ExportJob struct {
 	At       time.Time `json:"at,omitempty"`
 	A        int       `json:"a"` // the option Mark clicked (-1: none)
 	Asked    string    `json:"asked,omitempty"`
+	Words    string    `json:"words,omitempty"` // what Mark typed, when that asked for the list (exportask.go)
 	Sponsor  string    `json:"sponsor,omitempty"`
 	Round    int       `json:"round,omitempty"`
 	Events   []string  `json:"events,omitempty"`
@@ -369,32 +370,10 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Which event? The thread doesn't name one", http.StatusBadRequest)
 		return
 	}
-	sponsor := strings.TrimSpace(t.Company)
-	if sponsor == "" {
-		if d := workDomains(t.People); len(d) > 0 { // no company on the card yet: the name Snap knows for their domain, else the domain
-			sponsor = d[0]
-			s.mu.Lock()
-			if f, ok := s.facts[companyKey(strings.SplitN(d[0], ".", 2)[0])]; ok && f.Company != "" {
-				sponsor = f.Company
-			}
-			s.mu.Unlock()
-		} else {
-			sponsor = "them"
-		}
-	}
-	var rb [6]byte
-	rand.Read(rb[:])
-	job := ExportJob{ID: fmt.Sprintf("x%x", rb), Status: "asking", At: now, A: a, Asked: clip(asked, 120), Sponsor: sponsor, Round: 1, Draft: r.FormValue("draft") != "0"}
-	s.store.Update(id, func(t *Thread) { t.Export = job })
+	s.startExport(t, a, clip(asked, 120), "", r.FormValue("draft") != "0")
 	if a >= 0 && a < len(t.Actions) {
 		s.recordPick("option", "", &t, a+1)
 	}
-	s.spawn("snap: list", func() {
-		if err := s.askExport(id, true); err != nil {
-			log.Printf("Snap: anonymized list: %v", err)
-			s.failExport(id, err.Error())
-		}
-	})
 	back(w, r)
 }
 
@@ -489,7 +468,11 @@ func (s *Server) exportItems(now time.Time, block func(Thread) map[string]any) [
 		delete(vocT, "")
 		delete(vocC, "")
 		ask.Titles, ask.Companies, ask.TitleVocab, ask.CompVocab = sortedSet(rawT), sortedSet(rawC), sortedSet(vocT), sortedSet(vocC)
-		items = append(items, qaItem{ID: j.ID, Mode: "export", Question: "Clean the lists and judge the fit for " + j.Sponsor + ".", Asked: j.At.In(s.tz).Format("Mon 2 Jan 2006 15:04"), Thread: block(t), Export: &ask})
+		question := "Clean the lists and judge the fit for " + j.Sponsor + "."
+		if j.Words != "" {
+			question += " Mark's own words for this list (follow them on who to leave out, with the marks you have): " + j.Words
+		}
+		items = append(items, qaItem{ID: j.ID, Mode: "export", Question: question, Asked: j.At.In(s.tz).Format("Mon 2 Jan 2006 15:04"), Thread: block(t), Export: &ask})
 	}
 	return items
 }
@@ -735,7 +718,7 @@ func (s *Server) finishExport(id string, force bool) error {
 	}
 	s.store.Update(id, func(t *Thread) { t.Export.Status, t.Export.Note, t.Export.Link, t.Export.At = "done", note, l.ID, now })
 	if j.Draft && s.CanDraft() {
-		if err := s.startDraft(id, j.A, ""); err != nil {
+		if err := s.startDraft(id, j.A, j.Words); err != nil {
 			log.Printf("Snap: draft with the anonymized list: %v", err)
 		}
 	}
@@ -769,5 +752,5 @@ func (s *Server) exportLine(t Thread) string {
 	if rc := s.recipe(); rc != nil && rc.Drafter != "" {
 		text = rc.Drafter
 	}
-	return fill(text, "sponsor", l.Sponsor, "link", s.exportURL(l))
+	return fill(text, "sponsor", l.Sponsor, "link", s.exportURL(l)) + "That page is the list: never build or attach another one.\n"
 }

@@ -948,7 +948,7 @@
                 <div class="cj{{if .Working}} working{{else if .Missing}} missing{{else}} ready{{end}}">
                     <span class="dot"></span>
                     <div class="cjt"><span class="brief">{{.Brief}}</span>
-                    <span class="res">{{when .At}} · {{if .Working}}Claude is on it…{{else if .Missing}}No draft came back, check the run on claude.ai/code{{else}}Draft ready{{if .Result}}: {{.Result}}{{end}} · <a href="{{.Link}}" target="_blank" rel="noopener">Open in Gmail</a>{{end}}</span></div>
+                    <span class="res">{{when .At}} · {{if .Working}}Claude is on it…{{else if .Missing}}{{if .Why}}{{.Why}}{{else}}No draft came back, check the run on claude.ai/code{{end}}{{else}}Draft ready{{if .Result}}: {{.Result}}{{end}} · <a href="{{.Link}}" target="_blank" rel="noopener">Open in Gmail</a>{{end}}</span></div>
                 </div>{{end}}</div>{{else}}<div class="sub">Nothing yet. Drafts you ask Claude for show up here for a week.</div>{{end}}
             </div>
         </details>
