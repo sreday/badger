@@ -65,6 +65,8 @@
        (it wraps), the headshots sit two a row, and each log entry is a small
        stack (when, what, then the note) instead of a three-column table. */
     @media (max-width: 700px) {
+        /* Finished headshots are added from a computer; a phone does not show the panel. */
+        #addshots { display: none; }
         .warn { font-size: .875rem; padding: 12px 14px; margin-bottom: 12px; }
         .lead { font-size: .9rem; }
         .drop { padding: 18px 12px; font-size: .95rem; }
@@ -110,7 +112,7 @@
     {{if .NoFeed}}<div class="warn">Snort can't read the sheets yet: the Snort feed is not set up. Pushes will be refused until it is.</div>{{end}}
     {{with .NoKeys}}<div class="warn">No GitHub key yet for: {{range $i, $k := .}}{{if $i}}, {{end}}{{$k}}{{end}}.</div>{{end}}
 
-    <section class="panel glass">
+    <section class="panel glass" id="addshots">
         <h2>Add headshots</h2>
         <p class="lead fold">Drop the finished headshots. SREday, LLMday and PLATFORMday ones ("Full Name.png", 1000x1000) go to the site whose colour is behind the face; Conf42 ones go by the topic tag in their name ("Full Name_obs.png").</p>
         <label class="drop" id="drop">Drop headshots here, or click to pick them<small>PNG, up to 5 MB each</small><input type="file" id="pick" accept="image/png" multiple hidden></label>

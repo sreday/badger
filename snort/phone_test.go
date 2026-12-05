@@ -3,6 +3,7 @@ package snort
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -71,5 +72,17 @@ func TestPagesAreBuiltForAPhone(t *testing.T) {
 	sp := phonePage(t, s, "/speakers")
 	if n := strings.Count(sp, `accept="image/*"`); n < 3 {
 		t.Errorf("/speakers: %d photo fields take any image, want the card's and the two Redo ones", n)
+	}
+}
+
+// Finished headshots are added from a computer: a phone does not show the panel.
+func TestAddHeadshotsIsNotOnAPhone(t *testing.T) {
+	b, err := os.ReadFile("templates/board.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	if !strings.Contains(s, `id="addshots"`) || !strings.Contains(s, "#addshots { display: none; }") {
+		t.Fatal("the Add headshots panel must be hidden on a phone")
 	}
 }
