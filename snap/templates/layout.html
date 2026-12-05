@@ -53,6 +53,13 @@
     .tabs .n { font-weight: 600; opacity: .65; }
     .mid { justify-self: center; display: flex; align-items: center; gap: 8px; }
     .mid form { display: contents; }
+    /* The menus sit in the header in the order Gmail, Claude, Sync, Log,
+       Fixed, Exports; on a phone they fold into Menu and Sync stays out. */
+    .midmenus { display: contents; }
+    .menubtn, .sheetapps { display: none; }
+    .mid > form > .pillbtn.round { order: 1; }
+    .midmenus > .drop.log, .midmenus > .drop.fixed, .midmenus > .drop.exports { order: 2; }
+    .mid > .activity { order: 3; }
     /* The activity pill: grey "Nothing happening", or what's in the making with a fill that grows. */
     .activity { position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; min-width: 230px; max-width: 330px; height: 36px; padding: 0 18px;
         border-radius: 999px; background: rgba(255,255,255,.7); border: 1px solid rgba(20,28,37,.12); box-shadow: 0 4px 14px -8px rgba(20,28,37,.25);
@@ -703,16 +710,10 @@
     .exnote { margin: 12px 0 0; padding: 10px 14px; border-radius: 14px; background: rgba(38,152,106,.12); color: #17603f; font-size: .88rem; font-weight: 600; }
     .exnote.miss { background: rgba(226,151,29,.16); color: #7a4d05; }
     .exnote a { color: inherit; margin-left: 6px; }
-    /* Phones. The header's controls become one row to swipe, nothing sticks
-       to the top, and the card's head stacks instead of overlapping. */
+    /* Phones. Nothing sticks to the top, and the card's head stacks instead
+       of overlapping. */
     @media (max-width: 640px) {
-        .top { position: relative; grid-template-columns: minmax(0, 1fr) auto; padding: 4px 12px 8px; gap: 6px 12px; }
-        .top .mid { justify-self: stretch; min-width: 0; justify-content: flex-start; gap: 8px; margin: 0 -12px; padding: 2px 12px 4px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
-        .top .mid::-webkit-scrollbar { display: none; }
-        .top .mid > *, .top .mid > form > * { flex: none; }
         .pillbtn { white-space: nowrap; }
-        .drop .menu, .drop.claude .menu, .drop.log .menu, .drop.fixed .menu, .drop.exports .menu { width: auto; max-width: none; left: 10px; right: 10px; padding: 16px; max-height: 76vh; overflow: hidden auto; background: rgba(255,255,255,.94); }
-        .activity { max-width: 200px; }
         .compose { border-radius: 22px; padding: 6px 6px 6px 16px; }
         .compose input { min-width: 0; flex-basis: 100%; }
         .detail { padding: 18px 16px; }
@@ -742,22 +743,42 @@
 
     /* Move to, on a phone, also names the other tabs: the tap that stands in
        for dragging a thread onto a tab. Elsewhere they stay away. */
-    .moveseg .tabmove { display: none; }
+    .moveseg.low, .topicmails.low, .loose .more { display: none; }
     /* Phones, second pass (2026-12-04): everything within a thumb's reach,
        every target 44px, nothing that needs a pointer to hover or drag. */
     @media (max-width: 640px) {
-        /* Header: what Snap is doing sits beside the name, always in view;
-           the pills under it swipe and snap. */
-        .top { padding-bottom: 6px; }
-        .top .mid { scroll-snap-type: x proximity; scroll-padding: 0 12px; }
-        .top .mid > *, .top .mid > form > * { scroll-snap-align: start; }
+        /* Header, as on Snoop: the head and name, one Menu pill and the round
+           Sync. Menu opens a panel hung under the header: Gmail, Claude,
+           Log, Fixed and Exports as rows that open in place, then the other
+           tools. What Snap is doing gets a line of its own only while
+           something is going on. */
+        html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+        .top { position: relative; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; padding: 6px 12px 8px; padding-top: calc(6px + env(safe-area-inset-top));
+               -webkit-backdrop-filter: none; backdrop-filter: none; }
+        .top .brandmenu .apps { display: none; }
+        .top .mid { display: contents; }
         .pillbtn { min-height: 44px; }
-        .pillbtn.round { width: 44px; height: 44px; }
-        .activity, .activity.busy { position: absolute; top: 9px; right: 12px; min-width: 0; max-width: calc(100% - 186px); height: 36px; padding: 0 14px; }
-        /* The menus hang under the header, full width, whatever was swiped. */
-        .drop { position: static; }
-        .drop .menu, .drop.claude .menu, .drop.log .menu, .drop.fixed .menu, .drop.exports .menu { position: absolute; top: calc(100% - 2px); left: 10px; right: 10px; transform: none;
-            max-height: 76vh; max-height: min(76vh, calc(100svh - 130px)); background: #fff; -webkit-backdrop-filter: none; backdrop-filter: none; overscroll-behavior: contain; }
+        .menubtn { display: inline-flex; align-items: center; grid-column: 2; grid-row: 1; font-size: .9rem; padding: 10px 14px; }
+        .top .mid > form > .pillbtn.round { grid-column: 3; grid-row: 1; width: 44px; height: 44px; flex: none; }
+        .top .activity { display: none; }
+        .top .activity.busy, .top .activity.done { display: flex; grid-column: 1 / -1; grid-row: 2; min-width: 0; max-width: none; height: 30px; padding: 0 14px; margin-top: -2px; }
+        .midmenus { display: none; position: absolute; z-index: 30; top: calc(60px + env(safe-area-inset-top)); left: 8px; right: 8px; padding: 12px; gap: 8px;
+                    max-height: calc(100vh - 72px); max-height: calc(100dvh - 72px); overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+                    border-radius: 24px; background: rgba(255,255,255,.97); border: 1px solid rgba(255,255,255,.7);
+                    -webkit-backdrop-filter: blur(14px) saturate(160%); backdrop-filter: blur(14px) saturate(160%);
+                    box-shadow: inset 0 1px 0 rgba(255,255,255,.95), 0 1px 2px rgba(20,28,37,.06), 0 12px 32px -8px rgba(var(--accent-rgb), .22); }
+        .top.menuopen .midmenus { display: grid; }
+        .midmenus > .drop, .midmenus > .drop.log, .midmenus > .drop.fixed, .midmenus > .drop.exports { position: static; order: 0; min-width: 0; }
+        .midmenus .drop summary { display: flex; width: 100%; min-height: 48px; justify-content: flex-start; }
+        .top .midmenus .drop .menu, .top .midmenus .drop.claude .menu, .top .midmenus .drop.log .menu, .top .midmenus .drop.fixed .menu, .top .midmenus .drop.exports .menu {
+                    position: static; width: auto; max-width: none; max-height: none; overflow: visible; transform: none; padding: 14px 6px 8px;
+                    background: none; border: 0; border-radius: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+        .top .midmenus .drop .menu::after { display: none; }
+        .midmenus .drop .menu h2 { display: none; } /* the pill above already says it */
+        .top .sheetapps { display: block; padding: 8px 2px 4px; border-top: 1px solid rgba(20,28,37,.1); }
+        .top .sheetapps .apps { justify-self: stretch; width: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; }
+        .top .sheetapps .apps .app { min-height: 44px; background: rgba(20,28,37,.04); }
+        @media (max-width: 380px) { .brand img { height: 38px; } .brand .bn { font-size: 1.8rem; } .top { padding-left: 10px; padding-right: 10px; } }
         .menu .btn, .menu button.ghost { min-height: 44px; }
         .menu form.tok input { min-height: 44px; }
         .drop .menu .sub, .cj, .exlist .ext { font-size: .9rem; }
@@ -803,6 +824,25 @@
             -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent); }
         .pillrow .pills::-webkit-scrollbar { display: none; }
         .pillrow .pill { flex: none; scroll-snap-align: start; font-size: .8rem; }
+        /* The options are why the card is opened: Move to, the rare one,
+           goes under them, and a long loose end folds to four lines. */
+        .pillrow .moveseg, .topicmails:not(.low) { display: none; }
+        .topicmails.low { display: grid; margin-top: 16px; }
+        .moveseg.low { display: flex; margin-top: 16px; }
+        .detail .who { -webkit-line-clamp: 1; }
+        .detail .about:not(.open) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
+        .detail .loose { position: relative; margin-top: 8px; padding: 12px 16px; }
+        .detail .pillrow { margin-top: 8px; }
+        .detail .loose:not(.open) > p:first-of-type { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+        .loose.long { cursor: pointer; } /* the whole box opens it; the pill in its corner says so */
+        .loose.long .more { display: block; position: absolute; top: 5px; right: 8px; padding: 6px 12px; }
+        /* The ring sits beside the first option until one is picked. */
+        .wheel[class*=" k"]:not(.busy):not(.locked) { grid-template-columns: 52px minmax(0, 1fr); grid-template-areas: "ring o0" "o1 o1" "o2 o2" "o3 o3"; column-gap: 8px; }
+        .wheel.k3:not(.busy):not(.locked) { grid-template-areas: "ring o0" "o1 o1" "o3 o3"; }
+        .wheel:not(.busy):not(.locked) .o0 button { max-width: none; width: 100%; }
+        .th .line { min-width: 0; }
+        .th .topic { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+        @media (max-width: 380px) { .backbtn, .qqpill { padding-left: 12px; padding-right: 12px; font-size: .8rem; } .backbtn { margin-right: 6px; } }
         .moveseg { display: flex; max-width: 100%; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; }
         .moveseg::-webkit-scrollbar { display: none; }
         .moveseg .lbl { flex: none; padding: 0 6px 0 12px; font-size: .7rem; }
@@ -830,7 +870,7 @@
         .dfix { min-height: 44px; margin-left: auto; }
         /* The wheel: a small ring while it only decorates, the full one when it thinks. */
         .wheel { margin-top: 14px; }
-        .wheel:not(.busy):not(.locked) .ring { width: 64px; height: 64px; }
+        .wheel:not(.busy):not(.locked) .ring { width: 52px; height: 52px; }
         .wheel .opt b { font-size: .95rem; }
         .wheel .opt small { font-size: .75rem; }
         .wheel.k3 .o3 { grid-area: o3; justify-self: stretch; align-self: auto; margin-left: 0; text-align: center; }
@@ -854,6 +894,8 @@
 <header class="top glass">
     {{template "brandmenu" (tool "snap" "by badger")}}
     <div class="mid">
+        <button type="button" class="pillbtn menubtn{{if .NeedGoogle}} needs{{end}}" aria-expanded="false" aria-controls="midmenus"><span class="dot{{if and (not .Last.Start.IsZero) (not .Last.Error) .ClaudeOK}} ok{{end}}"></span>Menu</button>
+        <div class="midmenus" id="midmenus">
         <details class="drop">
             <summary class="pillbtn{{if .NeedGoogle}} needs{{end}}"><span class="dot{{if and (not .Last.Start.IsZero) (not .Last.Error)}} ok{{end}}"></span>Gmail</summary>
             <div class="menu glass">
@@ -895,7 +937,6 @@
                 </div>
             </div>
         </details>
-        <form method="post" action="{{.Base}}/admin/run" onsubmit="this.querySelector('button').classList.add('spin')"><button class="pillbtn dark round{{if .Running}} spin{{end}}" aria-label="Run now" title="Read Gmail now instead of waiting for the next hour"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 0 0 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/></svg></button></form>
         <details class="drop log">
             <summary class="pillbtn">Log</summary>
             <div class="menu glass">
@@ -937,6 +978,9 @@
                 </div>{{end}}</div>{{else}}<div class="sub">No lists yet. When a sponsor asks who attends, Claude offers "Send them the anonymized list" on the thread.</div>{{end}}
             </div>
         </details>
+        <div class="sheetapps">{{template "apps" "snap"}}</div>
+        </div>
+        <form method="post" action="{{.Base}}/admin/run" onsubmit="this.querySelector('button').classList.add('spin')"><button class="pillbtn dark round{{if .Running}} spin{{end}}" aria-label="Run now" title="Read Gmail now instead of waiting for the next hour"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 0 0 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/></svg></button></form>
         <div class="activity{{if .Activity}} busy{{end}}" data-url="{{.Base}}/admin/activity" role="status" aria-live="polite" title="What Snap and Claude are doing right now"><span class="fill"></span><span class="txt">{{if .Activity}}{{(index .Activity 0).Label}}{{else}}Nothing happening{{end}}</span></div>
     </div>
 </header>
@@ -973,7 +1017,31 @@ function pick(id) {
 // A phone shows one thing at a time: the list, or the picked thread's card
 // with "All threads" on top to go back.
 var phone = matchMedia('(max-width: 640px)');
-function reading(on) { document.body.classList.toggle('reading', on && phone.matches); }
+// On a phone a loose end longer than four lines folds; Read more opens it,
+// and it stays open while the card is refreshed.
+var looseOpen = {};
+function fitLoose() {
+    if (!phone.matches) return;
+    document.querySelectorAll('.detail:not([hidden]) .loose').forEach(function (l) {
+        var p = l.querySelector('p'), b = l.querySelector('.more'), open = !!looseOpen[l.closest('.detail').dataset.id];
+        if (!p || !b) return;
+        l.classList.toggle('open', open);
+        if (!open) l.classList.toggle('long', p.scrollHeight > p.clientHeight + 1); else l.classList.add('long');
+        b.textContent = open ? 'Show less' : 'Read more';
+        b.setAttribute('aria-expanded', open);
+    });
+}
+document.addEventListener('click', function (e) {
+    var ab = phone.matches && e.target.closest('.detail .about');
+    if (ab) { ab.classList.toggle('open'); return; }
+    var b = phone.matches && e.target.closest('.loose.long');
+    if (!b) return;
+    var id = b.closest('.detail').dataset.id;
+    looseOpen[id] = !looseOpen[id];
+    fitLoose();
+});
+addEventListener('resize', fitLoose);
+function reading(on) { document.body.classList.toggle('reading', on && phone.matches); fitLoose(); }
 document.addEventListener('click', function (e) {
     if (!e.target.closest || !e.target.closest('.backbtn')) return;
     reading(false);
@@ -1201,7 +1269,7 @@ function load(url, push, quiet) {
             var fm = document.querySelector('.drop.fixed .menu'), fn = d.querySelector('.drop.fixed .menu');
             if (fm && fn) fm.innerHTML = fn.innerHTML;
             settle();
-            if (swapped) bind(results);
+            if (swapped) { bind(results); fitLoose(); }
             history[push ? 'pushState' : 'replaceState'](null, '', url);
         })
         .catch(function (e) {
@@ -1362,6 +1430,7 @@ function searchURL() {
     return u.pathname + u.search;
 }
 bind(document);
+fitLoose();
 hotTitle();
 if (results && bar) {
     var q = document.getElementById('q');
@@ -1402,7 +1471,22 @@ document.addEventListener('submit', function (e) {
 // listens for clicks.
 [document.querySelector('header.top'), document.querySelector('main')].forEach(function (el) { if (el) el.addEventListener('click', function () {}); });
 var drops = document.querySelectorAll('details.drop');
-document.addEventListener('click', function (e) { drops.forEach(function (d) { if (!d.contains(e.target)) d.open = false; }); });
+// On a phone the header's menus sit in one panel under Menu.
+(function () {
+    var top = document.querySelector('header.top'), btn = document.querySelector('.menubtn');
+    if (!top || !btn) return;
+    function set(open) {
+        top.classList.toggle('menuopen', open);
+        btn.setAttribute('aria-expanded', open);
+        if (!open) return;
+        var need = top.querySelector('.midmenus summary.needs');
+        if (need) need.parentNode.open = true; // what needs him is open already
+    }
+    btn.addEventListener('click', function () { set(!top.classList.contains('menuopen')); });
+    document.addEventListener('click', function (e) { if (!e.target.closest('.midmenus, .menubtn')) set(false); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') set(false); });
+})();
+document.addEventListener('click', function (e) { if (e.target.closest('.menubtn')) return; drops.forEach(function (d) { if (!d.contains(e.target)) d.open = false; }); });
 document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') drops.forEach(function (d) { d.open = false; });
     var q = document.getElementById('q');

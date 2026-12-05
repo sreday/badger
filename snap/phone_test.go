@@ -75,8 +75,12 @@ func TestPhoneCardReachesEverything(t *testing.T) {
 	index := phoneTemplate(t, "index.html")
 	phone := phoneBlocks(layout, 640)
 	for _, want := range []string{
-		"body:not(.reading) .detail { display: none; }",  // one thing at a time: the list or the card
-		".moveseg .tabmove { display: inline-flex;",      // the tap that stands in for dragging onto a tab
+		"body:not(.reading) .detail { display: none; }", // one thing at a time: the list or the card
+		".moveseg.low { display: flex;",                 // Move to, with the tabs as taps, under the options
+		".pillrow .moveseg, .topicmails:not(.low) { display: none; }",
+		"-webkit-line-clamp: 4;",                         // a long loose end folds, the options come up
+		".top.menuopen .midmenus { display: grid; }",     // the header's menus fold into Menu
+		".top .activity { display: none; }",              // what Snap is doing takes a line only while it is doing it
 		".wheel.k3 .o3 { grid-area: o3;",                 // Other keeps its own row when there are two options
 		".wheel .other .mini { width: auto;",             // the draft pill never covers the words being typed
 		".fixsw .switch { flex: none; min-height: 44px;", // the outbox switch stays on the screen
@@ -92,10 +96,24 @@ func TestPhoneCardReachesEverything(t *testing.T) {
 		t.Error("the header rule reaches the menus' forms again")
 	}
 	// Off a phone the tab buttons stay away: the desktop card is unchanged.
-	if !strings.Contains(strings.Replace(layout, phone, "", 1), ".moveseg .tabmove { display: none; }") {
-		t.Error("the tab buttons are no longer hidden off a phone")
+	desktop := layout
+	for _, block := range strings.SplitAfter(phone, "\n") {
+		desktop = strings.Replace(desktop, block, "", 1)
 	}
-	if !strings.Contains(index, `class="tabmove" name="cat"`) || !strings.Contains(index, `formaction="{{$.Base}}/admin/thread/{{$r.ID}}/move"`) {
+	for _, want := range []string{".moveseg.low, .topicmails.low, .loose .more { display: none; }", ".midmenus { display: contents; }", ".menubtn, .sheetapps { display: none; }"} {
+		if !strings.Contains(desktop, want) {
+			t.Errorf("off a phone the page lost %q: the phone-only parts would show on the desktop", want)
+		}
+	}
+	for _, want := range []string{`class="pillbtn menubtn`, `<div class="midmenus" id="midmenus">`, `<div class="sheetapps">{{template "apps" "snap"}}</div>`} {
+		if !strings.Contains(layout, want) {
+			t.Errorf("the header lost %s", want)
+		}
+	}
+	if strings.Contains(phone, "overflow-x: auto") && strings.Contains(phone, ".top .mid { justify-self: stretch;") {
+		t.Error("the header is a row to swipe again")
+	}
+	if !strings.Contains(index, `class="state moveseg low"`) || !strings.Contains(index, `class="tabmove" name="cat"`) || !strings.Contains(index, `formaction="{{$.Base}}/admin/thread/{{$r.ID}}/move"`) {
 		t.Error("the card lost its Move to a tab buttons")
 	}
 	if !strings.Contains(layout, "e.submitter.getAttribute('formaction')") {

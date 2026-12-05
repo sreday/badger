@@ -69,12 +69,12 @@
             {{if .Priority}}<span class="pill pri-{{.Priority}}">{{.Priority}} stakes</span>{{end}}
             </div>
             <form class="state moveseg" method="post" action="{{$.Base}}/admin/thread/{{.ID}}/state"><span class="lbl">Move to</span><span class="slide" aria-hidden="true"></span>
-                {{if ne .Bucket "active"}}<button name="s" value="active">Active</button>{{end}}{{if ne .Bucket "snoozed"}}<button name="s" value="snoozed" title="Back in a week">Snoozed</button>{{end}}{{if ne .Bucket "closed"}}<button name="s" value="closed" title="Done, or nothing more will come of it">Closed</button>{{end}}{{range $c := tabs}}{{if ne $r.Category $c.Key}}<button class="tabmove" name="cat" value="{{$c.Key}}" formaction="{{$.Base}}/admin/thread/{{$r.ID}}/move" title="Move to the {{$c.Name}} tab">{{$c.Name}}</button>{{end}}{{end}}
+                {{if ne .Bucket "active"}}<button name="s" value="active">Active</button>{{end}}{{if ne .Bucket "snoozed"}}<button name="s" value="snoozed" title="Back in a week">Snoozed</button>{{end}}{{if ne .Bucket "closed"}}<button name="s" value="closed" title="Done, or nothing more will come of it">Closed</button>{{end}}
             </form>
             <form class="move" hidden method="post" action="{{$.Base}}/admin/thread/{{.ID}}/move"></form>
         </div>
 
-        <div class="loose"><b>Loose end</b><p>{{if .Status}}{{.Status}}{{else if and (rules .AnalyzedBy) (not .StillListed)}}Claude hasn't read this thread yet.{{end}}</p>{{if .StillListed}}<p class="listed">{{.StillListed}}.</p>{{end}}</div>
+        <div class="loose"><b>Loose end</b><p>{{if .Status}}{{.Status}}{{else if and (rules .AnalyzedBy) (not .StillListed)}}Claude hasn't read this thread yet.{{end}}</p><button type="button" class="ghost more" aria-expanded="false">Read more</button>{{if .StillListed}}<p class="listed">{{.StillListed}}.</p>{{end}}</div>
         <div class="qqwin glass" hidden role="dialog" aria-label="Quick question"><b class="mlbl" aria-hidden="true">Quick question</b>
             <div class="qqtop"><b>Quick question</b><span class="sub"></span><button type="button" class="qqx" aria-label="Close">&times;</button></div>
             <div class="qqlog"></div>
@@ -128,7 +128,10 @@
                 </form>
             </div>{{end}}
         </div>{{else if and $.CanDraft (not (rules .AnalyzedBy))}}<div class="wheel{{if and $.Full (not .Locked)}} busy{{end}}"><div class="opt o0 rec"><form class="state" method="post" action="{{$.Base}}/admin/thread/{{.ID}}/draft"><button{{if .Locked}} disabled title="One draft per thread: back once this email is sent or its draft deleted"{{end}}><b>Reply</b></button></form></div></div>{{end}}
-
+        {{with $r.Siblings}}<div class="topicmails low"><b>Same topic, read together</b>
+            {{range .}}<a href="{{.Gmail}}" target="_blank" rel="noopener"><span class="s">{{.Subject}}</span><span class="m">{{day .LastAt}} · last from {{.LastFrom}}</span></a>{{end}}
+        </div>{{end}}
+        <form class="state moveseg low" method="post" action="{{$.Base}}/admin/thread/{{$r.ID}}/state"><span class="lbl">Move to</span>{{if ne $r.Bucket "active"}}<button name="s" value="active">Active</button>{{end}}{{if ne $r.Bucket "snoozed"}}<button name="s" value="snoozed" title="Back in a week">Snoozed</button>{{end}}{{if ne $r.Bucket "closed"}}<button name="s" value="closed" title="Done, or nothing more will come of it">Closed</button>{{end}}{{range $c := tabs}}{{if ne $r.Category $c.Key}}<button class="tabmove" name="cat" value="{{$c.Key}}" formaction="{{$.Base}}/admin/thread/{{$r.ID}}/move" title="Move to the {{$c.Name}} tab">{{$c.Name}}</button>{{end}}{{end}}</form>
     </article>
     {{end}}
 </div>
