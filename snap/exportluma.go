@@ -34,7 +34,10 @@ type exEvent struct {
 var (
 	exYear   = regexp.MustCompile(`\b20\d\d\b`)
 	exSpaces = regexp.MustCompile(`\s+`)
-	exBrand  = []struct{ key, word string }{
+	// An ask for more than the latest edition.
+	exEvery = regexp.MustCompile(`(?i)\b(all|every)\b.{0,40}\b(events?|editions?|conferences?)\b`)
+	exPast  = regexp.MustCompile(`(?i)\b(past|previous)\b.{0,40}\b(events|editions|conferences)\b`)
+	exBrand = []struct{ key, word string }{
 		{"sreday", "sreday"}, {"llmday", "llmday"}, {"platformday", "platformday"},
 		{"pec", "prompt engineering"}, {"pec", "pec"},
 	}
@@ -148,8 +151,15 @@ func (s *Server) exportEvents(asked string, round int) ([]exEvent, error) {
 		return nil, err
 	}
 	now := s.now()
+	every, past := exEvery.MatchString(asked), exPast.MatchString(asked)
 	var near []exEvent
 	for _, e := range all {
+		if every || past { // "all SREday London events": every edition on Luma, however old
+			if every || e.Start.Before(now) {
+				near = append(near, e)
+			}
+			continue
+		}
 		if e.Start.After(now.Add(-rc.back())) && e.Start.Before(now.Add(rc.ahead())) {
 			near = append(near, e)
 		}
@@ -193,6 +203,9 @@ func (s *Server) exportEvents(asked string, round int) ([]exEvent, error) {
 	}
 	if len(exact) == 0 {
 		return nil, fmt.Errorf("no event on Luma matches %q", asked)
+	}
+	if every || past {
+		return exact, nil // exactly these, in every round
 	}
 	first := exact[:1]
 	if g, err := s.eventGuests(exact[0].ID); err == nil && len(g) < rc.Thin && len(exact) > 1 {

@@ -121,3 +121,40 @@ func TestComposeBuildsTheList(t *testing.T) {
 		t.Fatalf("jobs: %+v", s.allJobs())
 	}
 }
+
+func TestExportEveryEdition(t *testing.T) {
+	r := newJobRig(t)
+	s := r.server()
+	if err := os.WriteFile(filepath.Join(s.dir, recipeFile), []byte(testRecipe), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.listEvents = func(string) ([]luma.Event, error) {
+		return []luma.Event{
+			{APIId: "next", Name: "SREday London 2027 Q1", StartAt: "2027-03-18T09:00:00Z"},
+			{APIId: "last", Name: "SREday London 2026 Q3", StartAt: "2026-09-24T09:00:00Z"},
+			{APIId: "old", Name: "SREday London 2023", StartAt: "2023-09-14T09:00:00Z"},
+			{APIId: "llm", Name: "LLMday London 2026 Q2", StartAt: "2026-05-14T09:00:00Z"},
+			{APIId: "nyc", Name: "SREday NYC 2026 Q2", StartAt: "2026-05-20T09:00:00Z"},
+		}, nil
+	}
+	s.getGuests = func(string, string) ([]luma.Guest, error) { return make([]luma.Guest, 9), nil }
+	for asked, want := range map[string]string{
+		"anonymized list for Acme from all SREday London events":       "next last old",
+		"anonymized list for Acme from past SREday London conferences": "last old",
+		"SREday London": "next",
+	} {
+		for round := 1; round <= 2; round++ {
+			if round == 2 && asked == "SREday London" {
+				continue
+			}
+			es, err := s.exportEvents(asked, round)
+			var ids []string
+			for _, e := range es {
+				ids = append(ids, e.ID)
+			}
+			if err != nil || strings.Join(ids, " ") != want {
+				t.Errorf("%q round %d: %v %v, want %s", asked, round, ids, err, want)
+			}
+		}
+	}
+}
