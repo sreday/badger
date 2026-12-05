@@ -753,7 +753,8 @@
            tools. What Snap is doing gets a line of its own only while
            something is going on. */
         html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
-        .top { position: relative; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; padding: 6px 12px 8px; padding-top: calc(6px + env(safe-area-inset-top));
+        /* The header scrolls away up to its second line: the progress bar stays pinned to the top of the screen (Marek 2026-12-04). */
+        .top { position: sticky; top: -54px; background: rgba(255,255,255,.96); grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; padding: 6px 12px 8px; padding-top: calc(6px + env(safe-area-inset-top));
                -webkit-backdrop-filter: none; backdrop-filter: none; }
         .top .brandmenu .apps { display: none; }
         .top .mid { display: contents; }
@@ -778,7 +779,7 @@
         .top .sheetapps { display: block; padding: 8px 2px 4px; border-top: 1px solid rgba(20,28,37,.1); }
         .top .sheetapps .apps { justify-self: stretch; width: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; }
         .top .sheetapps .apps .app { min-height: 44px; background: rgba(20,28,37,.04); }
-        @media (max-width: 380px) { .brand img { height: 38px; } .brand .bn { font-size: 1.8rem; } .top { padding-left: 10px; padding-right: 10px; } }
+        @media (max-width: 380px) { .brand img { height: 38px; } .brand .bn { font-size: 1.8rem; } .top { top: -50px; padding-left: 10px; padding-right: 10px; } }
         .menu .btn, .menu button.ghost { min-height: 44px; }
         .menu form.tok input { min-height: 44px; }
         .drop .menu .sub, .cj, .exlist .ext { font-size: .9rem; }

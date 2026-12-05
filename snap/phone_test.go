@@ -82,6 +82,7 @@ func TestPhoneCardReachesEverything(t *testing.T) {
 		"-webkit-line-clamp: 4;",                                            // a long loose end folds, the options come up
 		".top.menuopen .midmenus { display: grid; }",                        // the header's menus fold into Menu
 		".top .activity { display: flex; grid-column: 1 / -1; grid-row: 2;", // the progress bar keeps its own line under the header
+		".top { position: sticky; top: -54px;",                              // and stays pinned to the top of the screen while the rest of the header scrolls away
 		".wheel.k3 .o3 { grid-area: o3;",                                    // Other keeps its own row when there are two options
 		".wheel .other .mini { width: auto;",                                // the draft pill never covers the words being typed
 		".fixsw .switch { flex: none; min-height: 44px;",                    // the outbox switch stays on the screen
