@@ -35,7 +35,24 @@
     .col li { padding: 7px 4px; font-size: .92rem; border-bottom: 1px solid rgba(20,28,37,.06); }
     .col li:last-child { border-bottom: 0; }
     .col .none { color: var(--muted); font-size: .88rem; padding: 10px 4px; }
+    .jump { display: none; }
+    /* Phones: the lists run their full length (no box that scrolls inside the
+       page), each search field stays on top while its list goes by, and two
+       links jump to either list. */
+    @media (max-width: 720px) {
+        body { padding: 22px 14px 48px; }
+        .sub { font-size: .9rem; }
+        .dl { gap: 8px; margin: 18px 0; }
+        .dl a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; }
+        .jump { display: flex; align-items: center; margin: -8px 0 18px; }
+        .jump span { font-weight: 800; font-size: .78rem; letter-spacing: .04em; color: var(--muted); }
+        .col { padding: 16px 16px 8px; scroll-margin-top: 10px; }
+        .col input { position: sticky; top: 8px; z-index: 1; min-height: 46px; font-size: 16px; background: #fff; box-shadow: 0 6px 16px -10px rgba(20,28,37,.35); }
+        .col ul { max-height: none; overflow: visible; }
+        .col li { padding: 10px 4px; font-size: .95rem; overflow-wrap: anywhere; }
+    }
     .gone { margin-top: 18vh; padding: 36px 28px; text-align: center; font-weight: 700; font-size: 1.1rem; line-height: 1.5; }
+    @media (max-width: 720px) { .gone { margin-top: 12vh; padding: 30px 22px; } }
 </style>
 </head>
 <body>
@@ -52,14 +69,15 @@
         <a href="?dl=titles">Download job titles</a>
         <a href="?dl=companies">Download companies</a>
     </div>
+    <nav class="dl jump" aria-label="Jump to a list"><span>Jump to</span><a href="#titles">Job titles</a><a href="#companies">Companies</a></nav>
     <div class="cols" data-rows="{{.Rows}}">
-        <section class="col glass">
+        <section class="col glass" id="titles">
             <h2>Job titles <small>A to Z</small></h2>
             <input type="search" placeholder="Search job titles" aria-label="Search job titles" autocomplete="off" spellcheck="false">
             <ul>{{range .Titles}}<li>{{.}}</li>{{end}}</ul>
             <div class="none" hidden>Nothing matches.</div>
         </section>
-        <section class="col glass">
+        <section class="col glass" id="companies">
             <h2>Companies <small>A to Z</small></h2>
             <input type="search" placeholder="Search companies" aria-label="Search companies" autocomplete="off" spellcheck="false">
             <ul>{{range .Companies}}<li>{{.}}</li>{{end}}</ul>
