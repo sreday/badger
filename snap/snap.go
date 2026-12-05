@@ -238,6 +238,7 @@ func New(cfg Config) (*Server, error) {
 			return d.Format("Mon 2 Jan 2006")
 		},
 		"rules": func(by string) bool { return by == "rules" || by == "" },
+		"tabs":  func() []struct{ Key, Name string } { return categories }, // Sponsors, Speakers, Events
 	}
 	tmpls := map[string]*template.Template{}
 	for _, page := range []string{"index.html"} {

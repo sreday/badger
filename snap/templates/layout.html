@@ -709,7 +709,7 @@
         .top { position: relative; grid-template-columns: minmax(0, 1fr) auto; padding: 4px 12px 8px; gap: 6px 12px; }
         .top .mid { justify-self: stretch; min-width: 0; justify-content: flex-start; gap: 8px; margin: 0 -12px; padding: 2px 12px 4px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
         .top .mid::-webkit-scrollbar { display: none; }
-        .top .mid > *, .top .mid form > * { flex: none; }
+        .top .mid > *, .top .mid > form > * { flex: none; }
         .pillbtn { white-space: nowrap; }
         .drop .menu, .drop.claude .menu, .drop.log .menu, .drop.fixed .menu, .drop.exports .menu { width: auto; max-width: none; left: 10px; right: 10px; padding: 16px; max-height: 76vh; overflow: hidden auto; background: rgba(255,255,255,.94); }
         .activity { max-width: 200px; }
@@ -739,6 +739,114 @@
     }
     .backbtn { display: none; align-items: center; gap: 6px; margin: 0 0 14px; padding: 9px 16px 9px 12px; border-radius: 999px; font: inherit; font-weight: 800; font-size: .9rem; color: var(--ink); background: rgba(255,255,255,.8); border: 1px solid rgba(20,28,37,.14); cursor: pointer; }
     .backbtn::before { content: "\2039"; font-size: 1.3rem; line-height: .8; }
+
+    /* Move to, on a phone, also names the other tabs: the tap that stands in
+       for dragging a thread onto a tab. Elsewhere they stay away. */
+    .moveseg .tabmove { display: none; }
+    /* Phones, second pass (2026-12-04): everything within a thumb's reach,
+       every target 44px, nothing that needs a pointer to hover or drag. */
+    @media (max-width: 640px) {
+        /* Header: what Snap is doing sits beside the name, always in view;
+           the pills under it swipe and snap. */
+        .top { padding-bottom: 6px; }
+        .top .mid { scroll-snap-type: x proximity; scroll-padding: 0 12px; }
+        .top .mid > *, .top .mid > form > * { scroll-snap-align: start; }
+        .pillbtn { min-height: 44px; }
+        .pillbtn.round { width: 44px; height: 44px; }
+        .activity, .activity.busy { position: absolute; top: 9px; right: 12px; min-width: 0; max-width: calc(100% - 186px); height: 36px; padding: 0 14px; }
+        /* The menus hang under the header, full width, whatever was swiped. */
+        .drop { position: static; }
+        .drop .menu, .drop.claude .menu, .drop.log .menu, .drop.fixed .menu, .drop.exports .menu { position: absolute; top: calc(100% - 2px); left: 10px; right: 10px; transform: none;
+            max-height: 76vh; max-height: min(76vh, calc(100svh - 130px)); background: #fff; -webkit-backdrop-filter: none; backdrop-filter: none; overscroll-behavior: contain; }
+        .menu .btn, .menu button.ghost { min-height: 44px; }
+        .menu form.tok input { min-height: 44px; }
+        .drop .menu .sub, .cj, .exlist .ext { font-size: .9rem; }
+        .exlist .ext .res { font-size: .85rem; }
+        .cj .res a { display: inline-block; padding: 11px 0; margin: -6px 0; }
+        .tune li { font-size: .875rem; align-items: center; }
+        .tune li button { min-width: 44px; min-height: 44px; margin: -6px -10px -6px 0; font-size: 1.4rem; }
+        /* The outbox switch: its own corner, a full-size target, the words wrap beside it. */
+        .fixsw { align-items: flex-start; gap: 14px; margin: 2px 0 16px; }
+        .fixsw .sub { min-width: 0; }
+        .fixsw .switch { flex: none; min-height: 44px; padding: 0 2px 0 6px; }
+        .fixsw .btn { flex: none; }
+        .exlist .exbtns .btn { min-height: 44px; padding: 0 14px; font-size: .85rem; }
+        /* The list: the Draft line is one row until it is used. */
+        .compose { margin-bottom: 10px; padding: 4px 6px 4px 16px; }
+        .compose input { padding: 11px 0; }
+        .compose .inwrap { min-width: 0; flex-basis: 100%; }
+        .compose .hint { font-size: 16px; }
+        .compose .claudebtn { min-height: 44px; margin: 0 0 2px auto; }
+        .compose:not(.typed):not(:focus-within) .claudebtn { display: none; }
+        .stickybar .bar { gap: 10px; margin-bottom: 14px; }
+        .bar .viewseg { display: flex; width: 100%; }
+        .bar .viewseg a { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 6px; font-size: .875rem; }
+        .search { min-width: 0; flex-basis: 100%; }
+        .th { padding: 13px 16px; }
+        .th.on { padding: 12px 15px; }
+        .th .subj { font-size: .875rem; }
+        .th .when { font-size: .8rem; }
+        .promises .from { font-size: .8rem; }
+        /* The card. */
+        /* All threads and Quick question share the top line; "No related call" says nothing worth a line. */
+        .backbtn { float: left; min-height: 44px; margin: 0 8px 10px 0; }
+        .qqpill, .callpill { height: 44px; margin-bottom: 10px; }
+        .callpill.none { display: none; }
+        .pillrow form.move { display: none; }
+        body.reading .promises { display: none; }
+        .qhead h1 { clear: both; }
+        .detail .who { font-size: .875rem; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+        .detail .about { font-size: .875rem; }
+        .gm { width: 44px; height: 44px; }
+        .gm svg { width: 20px; height: 15px; }
+        .pillrow .pills { flex: 1 1 0; flex-wrap: nowrap; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none; padding: 8px 14px 8px 0;
+            -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent); }
+        .pillrow .pills::-webkit-scrollbar { display: none; }
+        .pillrow .pill { flex: none; scroll-snap-align: start; font-size: .8rem; }
+        .moveseg { display: flex; max-width: 100%; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; }
+        .moveseg::-webkit-scrollbar { display: none; }
+        .moveseg .lbl { flex: none; padding: 0 6px 0 12px; font-size: .7rem; }
+        .moveseg button, .moveseg .tabmove { display: inline-flex; flex: none; min-height: 44px; padding: 4px 13px; font-size: .85rem; scroll-snap-align: end; }
+        .moveseg .slide { display: none; }
+        .moveseg button.hot { color: #b91c1c; }
+        .moveseg button:active { background: rgba(248,113,113,.22); }
+        .topicmails a { flex-direction: column; gap: 0; justify-content: center; min-height: 44px; }
+        .topicmails a .s { white-space: normal; }
+        .topicmails a .m { font-size: .8rem; }
+        .exnote a { display: flex; align-items: center; min-height: 44px; margin-left: 0; }
+        .exnote form.state { display: block; margin-top: 6px; }
+        .exnote form.state button { min-height: 44px; padding: 0 16px; border-radius: 14px; font-weight: 700; font-size: .85rem; color: var(--ink); background: rgba(255,255,255,.75); border: 1px solid rgba(20,28,37,.08); }
+        /* Draft ready: the way into Gmail is the whole left of the bar. */
+        div.draft-ready { flex-wrap: wrap; gap: 4px 12px; }
+        .draft-ready a { flex: 1 1 auto; display: inline-flex; align-items: center; min-height: 44px; }
+        .draft-ready .dfail { flex-basis: 100%; order: 3; padding-bottom: 6px; }
+        .dprevbtn { min-height: 44px; }
+        .dprev { padding: 12px 12px 14px; }
+        .dprev .dhead { align-items: center; }
+        .dprev .dx, .qqx { display: grid; place-items: center; width: 44px; height: 44px; margin: -8px -8px -8px auto; }
+        .dprev textarea { min-height: 160px; max-height: 30vh; padding: 12px 14px; }
+        .dprev .dfoot { flex-wrap: wrap; }
+        .dprev .dnote { flex: 1 1 100%; order: 2; font-size: .8rem; }
+        .dfix { min-height: 44px; margin-left: auto; }
+        /* The wheel: a small ring while it only decorates, the full one when it thinks. */
+        .wheel { margin-top: 14px; }
+        .wheel:not(.busy):not(.locked) .ring { width: 64px; height: 64px; }
+        .wheel .opt b { font-size: .95rem; }
+        .wheel .opt small { font-size: .75rem; }
+        .wheel.k3 .o3 { grid-area: o3; justify-self: stretch; align-self: auto; margin-left: 0; text-align: center; }
+        .wheel .other form.morph { height: 48px; }
+        .wheel .o3.unfolded form.morph { width: 100%; height: 178px; }
+        .wheel .other textarea { padding: 13px 16px 60px; }
+        .wheel .other .mini { width: auto; min-height: 44px; padding: 0 22px; right: 8px; bottom: 8px; font-size: .9rem; }
+        /* Quick question. */
+        .qqask button, .qa .enrich { min-height: 44px; }
+        .qqtok input, .qqtok button { min-height: 44px; }
+        .qa { font-size: .9rem; }
+        .qa .src { font-size: .8rem; }
+        .qa .src a { display: block; padding: 7px 0; margin: 0; }
+        .qqwin.full .qqask textarea { min-height: 72px; }
+        input[type="password"] { font-size: 16px !important; }
+    }
 </style>
 </head>
 <body>
@@ -984,7 +1092,16 @@ function bind(root) {
         var id = (o.closest('.detail') || {}).dataset ? o.closest('.detail').dataset.id : '', key = 'snap-other-' + id;
         function saved() { try { var v = JSON.parse(localStorage.getItem(key) || 'null'); return v && Date.now() - v.at < OTHER_KEEP ? v.text : ''; } catch (e) { return ''; } }
         function keep() { try { if (ta.value) localStorage.setItem(key, JSON.stringify({text: ta.value, at: Date.now()})); else localStorage.removeItem(key); } catch (e) {} }
-        function open() { if (o.classList.contains('unfolded')) return; ta.value = saved(); o.classList.add('unfolded'); ta.tabIndex = 0; mini.tabIndex = 0; setTimeout(function () { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }, 220); }
+        function open() {
+            if (o.classList.contains('unfolded')) return;
+            ta.value = saved(); o.classList.add('unfolded'); ta.tabIndex = 0; mini.tabIndex = 0;
+            if (phone.matches) {
+                // A phone raises its keyboard only for a focus made in the tap
+                // itself; then the box, with its draft pill, is brought above it.
+                ta.focus({preventScroll: true}); ta.setSelectionRange(ta.value.length, ta.value.length);
+                setTimeout(function () { if (o.classList.contains('unfolded')) f.scrollIntoView({block: 'center', behavior: 'smooth'}); }, 480);
+            } else setTimeout(function () { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }, 220);
+        }
         function fold() { if (!o.classList.contains('unfolded')) return; keep(); o.classList.remove('unfolded'); ta.tabIndex = -1; mini.tabIndex = -1; ta.blur(); }
         o.snapFold = fold;
         o.snapExpire = function () {
@@ -1010,7 +1127,7 @@ function bind(root) {
             if (e.submitter && e.submitter.name) body.set(e.submitter.name, e.submitter.value);
             var buttons = f.querySelectorAll('button');
             buttons.forEach(function (b) { b.disabled = true; });
-            fetch(f.action, {method: 'POST', body: body, headers: {'X-Requested-With': 'fetch'}})
+            fetch((e.submitter && e.submitter.getAttribute('formaction')) || f.action, {method: 'POST', body: body, headers: {'X-Requested-With': 'fetch'}})
                 .then(function (r) { if (!r.ok) throw r; load(location.pathname + location.search, false); if (window.snapActivity) window.snapActivity(); })
                 .catch(function () {
                     delete f.dataset.busy;
@@ -1272,6 +1389,18 @@ document.querySelectorAll('.viewseg').forEach(function (seg) {
     seg.place = function () { on = seg.querySelector('a.on') || on; put(on); };
     addEventListener('resize', seg.place);
 });
+// On a phone a stray thumb must not switch on mail that sends itself: turning
+// it on asks once. Turning it off never asks.
+document.addEventListener('submit', function (e) {
+    var f = e.target;
+    if (!phone.matches || !f.matches || !f.matches('form.fixsw') || !/\/admin\/outbox$/.test(f.getAttribute('action') || '')) return;
+    var on = f.querySelector('[name=on]');
+    if (on && on.value === '1' && !confirm('Let Snap send these drafts by itself?')) e.preventDefault();
+});
+// iOS sends a tap on plain content to the page's own listeners (a tap outside
+// a menu, Other or Quick question closes it) only when something on the way
+// listens for clicks.
+[document.querySelector('header.top'), document.querySelector('main')].forEach(function (el) { if (el) el.addEventListener('click', function () {}); });
 var drops = document.querySelectorAll('details.drop');
 document.addEventListener('click', function (e) { drops.forEach(function (d) { if (!d.contains(e.target)) d.open = false; }); });
 document.addEventListener('keydown', function (e) {
@@ -1521,8 +1650,12 @@ setInterval(function () { document.querySelectorAll('.wheel .o3.other').forEach(
     // wheel"); with nothing asked yet it stays a small box under the pill.
     function cardBox(win) {
         var hr = win.closest('.qhead').getBoundingClientRect(), dr = win.closest('.detail').getBoundingClientRect(), M = 12;
+        var h = Math.max(dr.height - 2 * M, 420);
+        // A phone: no taller than what is in view (above the keyboard, when it
+        // is up), so the answers and the box to type in are seen together.
+        if (phone.matches) { M = 6; h = Math.max(Math.min(dr.height - 2 * M, (window.visualViewport ? visualViewport.height : innerHeight) - 16), 280); }
         return {top: (dr.top - hr.top + M) + 'px', right: (hr.right - dr.right + M) + 'px', left: 'auto', width: (dr.width - 2 * M) + 'px',
-            height: Math.max(dr.height - 2 * M, 420) + 'px', minHeight: '0px', borderRadius: '20px'};
+            height: h + 'px', minHeight: '0px', borderRadius: '20px'};
     }
     function unfold(win, pill) {
         var head = win.closest('.qhead'), talk = !!pill.querySelector('.n');
@@ -1548,13 +1681,22 @@ setInterval(function () { document.querySelectorAll('.wheel .o3.other').forEach(
         win.classList.add('full');
         snapMorph(win, from, cardBox(win), null, true);
     }
-    addEventListener('resize', function () {
+    function refit() {
         document.querySelectorAll('.qqwin.full:not([hidden])').forEach(function (win) {
             if (win.classList.contains('morphing')) return;
             var b = cardBox(win);
             Object.keys(b).forEach(function (k) { win.style[k] = b[k]; });
+            if (phone.matches) inView(win);
         });
-    });
+    }
+    // A phone: the window's top edge at the top of what is in view.
+    function inView(win) {
+        var vv = window.visualViewport, top = win.getBoundingClientRect().top - (vv ? vv.offsetTop : 0);
+        if (Math.abs(top - 8) > 4) window.scrollBy(0, top - 8);
+    }
+    addEventListener('resize', refit);
+    // The keyboard coming up or going changes what is in view, not the window's size.
+    if (window.visualViewport) visualViewport.addEventListener('resize', function () { if (phone.matches) refit(); });
     // ...and folds back into it.
     function fold(win) {
         if (win.hidden || win.dataset.closing) return;
@@ -1590,7 +1732,11 @@ setInterval(function () { document.querySelectorAll('.wheel .o3.other').forEach(
             unfold(win, pill);
             if (!ta.value) ta.value = kept(win);
             refresh(win);
-            setTimeout(function () { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }, 220);
+            if (phone.matches) {
+                // The keyboard comes up only for a focus made in the tap itself.
+                ta.focus({preventScroll: true}); ta.setSelectionRange(ta.value.length, ta.value.length);
+                setTimeout(function () { if (!win.hidden) { if (win.classList.contains('full')) refit(); else win.scrollIntoView({block: 'nearest'}); } }, MORPH_MS + 80);
+            } else setTimeout(function () { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }, 220);
             return;
         }
         if (e.target.closest('.qqx')) { fold(e.target.closest('.qqwin')); return; }

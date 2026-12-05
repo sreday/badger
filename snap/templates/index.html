@@ -2,7 +2,7 @@
 {{define "content"}}
 <div class="stickybar">
 {{if .CanDraft}}<form class="compose glass" method="post" action="{{.Base}}/admin/compose">
-    <span class="inwrap"><input id="brief" name="brief" maxlength="4000" aria-label="Draft something new with Claude" autocomplete="off" required><span class="hint" aria-hidden="true">Draft something new, e.g. <span class="ex">find the ClickHouse sponsorship thread and follow up with them</span></span></span>
+    <span class="inwrap"><input id="brief" name="brief" maxlength="4000" aria-label="Draft something new with Claude" autocomplete="off" enterkeyhint="send" required><span class="hint" aria-hidden="true">Draft something new, e.g. <span class="ex">find the ClickHouse sponsorship thread and follow up with them</span></span></span>
     <button class="claudebtn">Draft with Claude</button>
     <span class="cerr" role="alert" hidden></span>
 </form>{{end}}
@@ -69,7 +69,7 @@
             {{if .Priority}}<span class="pill pri-{{.Priority}}">{{.Priority}} stakes</span>{{end}}
             </div>
             <form class="state moveseg" method="post" action="{{$.Base}}/admin/thread/{{.ID}}/state"><span class="lbl">Move to</span><span class="slide" aria-hidden="true"></span>
-                {{if ne .Bucket "active"}}<button name="s" value="active">Active</button>{{end}}{{if ne .Bucket "snoozed"}}<button name="s" value="snoozed" title="Back in a week">Snoozed</button>{{end}}{{if ne .Bucket "closed"}}<button name="s" value="closed" title="Done, or nothing more will come of it">Closed</button>{{end}}
+                {{if ne .Bucket "active"}}<button name="s" value="active">Active</button>{{end}}{{if ne .Bucket "snoozed"}}<button name="s" value="snoozed" title="Back in a week">Snoozed</button>{{end}}{{if ne .Bucket "closed"}}<button name="s" value="closed" title="Done, or nothing more will come of it">Closed</button>{{end}}{{range $c := tabs}}{{if ne $r.Category $c.Key}}<button class="tabmove" name="cat" value="{{$c.Key}}" formaction="{{$.Base}}/admin/thread/{{$r.ID}}/move" title="Move to the {{$c.Name}} tab">{{$c.Name}}</button>{{end}}{{end}}
             </form>
             <form class="move" hidden method="post" action="{{$.Base}}/admin/thread/{{.ID}}/move"></form>
         </div>
@@ -123,7 +123,7 @@
             {{if $.CanDraft}}<div class="opt o3 other">
                 <form class="state morph" method="post" action="{{$.Base}}/admin/thread/{{$r.ID}}/draft">
                     <b class="lbl">Other</b>
-                    <textarea name="note" rows="3" required tabindex="-1" placeholder="What should the reply say? e.g. Offer them the Amsterdam slot instead, and a call next week."></textarea>
+                    <textarea name="note" rows="3" required tabindex="-1" enterkeyhint="send" placeholder="What should the reply say? e.g. Offer them the Amsterdam slot instead, and a call next week."></textarea>
                     <button class="mini"{{if $r.Drafting}} disabled{{end}} tabindex="-1">draft</button>
                 </form>
             </div>{{end}}
