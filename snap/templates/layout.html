@@ -760,8 +760,8 @@
         .pillbtn { min-height: 44px; }
         .menubtn { display: inline-flex; align-items: center; grid-column: 2; grid-row: 1; font-size: .9rem; padding: 10px 14px; }
         .top .mid > form > .pillbtn.round { grid-column: 3; grid-row: 1; width: 44px; height: 44px; flex: none; }
-        .top .activity { display: none; }
-        .top .activity.busy, .top .activity.done { display: flex; grid-column: 1 / -1; grid-row: 2; min-width: 0; max-width: none; height: 30px; padding: 0 14px; margin-top: -2px; }
+        /* The progress bar keeps its own line under the header, also when nothing is happening (Marek 2026-12-04). */
+        .top .activity { display: flex; grid-column: 1 / -1; grid-row: 2; min-width: 0; max-width: none; height: 30px; padding: 0 14px; margin-top: -2px; }
         .midmenus { display: none; position: absolute; z-index: 30; top: calc(60px + env(safe-area-inset-top)); left: 8px; right: 8px; padding: 12px; gap: 8px;
                     max-height: calc(100vh - 72px); max-height: calc(100dvh - 72px); overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
                     border-radius: 24px; background: rgba(255,255,255,.97); border: 1px solid rgba(255,255,255,.7);

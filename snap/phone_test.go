@@ -79,12 +79,12 @@ func TestPhoneCardReachesEverything(t *testing.T) {
 		"body:not(.reading) .detail { display: none; }", // one thing at a time: the list or the card
 		".moveseg.low { display: flex;",                 // Move to, with the tabs as taps, under the options
 		".pillrow .moveseg, .topicmails:not(.low) { display: none; }",
-		"-webkit-line-clamp: 4;",                         // a long loose end folds, the options come up
-		".top.menuopen .midmenus { display: grid; }",     // the header's menus fold into Menu
-		".top .activity { display: none; }",              // what Snap is doing takes a line only while it is doing it
-		".wheel.k3 .o3 { grid-area: o3;",                 // Other keeps its own row when there are two options
-		".wheel .other .mini { width: auto;",             // the draft pill never covers the words being typed
-		".fixsw .switch { flex: none; min-height: 44px;", // the outbox switch stays on the screen
+		"-webkit-line-clamp: 4;",                                            // a long loose end folds, the options come up
+		".top.menuopen .midmenus { display: grid; }",                        // the header's menus fold into Menu
+		".top .activity { display: flex; grid-column: 1 / -1; grid-row: 2;", // the progress bar keeps its own line under the header
+		".wheel.k3 .o3 { grid-area: o3;",                                    // Other keeps its own row when there are two options
+		".wheel .other .mini { width: auto;",                                // the draft pill never covers the words being typed
+		".fixsw .switch { flex: none; min-height: 44px;",                    // the outbox switch stays on the screen
 		`input[type="password"] { font-size: 16px`,
 	} {
 		if !strings.Contains(phone, want) {
