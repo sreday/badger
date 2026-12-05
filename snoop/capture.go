@@ -59,7 +59,7 @@ func diagText(d map[string]int) string {
 }
 
 // ExtDiagText is for the call's page.
-func (c *Call) ExtDiagText() string { return diagText(c.ExtDiag) }
+func (c Call) ExtDiagText() string { return diagText(c.ExtDiag) } // a value method: the page's template holds the call by value
 
 // extChanges says whether a post from the extension would change the call.
 // A post that changes nothing is not stored: the call's file is not

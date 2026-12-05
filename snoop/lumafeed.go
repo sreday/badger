@@ -276,6 +276,7 @@ func (s *Server) renderLuma(w http.ResponseWriter, r *http.Request, now time.Tim
 	s.render(w, "admin.html", map[string]any{
 		"Actions":      pick(open),
 		"Resolved":     pick(resolved),
+		"CanResolve":   s.CanResolve(),
 		"View":         "luma",
 		"LumaPast":     past,
 		"LumaUpcoming": upcoming,

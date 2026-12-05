@@ -153,3 +153,22 @@ func TestCaptureCount(t *testing.T) {
 		t.Error("the call's page should say the extension found no captions")
 	}
 }
+
+// The call's page shows what the extension found (it used to fail to draw:
+// the page holds the call by value).
+func TestExtensionCheckOnCallPage(t *testing.T) {
+	s := newTestServer(t)
+	end := s.now().Add(-26 * time.Hour).Truncate(time.Minute)
+	s.store.Update("c1", func(c *Call) {
+		c.Title, c.MeetingCode, c.Start, c.End, c.EventID = "Booth chat", "abc-defg-hij", end.Add(-time.Hour), end, "e1"
+		c.Organizer, c.ExtProblem, c.ExtVersion = "jane@example.com", "captions not found", "0.2.0"
+		c.ExtDiag = map[string]int{"cc_on_label": 0, "region_found": 0}
+	})
+	r := httptest.NewRequest("GET", "/admin/call/c1", nil)
+	r.SetBasicAuth("", "pw")
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, r)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Extension 0.2.0 check: <code>cc_on_label=0 region_found=0</code>") {
+		t.Errorf("the call page should show what the extension found: %d", w.Code)
+	}
+}

@@ -60,3 +60,36 @@ func TestLumaTab(t *testing.T) {
 		t.Error("upcoming Luma events should be soonest first")
 	}
 }
+
+// A recorded Luma event with a step on the board: the tab used to fail to draw.
+func TestLumaTabWithActions(t *testing.T) {
+	s := newTestServer(t)
+	start := s.now().Add(-48 * time.Hour).Truncate(time.Minute)
+	feed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, testICS, icsTime(start), icsTime(start.Add(time.Hour)), icsTime(start.Add(480*time.Hour)), icsTime(start.Add(488*time.Hour)))
+	}))
+	defer feed.Close()
+	old := LumaFeedURL
+	LumaFeedURL = feed.URL + "/?id="
+	defer func() { LumaFeedURL = old }()
+	t.Setenv("SNOOP_LUMA_CALENDARS", "cal-a")
+	s.store.Update("web", func(c *Call) {
+		c.Title, c.MeetingCode, c.Start, c.End, c.Owned, c.EventID = "Online workshop", "aaa-bbbb-ccc", start, start.Add(time.Hour), true, "e"
+		c.APILines = []Line{{At: start, Speaker: "Jane Doe", Text: "Welcome everybody to the online workshop, we will start with the agenda and then go through the examples one by one today."}}
+		c.ClaudeNotes = &Notes{Summary: "A workshop.", NextSteps: []string{"Publish the recap"}, By: "Claude", Ours: 1, Sided: true}
+		c.ClaudeRead, c.ClaudeAt = "h", start.Add(2*time.Hour)
+		c.Important = map[int]bool{0: true}
+	})
+	s.refreshLuma(s.now(), true)
+	r := httptest.NewRequest("GET", "/?view=luma", nil)
+	r.SetBasicAuth("", "pw")
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, r)
+	if w.Code != http.StatusOK {
+		t.Fatalf("the Luma tab: %d %s", w.Code, w.Body.String())
+	}
+	b := w.Body.String()
+	if !strings.Contains(b, "Publish the recap") {
+		t.Error("the Luma tab should show the recording's step on the board")
+	}
+}
