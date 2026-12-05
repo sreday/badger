@@ -1,6 +1,6 @@
 {{/* Shared head and styles of Snort, copied from Snore: every Badger tool owns its own templates. */}}
 {{define "head"}}<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" type="image/png" href="/assets/badger-favicon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -130,6 +130,44 @@
     .grid > .glass { transition: box-shadow .35s ease; }
     .grid > .glass:hover { box-shadow: inset 0 1px 0 rgba(255,255,255,.95), inset 0 -1px 0 rgba(255,255,255,.25), 0 1px 2px rgba(20,28,37,.06), 0 18px 40px -10px rgba(var(--accent-rgb), .34); }
     .mini { transition: background-color .2s, color .2s; }
+    .phoneonly { display: none; }
+
+    /* On a phone: the header is one row (the badger head and name, then the
+       two tabs), everything tappable is at least 44 px high, text is at
+       least 14 px (inputs 16 px, or iOS zooms in on focus), and the notch and
+       the home bar keep their room. Nothing here applies above 700 px. */
+    @media (max-width: 700px) {
+        .top.ext { grid-template-columns: auto minmax(0, 1fr); gap: 10px; row-gap: 0;
+                   padding: max(6px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 6px max(10px, env(safe-area-inset-left)); }
+        .top .grow { display: none; }
+        .top .brand { gap: 6px; }
+        .top .brand img { height: 44px; }
+        .top .brand .bn { font-size: 1.6rem; }
+        .top .brand .by { font-size: .68rem; }
+        .seg.big { grid-column: auto; width: 100%; margin: 0; padding: 4px; border-radius: 18px; }
+        .seg.big a { display: flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 6px; border-radius: 14px; font-size: 1.1rem; }
+        .seg.big .slide { top: 4px; bottom: 4px; border-radius: 14px; }
+
+        main { padding: 12px max(10px, env(safe-area-inset-right)) calc(96px + env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); }
+        .panel { padding: 16px 14px; margin-bottom: 12px; border-radius: 20px; }
+        .panel h2 { font-size: 1.15rem; }
+        .sub { font-size: .875rem; }
+        .phoneonly { display: block; }
+        button, .btn { min-height: 44px; }
+        .ghost, .open, .push { font-size: .9rem; padding: 10px 16px; }
+        input[type=text], input[type=url], textarea, select { font-size: 16px; min-height: 46px; }
+        input[type=file] { font: inherit; font-size: 16px; width: 100%; min-width: 0; color: var(--muted); }
+        input[type=file]::file-selector-button { font: inherit; font-weight: 700; font-size: .9rem; min-height: 44px; padding: 10px 14px; margin-right: 10px; border-radius: 14px;
+                   color: var(--ink); background: rgba(255,255,255,.75); border: 1px solid rgba(20,28,37,.08); }
+        .phase { font-size: .8rem; padding: 4px 10px; }
+        .blank { padding: 22px 10px; }
+        /* A long explanation is two lines until it is tapped. */
+        .lead.fold:not(.all) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+        /* The toast: as wide as the screen, above the home bar; the page ends with room for it. */
+        #toast { left: max(10px, env(safe-area-inset-left)); right: max(10px, env(safe-area-inset-right)); bottom: calc(12px + env(safe-area-inset-bottom));
+                 max-width: none; transform: translateY(20px); font-size: .9rem; }
+        #toast.on { transform: none; }
+    }
 {{end}}
 
 {{/* The navbar of every Snort page: the brand row only. */}}
@@ -142,6 +180,11 @@
 <script>
 document.addEventListener('DOMContentLoaded', function () {
     var still = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // On a phone a long explanation shows two lines; a tap shows all of it.
+    document.addEventListener('click', function (e) {
+        var p = e.target.closest('.lead.fold');
+        if (p && window.matchMedia && matchMedia('(max-width: 700px)').matches) p.classList.toggle('all');
+    });
     document.querySelectorAll('.seg').forEach(function (seg) {
         var slide = document.createElement('span');
         slide.className = 'slide';

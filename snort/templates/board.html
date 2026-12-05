@@ -60,6 +60,47 @@
     .log td.t { white-space: nowrap; color: var(--muted); font-weight: 600; }
     .log td.n { word-break: break-word; }
     .log a { text-decoration: underline; }
+
+    /* On a phone: the brand tabs fill the row, a refusal is read in full
+       (it wraps), the headshots sit two a row, and each log entry is a small
+       stack (when, what, then the note) instead of a three-column table. */
+    @media (max-width: 700px) {
+        .warn { font-size: .875rem; padding: 12px 14px; margin-bottom: 12px; }
+        .lead { font-size: .9rem; }
+        .drop { padding: 18px 12px; font-size: .95rem; }
+        .drop small { font-size: .875rem; }
+        .shots { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+        .shot { padding: 10px; font-size: .875rem; }
+        .shot select { padding: 8px; font-size: 16px; min-height: 46px; }
+        .shot.ask { grid-column: 1 / -1; }  /* the one that asks where it goes gets the whole row */
+        .shot.ask img { max-width: 150px; }
+        .shot a { display: inline-block; padding: 12px 0; margin: -12px 0; }
+        .shotbar { gap: 8px; }
+        .shotbar .open { flex: 1; min-height: 48px; }
+
+        .tabsrow { gap: 10px; margin-bottom: 12px; }
+        .seg.brands { display: flex; width: 100%; }
+        .seg.brands a { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 6px; font-size: .875rem; }
+        .tabsrow form { margin-left: auto; }
+        .events { gap: 10px; }
+        .ev { padding: 14px 14px 14px 20px; }
+        .ev .en { font-size: 1.05rem; }
+        .ev .en a { display: block; padding: 12px 0; margin: -12px 0; }
+        .ev .ed { font-size: .875rem; }
+        .ev .el { font-size: .875rem; gap: 6px 8px; }
+        .ev .status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
+        .ev .status a { display: inline-block; padding: 12px 4px; margin: -12px 0; }
+        .ev .phase { white-space: normal; border-radius: 12px; text-align: left; }
+        .ev .phase::before { flex: none; }
+        .ev .push { min-height: 50px; font-size: 1rem; }
+
+        .log, .log tbody { display: block; }
+        .log tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 8px; padding: 10px 0; border-top: 1px solid rgba(20,28,37,.08); }
+        .log td { padding: 0; border: 0; min-width: 0; font-size: .875rem; }
+        .log td.n { grid-column: 1 / -1; overflow-wrap: anywhere; }
+        .log .phase { white-space: normal; }
+        .log a { display: inline-block; padding: 12px 4px; margin: -12px 0; }
+    }
 </style>
 </head>
 <body>
@@ -71,7 +112,7 @@
 
     <section class="panel glass">
         <h2>Add headshots</h2>
-        <p class="lead">Drop the finished headshots. SREday, LLMday and PLATFORMday ones ("Full Name.png", 1000x1000) go to the site whose colour is behind the face; Conf42 ones go by the topic tag in their name ("Full Name_obs.png").</p>
+        <p class="lead fold">Drop the finished headshots. SREday, LLMday and PLATFORMday ones ("Full Name.png", 1000x1000) go to the site whose colour is behind the face; Conf42 ones go by the topic tag in their name ("Full Name_obs.png").</p>
         <label class="drop" id="drop">Drop headshots here, or click to pick them<small>PNG, up to 5 MB each</small><input type="file" id="pick" accept="image/png" multiple hidden></label>
         <div class="shots" id="shots"></div>
         <div class="shotbar" id="shotbar" hidden><button type="button" class="ghost" id="clear">Clear</button><button type="button" class="open" id="add">Add headshots</button></div>
@@ -172,7 +213,7 @@
     var waiting = {};
     var names = { sreday: 'SREday', llmday: 'LLMday', platformday: 'PLATFORMday', conf42: 'Conf42' };
     function card(s) {
-        var cls = 'shot' + (s.brand ? ' b-' + s.brand : '') + (s.brand === 'conf42' ? ' wide' : '');
+        var cls = 'shot' + (s.brand ? ' b-' + s.brand : '') + (s.brand === 'conf42' ? ' wide' : '') + (!s.brand && !s.error && !s.done && s.choices ? ' ask' : '');
         var h = '<div class="' + cls + '" data-id="' + esc(s.id) + '">';
         if (!s.error || waiting[s.id]) h += '<img src="shot/' + encodeURIComponent(s.id) + '" alt="">';
         h += '<div class="fn">' + esc(s.name || s.upload) + '</div>';
