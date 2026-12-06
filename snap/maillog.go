@@ -58,10 +58,22 @@ var mailOutcomes = map[string]bool{"sent": true, "test": true, "dry": true, "ski
 
 // mailFlowNames: how a flow is called in the menu; an unknown flow shows its key.
 var mailFlowNames = map[string]string{
-	"deckdump-remind":  "Deck dump reminder",
-	"deckdump-receipt": "Deck dump receipt",
-	"noshow":           "Message after an empty call",
-	"waiting":          "Form's waiting draft",
+	"deckdump-remind":    "Deck dump reminder",
+	"deckdump-receipt":   "Deck dump receipt",
+	"noshow":             "Message after an empty call",
+	"fix-heart":          "Heart after a lineup fix",
+	"lead-csv":           "Lead list email (Snout)",
+	"onboarding":         "Speaker onboarding",
+	"sponsor-onboarding": "Sponsor onboarding",
+	"invitation":         "Speaker invitation",
+	"communityhero":      "Community Hero sign-up",
+	"lead-form":          "Lead form reply",
+	"fasttrack":          "Fast track notification",
+	"waitlist":           "Waitlist notification",
+	"redflag":            "Red flag alert",
+	"conf42-credits":     "Conf42 factory: Descript credits",
+	"conf42-feedback":    "Conf42 recorder feedback",
+	"waiting":            "Form's waiting draft",
 }
 
 // MailEntry is one automated mail, or one try at one.
@@ -129,6 +141,16 @@ func mailClean(v string, max int) string {
 	return v
 }
 
+// mailSearch: a Gmail search for the link. A Message-ID looks like an
+// address but names no one, so "rfc822msgid:<id>" is kept whole.
+func mailSearch(v string) string {
+	v = strings.TrimSpace(v)
+	if strings.HasPrefix(v, "rfc822msgid:") && len(v) <= 200 && !strings.ContainsAny(v, " \t\r\n\"<>") {
+		return v
+	}
+	return mailClean(v, 200)
+}
+
 // mailURL keeps a link only when it is plain https.
 func mailURL(v string) string {
 	v = strings.TrimSpace(v)
@@ -165,7 +187,7 @@ func (s *Server) handleMailReport(w http.ResponseWriter, r *http.Request) {
 	e.Subject = mailClean(e.Subject, 200)
 	e.Reason = mailClean(e.Reason, 300)
 	e.Note = mailClean(e.Note, 1000)
-	e.Search = mailClean(e.Search, 200)
+	e.Search = mailSearch(e.Search)
 	e.Run = mailURL(e.Run)
 	if !mailIDRe.MatchString(e.Thread) {
 		e.Thread = ""
@@ -182,6 +204,26 @@ func (s *Server) handleMailReport(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Write([]byte(`{"ok":true}`))
+}
+
+// LogMail records mail sent by Snap or by the server around it (Snout's
+// lead lists): the same cleaning as a report over the API.
+func (s *Server) LogMail(e MailEntry) {
+	if s == nil {
+		return
+	}
+	e.At = s.now().UTC()
+	e.Flow = strings.ToLower(e.Flow)
+	if !mailFlowRe.MatchString(e.Flow) || !mailOutcomes[e.Outcome] {
+		return
+	}
+	e.Source, e.Brand, e.Event = mailClean(e.Source, 40), mailClean(e.Brand, 40), mailClean(e.Event, 120)
+	e.Subject, e.Reason, e.Note = mailClean(e.Subject, 200), mailClean(e.Reason, 300), mailClean(e.Note, 1000)
+	e.Search, e.Run = mailSearch(e.Search), mailURL(e.Run)
+	if !mailIDRe.MatchString(e.Thread) {
+		e.Thread = ""
+	}
+	s.recordMail(e)
 }
 
 // recordMail keeps one report. False when the day's stop is reached.

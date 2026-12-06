@@ -1353,9 +1353,15 @@ func (s *Server) emailCSV(sp *Sponsor, to, cc, link string) error {
 			m.References += " " + cur.MailLast
 		}
 	}
+	entry := snap.MailEntry{Flow: "lead-csv", Source: "snout", Event: sp.EventName, Recipients: 1 + len(ccs), Subject: m.Subject,
+		Search: "rfc822msgid:" + strings.Trim(m.MessageID, "<>")}
 	if err := s.mail(m); err != nil {
+		entry.Outcome, entry.Reason = "failed", err.Error()
+		s.snap.LogMail(entry)
 		return err
 	}
+	entry.Outcome = "sent"
+	s.snap.LogMail(entry)
 	if err := s.store.SetMailThread(sp.Token, root, m.MessageID); err != nil {
 		log.Printf("Saving mail thread for %s: %v", sp.Name, err)
 	}

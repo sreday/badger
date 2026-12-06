@@ -101,3 +101,19 @@ func TestMailLogShowsOutbox(t *testing.T) {
 		t.Fatalf("page: %d", rec.Code)
 	}
 }
+
+// Mail Snap or Snout sends itself goes in the same log, cleaned the same way.
+func TestLogMailInProcess(t *testing.T) {
+	now := time.Date(2026, 12, 5, 12, 5, 0, 0, time.UTC)
+	s := mailRig(t, now)
+	s.LogMail(MailEntry{Flow: "lead-csv", Source: "snout", Event: "Test Event", Outcome: "failed", Recipients: 2,
+		Reason: "550 no such user x@example.com", Search: "rfc822msgid:abc.123@smtp.example.com"})
+	s.LogMail(MailEntry{Flow: "fix-heart", Source: "snap", Outcome: "sent", Recipients: 1, Thread: "t9"})
+	var nilServer *Server
+	nilServer.LogMail(MailEntry{Flow: "lead-csv", Outcome: "sent"}) // Snout without Snap
+	rows := s.mailRows(now)
+	if len(rows) != 2 || rows[0].Class != "failed" || strings.Contains(rows[0].Result, "x@example.com") || rows[1].Flow != "Heart after a lineup fix" ||
+		!strings.HasSuffix(rows[0].Link, "#search/rfc822msgid:abc.123@smtp.example.com") {
+		t.Fatalf("rows: %+v", rows)
+	}
+}

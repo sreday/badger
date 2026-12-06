@@ -361,13 +361,13 @@ func (s *Server) fixRecord(e FixEntry) {
 // heart, the thread is marked read and its card closes.
 func (s *Server) fixFinish(thread string, asker Asker) {
 	s.mu.Lock()
-	n, done, all, reacted, heart := 0, true, false, false, ""
+	n, done, all, reacted, heart, eventID := 0, true, false, false, "", ""
 	for _, e := range s.fixes.Log {
 		if e.Thread != thread || e.AskMsg != asker.MessageID {
 			continue
 		}
 		n++
-		heart = brandHeart(e.EventID) // the latest fix's brand
+		heart, eventID = brandHeart(e.EventID), e.EventID // the latest fix's brand
 		done = done && e.complete()
 		all = e.All // the latest read's word
 		reacted = reacted || e.Reacted
@@ -376,11 +376,14 @@ func (s *Server) fixFinish(thread string, asker Asker) {
 	if n == 0 || !done || !all || reacted {
 		return
 	}
+	brand, _, _ := strings.Cut(eventID, "/")
 	if err := s.gmail.React(s.cfg.Account, asker, heart); err != nil {
 		log.Printf("Snap fixes: the heart was not sent: %s", errShort(err))
+		s.LogMail(MailEntry{Flow: "fix-heart", Source: "snap", Brand: brand, Outcome: "failed", Recipients: 1, Thread: thread, Reason: errShort(err)})
 		s.fixMark(thread, asker.MessageID, func(e *FixEntry) { e.Note = "Done, but the heart could not be sent: " + errShort(err) })
 		return
 	}
+	s.LogMail(MailEntry{Flow: "fix-heart", Source: "snap", Brand: brand, Outcome: "sent", Recipients: 1, Thread: thread, Subject: asker.Subject})
 	read := s.gmail.MarkRead(thread) == nil
 	s.fixMark(thread, asker.MessageID, func(e *FixEntry) { e.Reacted, e.Read, e.Note, e.Emoji = true, read, "", heart })
 	now := s.now()
