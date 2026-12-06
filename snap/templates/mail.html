@@ -1,0 +1,48 @@
+{{define "mail.html"}}<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="300">
+<title>Snap - mail</title>
+<style>
+  body { font: 13px/1.4 system-ui, sans-serif; margin: 16px; color: #111; background: #fff; }
+  h2 { font-size: 12px; margin: 18px 0 4px; text-transform: uppercase; color: #555; }
+  .bar { font-size: 12px; color: #777; } .bar a { color: #00c; margin-right: 8px; text-decoration: none; } .bar a.on { font-weight: bold; color: #111; }
+  .al { display: flex; align-items: center; gap: 8px; padding: 5px 8px; margin: 3px 0; border-left: 4px solid #d00; background: #fee; }
+  .al.amber { border-color: #e90; background: #fff6e0; }
+  .al span { flex: 1; } .al a { color: #00c; text-decoration: none; }
+  .al form { margin: 0; } .al button { font: inherit; font-size: 11px; padding: 1px 6px; cursor: pointer; }
+  .ok { padding: 5px 8px; border-left: 4px solid #2a2; background: #efe; }
+  .g { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 900px) { .g { grid-template-columns: 1fr; } }
+  svg { width: 100%; border: 1px solid #ddd; display: block; } svg.nb { border: 0; }
+  svg text { font: 10px system-ui; fill: #666; }
+  .key { font-size: 11px; color: #555; } .key i { display: inline-block; width: 9px; height: 9px; margin: 0 3px 0 10px; }
+  table { border-collapse: collapse; font-size: 12px; } td { padding: 1px 6px 1px 0; vertical-align: middle; }
+  table.hb { width: 100%; } table.hb td:first-child { width: 230px; white-space: nowrap; }
+  .fl td:first-child { width: 170px; } .n { text-align: right; color: #555; }
+  .ax { display: flex; justify-content: space-between; color: #888; font-size: 10px; }
+  .none { color: #888; }
+  .s-missed, .s-failed { color: #d00; font-weight: bold; } .s-late { color: #b70; font-weight: bold; } .s-waiting { color: #36c; }
+  .due td { padding: 2px 10px 2px 0; border-bottom: 1px solid #f0f0f0; } .due a { color: #00c; }
+</style></head><body>
+<div class="bar"><a href="{{.Base}}/">&larr; Snap</a>{{range .Ranges}}<a href="?d={{.}}"{{if eq . $.Days}} class="on"{{end}}>{{if eq . 1}}24h{{else}}{{.}}d{{end}}</a>{{end}} · {{.Now}}</div>
+
+<h2>Alerts</h2>
+{{range .Alerts}}<div class="al {{.Level}}"><span>{{.Text}}</span>{{if .Link}}<a href="{{.Link}}" target="_blank" rel="noopener">open</a>{{end}}<form method="post" action="{{$.Base}}/admin/mail/ack"><input type="hidden" name="key" value="{{.Key}}"><button>handled</button></form></div>{{else}}<div class="ok">all good</div>{{end}}
+
+<div class="g">
+  <div><h2>Due vs done / day</h2>{{.Due}}
+    <div class="key"><i style="background:#2a2"></i>on time<i style="background:#e90"></i>late<i style="background:#bbb"></i>not needed<i style="background:#d00"></i>missed / failed</div></div>
+  <div><h2>Sent vs failed / day</h2>{{.Sent}}
+    <div class="key"><i style="background:#36c"></i>sent<i style="background:#d00"></i>failed</div></div>
+  <div><h2>Delay after due</h2>{{.Delay}}
+    <div class="key">green band = send window · x = never sent</div></div>
+  <div><h2>Sent / day by flow</h2>{{.Flows}}</div>
+</div>
+
+<h2>Check-ins, 48h</h2>
+{{.Checks}}
+
+<h2>Due</h2>
+{{if .DueRows}}<table class="due">{{range .DueRows}}<tr><td>{{.Due}}</td><td>{{.Flow}}</td><td>{{.Event}}</td><td class="s-{{.State}}">{{.Word}}</td><td>{{.Note}}{{if .Run}} <a href="{{.Run}}" target="_blank" rel="noopener">run</a>{{end}}</td></tr>{{end}}</table>{{else}}<p class="none">nothing due</p>{{end}}
+{{if .Trigs}}<h2>Snap started the reminder</h2><table class="due">{{range .Trigs}}<tr><td>{{.Source}}</td><td>{{.When}}</td><td{{if .Bad}} class="s-failed"{{end}}>{{.Result}}</td></tr>{{end}}</table>{{end}}
+</body></html>{{end}}

@@ -319,6 +319,17 @@ func Repos() []string {
 	return defaultSiteRepos
 }
 
+// TokenFor: the GitHub key Snort keeps for one owner (SNORT_GITHUB_TOKENS
+// "owner=token,..."), else SITES_GITHUB_TOKEN; "" when there is none.
+func TokenFor(owner string) string {
+	for _, kv := range strings.Split(os.Getenv("SNORT_GITHUB_TOKENS"), ",") {
+		if o, t, ok := strings.Cut(kv, "="); ok && strings.EqualFold(strings.TrimSpace(o), owner) && strings.TrimSpace(t) != "" {
+			return strings.TrimSpace(t)
+		}
+	}
+	return strings.TrimSpace(os.Getenv("SITES_GITHUB_TOKEN"))
+}
+
 // readToken: a GitHub key for reading, from SITES_GITHUB_TOKEN or the first
 // of Snort's site keys (SNORT_GITHUB_TOKENS="owner=token,...").
 func readToken() string {

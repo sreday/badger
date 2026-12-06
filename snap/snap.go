@@ -162,6 +162,8 @@ type Server struct {
 	token   string // the routine's bearer token
 	dir     string
 
+	dispatchFn func(repo, workflow string) (int, error) // tests: instead of GitHub (maildue.go)
+
 	kick   chan struct{}
 	syncMu sync.Mutex
 
@@ -251,6 +253,10 @@ func New(cfg Config) (*Server, error) {
 			return nil, fmt.Errorf("parsing template %s: %w", page, err)
 		}
 		tmpls[page] = t
+	}
+	// The mail dashboard stands alone too: plain on purpose (maildash.go).
+	if tmpls["mail.html"], err = template.New("mail").ParseFS(templateFS, "templates/mail.html"); err != nil {
+		return nil, fmt.Errorf("parsing template mail.html: %w", err)
 	}
 	// The sponsor's page stands alone: none of Snap's own layout reaches it.
 	if tmpls["export.html"], err = template.New("export").ParseFS(templateFS, "templates/export.html"); err != nil {
@@ -380,6 +386,7 @@ func loadToken(path string) (string, error) {
 // Start begins the hourly Gmail sync; the first one a minute after start.
 func (s *Server) Start() {
 	go s.keepRecentDrafts()
+	s.startMailTicks() // what was due, quiet jobs started again (maildue.go)
 	s.kickJobs() // draft jobs a restart interrupted carry on (jobs.go)
 	go func() {
 		timer := time.NewTimer(time.Minute)
@@ -1014,6 +1021,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /linkhealth", s.handleLinkHealth) // counts only, for the uptime check (export.go)
 	mux.HandleFunc("GET /{secret}", web.Private(s.handleExportPage)) // a sponsor's anonymized list (export.go)
 	mux.HandleFunc("POST /api/mail", s.handleMailReport) // its own write-only key (maillog.go)
+	mux.HandleFunc("GET /admin/mail", s.requireAdmin(s.handleMailDash))   // the mail dashboard (maildash.go)
+	mux.HandleFunc("POST /admin/mail/ack", s.requireAdmin(s.handleMailAck)) // an alert handled (maildue.go)
 	mux.HandleFunc("GET /api/queue", s.requireToken(s.handleQueue))
 	mux.HandleFunc("POST /api/answers", s.requireToken(s.handleAnswers))
 	mux.HandleFunc("GET /api/qa", s.requireToken(s.handleQAQueue))
@@ -1326,6 +1335,7 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		"OutboxOn":   s.OutboxOn(),
 		"Mail":       s.mailRows(now),
 		"Flows":      s.flowRows(now),
+		"Alerts":     s.mailAlerts(now),
 	})
 }
 

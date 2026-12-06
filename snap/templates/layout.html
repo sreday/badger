@@ -130,6 +130,15 @@
     /* The navbar's Log: Claude's drafts of the last 7 days. */
     .drop.log .menu, .drop.fixed .menu { width: 520px; max-height: min(70vh, 560px); overflow-y: auto; }
     .loglist { display: grid; gap: 12px; }
+    /* Log: Claude's drafts | Automated mail | Both (Marek 2026-12-06), kept per browser. */
+    .logsec { display: grid; gap: 10px; }
+    .logsec[hidden] { display: none; }
+    .logseg { justify-self: start; }
+    .logseg a { padding: 6px 14px; font-size: .8rem; cursor: pointer; }
+    .logseg a.on { background: linear-gradient(135deg, #7a4fb0, var(--accent)); }
+    .mailalerts { display: grid; gap: 8px; padding: 12px 14px; border-radius: 16px; background: #fef2f2; border: 1px solid #fecaca; }
+    .mailalerts .brief { color: #7f1d1d; }
+    .pillbtn .alertn { margin-left: 2px; padding: 0 7px; border-radius: 999px; background: #dc2626; color: #fff; font-size: .72rem; font-weight: 800; }
     .cj { display: flex; align-items: flex-start; gap: 10px; font-size: .86rem; color: var(--muted); min-width: 0; }
     .cj .dot { flex: none; width: 8px; height: 8px; margin-top: 7px; border-radius: 50%; background: #9aa4b2; }
     .cj.working .dot { background: var(--accent); animation: cjpulse 1.2s ease-in-out infinite; }
@@ -940,8 +949,10 @@
             </div>
         </details>
         <details class="drop log">
-            <summary class="pillbtn">Log</summary>
+            <summary class="pillbtn">Log{{with .Alerts}}<span class="n alertn" title="Automated mail that needs a look">{{len .}}</span>{{end}}</summary>
             <div class="menu glass">
+                <div class="viewseg logseg ready" role="tablist"><a data-v="drafts">Claude's drafts</a><a data-v="auto">Automated mail</a><a data-v="both">Both</a></div>
+                <div class="logsec" data-k="drafts">
                 <h2>Claude's drafts, last 7 days</h2>
                 <form class="fixsw" method="post" action="{{.Base}}/admin/outbox"><input type="hidden" name="on" value="{{if not .OutboxOn}}1{{end}}"><span class="sub">{{if .OutboxOn}}Sending by itself is on: a draft made to go out by itself is sent after its wait, at most three a day, if every check passes.{{else}}Sending by itself is off: every draft stays a draft until you send it.{{end}}</span><button class="switch{{if .OutboxOn}} on{{end}}" title="Mail Snap sends by itself"><span class="knob"></span>{{if .OutboxOn}}On{{else}}Off{{end}}</button></form>
                 {{if .Log}}<div class="loglist">{{range .Log}}
@@ -950,7 +961,10 @@
                     <div class="cjt"><span class="brief">{{.Brief}}</span>
                     <span class="res">{{when .At}} · {{if .Working}}Claude is on it…{{else if .Missing}}{{if .Why}}{{.Why}}{{else}}No draft came back, check the run on claude.ai/code{{end}}{{else}}Draft ready{{if .Result}}: {{.Result}}{{end}} · <a href="{{.Link}}" target="_blank" rel="noopener">Open in Gmail</a>{{end}}</span></div>
                 </div>{{end}}</div>{{else}}<div class="sub">Nothing yet. Drafts you ask Claude for show up here for a week.</div>{{end}}
+                </div>
+                <div class="logsec" data-k="auto">
                 <h2>Automated mail, last 14 days</h2>
+                {{if .Alerts}}<div class="mailalerts">{{range .Alerts}}<div class="cj failed"><span class="dot"></span><div class="cjt"><span class="brief">{{.Text}}</span>{{if .Link}}<span class="res"><a href="{{.Link}}" target="_blank" rel="noopener">Open</a></span>{{end}}</div></div>{{end}}</div>{{end}}
                 {{if .Flows}}<div class="loglist flows">{{range .Flows}}
                 <div class="cj{{if .Silent}} failed{{else}} done{{end}}">
                     <span class="dot"></span>
@@ -964,6 +978,8 @@
                     <span class="res">{{when .At}} · {{.Result}}{{if .Link}} · <a href="{{.Link}}" target="_blank" rel="noopener">Open in Gmail</a>{{end}}{{if .Run}} · <a href="{{.Run}}" target="_blank" rel="noopener">The run</a>{{end}}</span>
                     {{if .Note}}<span class="res">{{.Note}}</span>{{end}}</div>
                 </div>{{end}}</div>{{else}}<div class="sub">Nothing yet. Every email that goes out by itself (the Deck dump reminder, Snap's own sends) is listed here, with what happened and why.</div>{{end}}
+                <a class="ghost btn" href="{{.Base}}/admin/mail">Open the mail dashboard</a>
+                </div>
             </div>
         </details>
         <details class="drop fixed">
@@ -1004,6 +1020,20 @@
     {{template "content" .}}
 </main>
 <script>
+// Log: Claude's drafts | Automated mail | Both, remembered on this browser.
+function logView(v) {
+    var menu = document.querySelector('.drop.log .menu');
+    if (!menu) return;
+    try { if (v) localStorage.setItem('snapLog', v); else v = localStorage.getItem('snapLog'); } catch (e) {}
+    if (v !== 'drafts' && v !== 'auto' && v !== 'both') v = 'both';
+    menu.querySelectorAll('.logseg a').forEach(function (a) { a.classList.toggle('on', a.dataset.v === v); });
+    menu.querySelectorAll('.logsec').forEach(function (sec) { sec.hidden = !(v === 'both' || sec.dataset.k === v); });
+}
+document.addEventListener('click', function (e) {
+    var a = e.target.closest && e.target.closest('.logseg a');
+    if (a) { e.preventDefault(); logView(a.dataset.v); }
+});
+logView();
 // Exports: Copy link.
 document.addEventListener('click', function (e) {
     var b = e.target.closest && e.target.closest('.excopy');
@@ -1281,7 +1311,9 @@ function load(url, push, quiet) {
             d.querySelectorAll('form.bar input[type=hidden]').forEach(function (h) { bar.prepend(h); });
             bar.querySelectorAll('.viewseg').forEach(function (seg) { if (seg.place) seg.place(); });
             var lm = document.querySelector('.drop.log .menu'), nm = d.querySelector('.drop.log .menu');
-            if (lm && nm) lm.innerHTML = nm.innerHTML;
+            if (lm && nm) { lm.innerHTML = nm.innerHTML; logView(); }
+            var ls = document.querySelector('.drop.log summary'), ns = d.querySelector('.drop.log summary');
+            if (ls && ns) ls.innerHTML = ns.innerHTML;
             var fm = document.querySelector('.drop.fixed .menu'), fn = d.querySelector('.drop.fixed .menu');
             if (fm && fn) fm.innerHTML = fn.innerHTML;
             settle();

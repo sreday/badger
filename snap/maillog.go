@@ -92,6 +92,7 @@ type MailEntry struct {
 	Search     string    `json:"gmail_search,omitempty"`
 	Run        string    `json:"run,omitempty"` // the GitHub run (or other page) that did it
 	Every      int       `json:"every,omitempty"`
+	Key        string    `json:"key,omitempty"` // what it was due for: the event folder (maildue.go)
 }
 
 // mailFlow: the last report of one flow from one source.
@@ -110,6 +111,15 @@ type mailLog struct {
 	flows map[string]mailFlow // flow|source -> last report
 	day   string
 	n     int // reports today
+
+	// Kept in memory so a page never reads the files again (maildue.go).
+	lines  []MailEntry            // mail.jsonl, the last mailKeep
+	checks map[string][]time.Time // flow|source -> report times, the last checkKeep
+	nCheck int                    // check-ins appended since the file was last compacted
+	due    map[string]*dueItem    // what had to go out (dueledger.json)
+	trig   map[string]trigState   // repo -> Snap's last start of its reminder (triggers.json)
+	acks   map[string]time.Time   // alerts Mark marked as handled (mailacks.json)
+	outbox outboxCache
 }
 
 func (s *Server) loadMailLog() error {
@@ -123,6 +133,7 @@ func (s *Server) loadMailLog() error {
 	if data, err := os.ReadFile(filepath.Join(s.dir, "mailflows.json")); err == nil {
 		json.Unmarshal(data, &m.flows)
 	}
+	s.loadMailMemory()
 	return nil
 }
 
@@ -198,6 +209,9 @@ func (s *Server) handleMailReport(w http.ResponseWriter, r *http.Request) {
 	if e.Every < 0 || e.Every > 31*24*3600 {
 		e.Every = 0
 	}
+	if !dueKeyRe.MatchString(e.Key) {
+		e.Key = ""
+	}
 	if !s.recordMail(e) {
 		http.Error(w, "too many reports today", http.StatusTooManyRequests)
 		return
@@ -223,6 +237,9 @@ func (s *Server) LogMail(e MailEntry) {
 	if !mailIDRe.MatchString(e.Thread) {
 		e.Thread = ""
 	}
+	if !dueKeyRe.MatchString(e.Key) {
+		e.Key = ""
+	}
 	s.recordMail(e)
 }
 
@@ -244,9 +261,12 @@ func (s *Server) recordMail(e MailEntry) bool {
 	}
 	m.flows[e.Flow+"|"+e.Source] = mailFlow{Flow: e.Flow, Source: e.Source, Last: e.At, Outcome: e.Outcome, Every: e.Every, Run: e.Run}
 	writeJSON(s.dir, "mailflows.json", m.flows)
+	s.noteCheckin(e.Flow+"|"+e.Source, e.At)
+	s.resolveDue(e)
 	if e.Outcome == "checked" {
 		return true
 	}
+	m.lines = append(m.lines, e)
 	line, _ := json.Marshal(e)
 	if f, err := os.OpenFile(filepath.Join(s.dir, "mail.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
 		f.Write(append(line, '\n'))
@@ -284,36 +304,9 @@ type FlowRow struct {
 // automatic sends (outbox.jsonl) among them.
 func (s *Server) mailRows(now time.Time) []MailRow {
 	var out []MailRow
-	readLines(filepath.Join(s.dir, "mail.jsonl"), func(b []byte) {
-		var e MailEntry
-		if json.Unmarshal(b, &e) != nil || now.Sub(e.At) > mailWindow {
-			return
-		}
+	for _, e := range s.mailEntries(now, mailWindow) {
 		out = append(out, s.mailRow(e))
-	})
-	readLines(filepath.Join(s.dir, "outbox.jsonl"), func(b []byte) {
-		var o struct {
-			At       time.Time `json:"at"`
-			Path     string    `json:"path"`
-			Thread   string    `json:"thread"`
-			Decision string    `json:"decision"`
-			Rule     string    `json:"rule"`
-		}
-		if json.Unmarshal(b, &o) != nil || now.Sub(o.At) > mailWindow {
-			return
-		}
-		e := MailEntry{At: o.At, Flow: o.Path, Source: "snap", Thread: o.Thread, Outcome: "skipped", Reason: o.Rule}
-		switch o.Decision {
-		case "sent":
-			e.Outcome, e.Reason = "sent", ""
-		case "held", "refused":
-			e.Outcome = "held"
-			if o.Rule == "failed" {
-				e.Outcome = "failed"
-			}
-		}
-		out = append(out, s.mailRow(e))
-	})
+	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].At.After(out[j].At) })
 	if len(out) > mailMaxShown {
 		out = out[:mailMaxShown]
