@@ -971,7 +971,7 @@
                 <div class="cj{{if .Silent}} failed{{else}} done{{end}}">
                     <span class="dot"></span>
                     <div class="cjt"><span class="brief">{{.Name}}</span>
-                    <span class="res">{{if .Silent}}Silent since {{when .Last}}: its job has stopped reporting{{else}}Last heard from {{when .Last}}{{end}}{{if .Sources}} · {{.Sources}}{{end}}</span></div>
+                    <span class="res">{{if .Silent}}No report from {{.Quiet}} · last heard from any {{when .Last}}{{else}}Last heard from {{when .Last}}{{if .Sources}} · {{.Sources}}{{end}}{{end}}</span></div>
                 </div>{{end}}</div>{{end}}
                 {{if .Mail}}<div class="loglist">{{range .Mail}}
                 <div class="cj {{.Class}}">

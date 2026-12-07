@@ -430,18 +430,31 @@ func (s *Server) mailAlerts(now time.Time) []MailAlert {
 		}
 		out = append(out, MailAlert{Key: it.Key, Level: "red", Text: t, Link: link})
 	}
+	// One line per reason, naming the repos it hits.
+	var reasons []string
+	byReason := map[string][]string{}
 	for _, repo := range s.cfg.Repos {
 		ts, ok := m.trig[repo]
 		if ok && ts.Err != "" && now.Sub(ts.At) < 3*time.Hour {
-			out = append(out, MailAlert{Key: "trig/" + repo + "/" + ts.At.Format("2006010215"), Level: "red",
-				Text: fmt.Sprintf("CAN'T START · %s job in %s · %s", mailFlowName(remindFlow), remindSource(repo), ts.Err)})
+			why := ts.Err
+			if ts.Code == 403 {
+				why = "GitHub refused (403): the GitHub key needs Actions: Read and write"
+			}
+			if byReason[why] == nil {
+				reasons = append(reasons, why)
+			}
+			byReason[why] = append(byReason[why], remindSource(repo))
 		}
+	}
+	for _, why := range reasons {
+		out = append(out, MailAlert{Key: "trig/" + why + "/" + now.Format("2006010215"), Level: "red",
+			Text: fmt.Sprintf("CAN'T START · %s job in %s · %s", mailFlowName(remindFlow), strings.Join(byReason[why], ", "), why)})
 	}
 	m.mu.Unlock()
 	for _, f := range s.flowRows(now) {
-		if f.Silent && !acked("quiet/"+f.Name+"/"+f.Last.Format("20060102")) {
-			out = append(out, MailAlert{Key: "quiet/" + f.Name + "/" + f.Last.Format("20060102"), Level: "red",
-				Text: fmt.Sprintf("QUIET %s · %s · %s", agoShort(now.Sub(f.Last)), f.Name, f.Sources)})
+		if k := "quiet/" + f.Name + "/" + f.QuietAt.Format("20060102"); f.Silent && !acked(k) {
+			out = append(out, MailAlert{Key: k, Level: "red",
+				Text: fmt.Sprintf("QUIET · %s · no report from %s", f.Name, f.Quiet)})
 		}
 	}
 	for _, e := range s.mailEntries(now, failedAlert) {

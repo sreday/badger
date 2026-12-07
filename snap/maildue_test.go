@@ -187,3 +187,24 @@ func TestMailLinesInMemory(t *testing.T) {
 		t.Fatal("lines or check-ins lost on restart")
 	}
 }
+
+// One quiet repo among fresh ones: the alert names that repo and its silence,
+// not the newest report of the flow.
+func TestQuietNamesOnlyQuietSources(t *testing.T) {
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	s := dueRig(t, now)
+	s.now = func() time.Time { return now.Add(-8 * time.Hour) }
+	report(t, s, `{"flow":"deckdump-remind","source":"sreday","outcome":"checked","every":3600}`)
+	s.now = func() time.Time { return now.Add(-9 * time.Minute) }
+	report(t, s, `{"flow":"deckdump-remind","source":"pec","outcome":"checked","every":3600}`)
+	s.now = func() time.Time { return now }
+	var q []string
+	for _, a := range s.mailAlerts(now) {
+		if strings.HasPrefix(a.Text, "QUIET") {
+			q = append(q, a.Text)
+		}
+	}
+	if len(q) != 1 || !strings.Contains(q[0], "no report from sreday 8h") || strings.Contains(q[0], "pec") {
+		t.Fatalf("quiet: %v", q)
+	}
+}

@@ -298,6 +298,8 @@ type FlowRow struct {
 	Last    time.Time
 	Silent  bool // overdue by its own interval
 	Outcome string
+	Quiet   string    // the quiet sources only, "sreday 8h, llmday 6h"
+	QuietAt time.Time // the oldest last report among them
 }
 
 // mailRows: the reports of the last two weeks, newest first, with Snap's own
@@ -359,6 +361,7 @@ func (s *Server) flowRows(now time.Time) []FlowRow {
 	m.mu.Lock()
 	byFlow := map[string]*FlowRow{}
 	srcs := map[string][]string{}
+	quiet := map[string][]string{}
 	for _, f := range m.flows {
 		fr := byFlow[f.Flow]
 		if fr == nil {
@@ -371,6 +374,14 @@ func (s *Server) flowRows(now time.Time) []FlowRow {
 		// One quiet source is enough to look at: each repo runs its own cron.
 		if f.Every > 0 && now.Sub(f.Last) > 2*time.Duration(f.Every)*time.Second+10*time.Minute {
 			fr.Silent = true
+			if fr.QuietAt.IsZero() || f.Last.Before(fr.QuietAt) {
+				fr.QuietAt = f.Last
+			}
+			name := f.Source
+			if name == "" {
+				name = f.Flow
+			}
+			quiet[f.Flow] = append(quiet[f.Flow], name+" "+agoShort(now.Sub(f.Last)))
 		}
 		if f.Source != "" {
 			srcs[f.Flow] = append(srcs[f.Flow], f.Source)
@@ -381,6 +392,8 @@ func (s *Server) flowRows(now time.Time) []FlowRow {
 	for k, fr := range byFlow {
 		sort.Strings(srcs[k])
 		fr.Sources = strings.Join(srcs[k], ", ")
+		sort.Strings(quiet[k])
+		fr.Quiet = strings.Join(quiet[k], ", ")
 		out = append(out, *fr)
 	}
 	sort.Slice(out, func(i, j int) bool {
