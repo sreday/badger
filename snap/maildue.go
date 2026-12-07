@@ -275,7 +275,11 @@ func (s *Server) mailTick(now time.Time) {
 		if err != nil {
 			ts.Err = mailClean(err.Error(), 200)
 		}
-		log.Printf("Snap: started the %s job in %s: %d", remindFlow, remindSource(repo), code)
+		if err != nil {
+			log.Printf("Snap: could not start the %s job in %s: GitHub answered %d", remindFlow, remindSource(repo), code)
+		} else {
+			log.Printf("Snap: started the %s job in %s", remindFlow, remindSource(repo))
+		}
 		m.mu.Lock()
 		if m.trig == nil {
 			m.trig = map[string]trigState{}
