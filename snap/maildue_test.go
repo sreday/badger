@@ -164,7 +164,8 @@ func TestMailDashboard(t *testing.T) {
 		t.Fatalf("no login: %d", rec.Code)
 	}
 	page := call(t, s.Handler(), "GET", "/", "pw", "").Body.String()
-	if !strings.Contains(page, `class="n alertn"`) || !strings.Contains(page, "Open the mail dashboard") || !strings.Contains(page, `data-v="both"`) {
+	if !strings.Contains(page, `class="n alertn"`) || !strings.Contains(page, "Open the mail dashboard") || !strings.Contains(page, `data-v="both"`) ||
+		!strings.Contains(page, `class="pillbtn mailbtn alerting" href="/snap/admin/mail"`) {
 		t.Fatal("Log menu: no alert count, dashboard link or switch")
 	}
 }

@@ -58,7 +58,8 @@
     .midmenus { display: contents; }
     .menubtn, .sheetapps { display: none; }
     .mid > form > .pillbtn.round { order: 1; }
-    .midmenus > .drop.log, .midmenus > .drop.fixed, .midmenus > .drop.exports { order: 2; }
+    .midmenus > .drop.log, .midmenus > .drop.fixed, .midmenus > .drop.exports, .midmenus > .mailbtn { order: 2; }
+    .mailbtn { display: inline-flex; align-items: center; gap: 8px; }
     .mid > .activity { order: 3; }
     /* The activity pill: grey "Nothing happening", or what's in the making with a fill that grows. */
     .activity { position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; min-width: 230px; max-width: 330px; height: 36px; padding: 0 18px;
@@ -779,7 +780,8 @@
                     box-shadow: inset 0 1px 0 rgba(255,255,255,.95), 0 1px 2px rgba(20,28,37,.06), 0 12px 32px -8px rgba(var(--accent-rgb), .22); }
         .top.menuopen .midmenus { display: grid; }
         .midmenus > .drop, .midmenus > .drop.log, .midmenus > .drop.fixed, .midmenus > .drop.exports { position: static; order: 0; min-width: 0; }
-        .midmenus .drop summary { display: flex; width: 100%; min-height: 48px; justify-content: flex-start; }
+        .midmenus .drop summary, .midmenus > .mailbtn { display: flex; width: 100%; min-height: 48px; justify-content: flex-start; }
+        .midmenus > .mailbtn { order: 0; }
         .top .midmenus .drop .menu, .top .midmenus .drop.claude .menu, .top .midmenus .drop.log .menu, .top .midmenus .drop.fixed .menu, .top .midmenus .drop.exports .menu {
                     position: static; width: auto; max-width: none; max-height: none; overflow: visible; transform: none; padding: 14px 6px 8px;
                     background: none; border: 0; border-radius: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
@@ -1010,6 +1012,7 @@
                 </div>{{end}}</div>{{else}}<div class="sub">No lists yet. When a sponsor asks who attends, Claude offers "Send them the anonymized list" on the thread.</div>{{end}}
             </div>
         </details>
+        <a class="pillbtn mailbtn{{if .Alerts}} alerting{{end}}" href="{{.Base}}/admin/mail" title="Automated mail: alerts and charts">Dashboard{{with .Alerts}}<span class="n alertn">{{len .}}</span>{{end}}</a>
         <div class="sheetapps">{{template "apps" "snap"}}</div>
         </div>
         <form method="post" action="{{.Base}}/admin/run" onsubmit="this.querySelector('button').classList.add('spin')"><button class="pillbtn dark round{{if .Running}} spin{{end}}" aria-label="Run now" title="Read Gmail now instead of waiting for the next hour"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 0 0 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/></svg></button></form>
@@ -1314,6 +1317,8 @@ function load(url, push, quiet) {
             if (lm && nm) { lm.innerHTML = nm.innerHTML; logView(); }
             var ls = document.querySelector('.drop.log summary'), ns = d.querySelector('.drop.log summary');
             if (ls && ns) ls.innerHTML = ns.innerHTML;
+            var mb = document.querySelector('.mailbtn'), nb = d.querySelector('.mailbtn');
+            if (mb && nb) { mb.innerHTML = nb.innerHTML; mb.className = nb.className; }
             var fm = document.querySelector('.drop.fixed .menu'), fn = d.querySelector('.drop.fixed .menu');
             if (fm && fn) fm.innerHTML = fn.innerHTML;
             settle();
