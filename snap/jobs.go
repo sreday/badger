@@ -38,6 +38,13 @@ const (
 	jobFailed    = "failed"
 
 	jobKeep = 7 * 24 * time.Hour // ended jobs stay on record this long
+
+	// A free-form request may come back as several drafts, one per company
+	// ("a tailored offer for each of last year's sponsors"). After its first
+	// draft the job keeps taking new ones until none came for manyQuiet, or
+	// manyCap after it was asked.
+	manyQuiet = 10 * time.Minute
+	manyCap   = 90 * time.Minute
 )
 
 // Job is one draft Claude was asked for.
@@ -54,10 +61,27 @@ type Job struct {
 	Listed      bool      `json:"listed,omitempty"` // Before holds the drafts that were in Gmail at the start
 	Draft       string    `json:"draft,omitempty"`  // the Gmail draft id
 	DraftThread string    `json:"draft_thread,omitempty"`
-	Auto        bool      `json:"auto,omitempty"`   // may go out by itself: only a draft to its people is its own
-	People      []string  `json:"people,omitempty"` // compose: who it may go to
+	Auto        bool      `json:"auto,omitempty"`       // may go out by itself: only a draft to its people is its own
+	People      []string  `json:"people,omitempty"`     // compose: who it may go to
+	Many        bool      `json:"many,omitempty"`       // compose: may come back as several drafts
+	More        []string  `json:"more,omitempty"`       // the drafts after the first
+	LastDraft   time.Time `json:"last_draft,omitempty"` // when its newest draft was linked
+	Closed      bool      `json:"closed,omitempty"`     // many: no more drafts are taken
 	Ended       time.Time `json:"ended,omitempty"`
 	Why         string    `json:"why,omitempty"`
+}
+
+// collecting: its first draft is in Gmail and more may follow.
+func (j Job) collecting() bool {
+	return j.Kind == "compose" && j.Many && j.State == jobInGmail && !j.Closed
+}
+
+// drafts: every Gmail draft the job holds.
+func (j Job) drafts() []string {
+	if j.Draft == "" {
+		return j.More
+	}
+	return append([]string{j.Draft}, j.More...)
 }
 
 func (j Job) live() bool {
@@ -126,7 +150,7 @@ func (s *Server) loadJobs() {
 	}
 	for _, c := range s.composes {
 		if c.Working(now) && !have["compose|"+c.ID] {
-			l.jobs = append(l.jobs, Job{ID: c.ID, Kind: "compose", State: jobWriting, Asked: c.Asked, Fired: c.Asked, Before: c.Before, Listed: true, Auto: c.AutoAfter > 0, People: c.People})
+			l.jobs = append(l.jobs, Job{ID: c.ID, Kind: "compose", State: jobWriting, Asked: c.Asked, Fired: c.Asked, Before: c.Before, Listed: true, Auto: c.AutoAfter > 0, People: c.People, Many: c.Many})
 			resumed++
 		}
 	}
@@ -391,14 +415,21 @@ func (s *Server) reconcile() {
 	}
 
 	// 3. Gmail: one list of drafts for every job still writing.
-	var writing []Job
+	var writing, collecting []Job
 	for _, j := range s.allJobs() {
-		if j.State == jobWriting {
+		switch {
+		case j.State == jobWriting:
 			writing = append(writing, j)
+		case j.collecting():
+			collecting = append(collecting, j)
 		}
 	}
 	if len(writing) > 0 {
 		s.linkDrafts(writing)
+	} else if len(collecting) > 0 {
+		// Only while nothing else waits for a draft: a job still writing
+		// picks first, and what it leaves is taken on the next look.
+		s.collectDrafts(collecting, now)
 	}
 	s.fixTick(now)
 }
@@ -456,6 +487,9 @@ func (s *Server) linkDrafts(writing []Job) {
 					continue
 				}
 				if j.Auto && !s.toPeople(j, d.ID) {
+					continue
+				}
+				if j.Many && !s.manyOwn(j, d, s.now()) {
 					continue
 				}
 				if s.linkCompose(j, d) {
@@ -550,7 +584,7 @@ func (s *Server) linkCompose(j Job, d DraftRef) bool {
 		x.Ready, x.Thread, x.Message, x.Subject, x.To, x.Before, x.Draft = now, d.Thread, d.Message, subj, to, nil, d.ID
 		c = *x
 	})
-	s.setJob(j.ID, func(j *Job) { j.State, j.Draft, j.DraftThread = jobInGmail, d.ID, d.Thread })
+	s.setJob(j.ID, func(j *Job) { j.State, j.Draft, j.DraftThread, j.LastDraft = jobInGmail, d.ID, d.Thread, now })
 	if c.ID == "" {
 		return true // the request itself is no longer kept
 	}
@@ -565,12 +599,118 @@ func (s *Server) linkCompose(j Job, d DraftRef) bool {
 	return true
 }
 
-// settleJobs closes the "draft something new" jobs whose draft has left
-// Gmail (sent or thrown away). still: the drafts in Gmail right now.
+// collectDrafts hands the later drafts of a many-drafts request to its job
+// and closes the job's collection when it has been quiet long enough. Only a
+// draft that is certainly new and certainly nobody else's is taken: written
+// after the request, held by no job, addressed to somebody outside the team
+// (a form's waiting draft goes to Mark with the people in Bcc, and is left
+// alone), and not in a thread where Snap itself is drafting or correcting.
+func (s *Server) collectDrafts(jobs []Job, now time.Time) {
+	ds, err := s.gmail.Drafts()
+	if err != nil {
+		return
+	}
+	still := map[string]bool{}
+	for _, d := range ds {
+		still[d.ID] = true
+	}
+	for _, j := range jobs {
+		for i := len(ds) - 1; i >= 0; i-- { // oldest first: the Log keeps the order they were written in
+			d := ds[i]
+			if s.draftOwner(d.ID) != "" || !s.manyOwn(j, d, now) {
+				continue
+			}
+			s.linkMore(j, d, now)
+		}
+		var cur Job
+		s.setJob(j.ID, func(x *Job) {
+			if now.Sub(x.LastDraft) >= manyQuiet || now.Sub(x.Asked) >= manyCap {
+				x.Closed = true
+			}
+			cur = *x
+		})
+		if cur.Closed {
+			log.Printf("Snap: draft job %s: %d drafts in all", cur.ID, len(cur.drafts()))
+			s.settleJob(cur, still)
+		}
+	}
+}
+
+// manyOwn: a draft a many-drafts job may take (see collectDrafts). What a
+// draft was written for does not change, so a "no" is remembered.
+func (s *Server) manyOwn(j Job, d DraftRef, now time.Time) bool {
+	if !s.newFor(j, d.ID) || s.threadDrafting(d.Thread) || s.cardBusy(d.Thread, now) {
+		return false
+	}
+	l := &s.jobs
+	l.mu.Lock()
+	no := l.passed[j.ID+"|"+d.ID]
+	l.mu.Unlock()
+	if no {
+		return false
+	}
+	to, at := s.gmail.DraftMeta(d.ID)
+	if at.IsZero() {
+		return false // Gmail did not answer: the next look asks again
+	}
+	if at.Before(j.Asked) || !anyOutside(to) {
+		l.mu.Lock()
+		l.passed[j.ID+"|"+d.ID] = true
+		l.mu.Unlock()
+		return false
+	}
+	return true
+}
+
+// cardBusy: Snap asked for a reply in that thread, or is saving Mark's
+// correction there; a new draft in it is that work's, not a free-form job's.
+func (s *Server) cardBusy(thread string, now time.Time) bool {
+	t, ok := s.store.Get(thread)
+	return ok && (!t.DraftAsked.IsZero() || t.Fix.Saving(now))
+}
+
+func anyOutside(addrs []string) bool {
+	for _, a := range addrs {
+		if outside(a) {
+			return true
+		}
+	}
+	return false
+}
+
+// linkMore: one more draft of a many-drafts request is in Gmail.
+func (s *Server) linkMore(j Job, d DraftRef, now time.Time) {
+	if !s.claimDraft(d.ID, j.ID) {
+		return
+	}
+	subj, to := s.gmail.DraftHead(d.ID)
+	brief := ""
+	s.updateCompose(j.ID, func(c *Compose) {
+		c.More = append(c.More, ComposeDraft{Draft: d.ID, Thread: d.Thread, Message: d.Message, Subject: subj, To: to, At: now})
+		brief = c.Brief
+	})
+	s.setJob(j.ID, func(j *Job) { j.More, j.LastDraft = append(j.More, d.ID), now })
+	s.keepDraft(d.ID, d.Thread, "compose", brief)
+}
+
+// settleJob finishes a "draft something new" job once every draft it holds
+// has left Gmail (sent or thrown away). A job still taking drafts stays.
+func (s *Server) settleJob(j Job, still map[string]bool) {
+	if j.Kind != "compose" || j.State != jobInGmail || j.collecting() {
+		return
+	}
+	for _, d := range j.drafts() {
+		if still[d] {
+			return
+		}
+	}
+	s.endJob(j.ID, jobFinished, "sent or thrown away")
+}
+
+// settleJobs closes the "draft something new" jobs whose drafts have left
+// Gmail. still: the drafts in Gmail right now.
 func (s *Server) settleJobs(still map[string]bool) {
 	for _, j := range s.allJobs() {
-		if j.Kind == "compose" && j.State == jobInGmail && !still[j.Draft] {
-			s.endJob(j.ID, jobFinished, "sent or thrown away")
-		}
+		s.settleJob(j, still)
 	}
 }

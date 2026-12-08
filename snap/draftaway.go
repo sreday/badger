@@ -3,6 +3,7 @@ package snap
 import (
 	"net/mail"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -36,6 +37,31 @@ func (g *Gmail) DraftTo(id string) []string {
 		}
 	}
 	return out
+}
+
+// DraftMeta: who a draft goes to (To and Cc, lower case) and when it was
+// last saved.
+func (g *Gmail) DraftMeta(id string) (to []string, at time.Time) {
+	var d struct {
+		Message gMessage `json:"message"`
+	}
+	if g.get("/drafts/"+url.PathEscape(id), url.Values{"format": {"metadata"}}, &d) != nil {
+		return nil, time.Time{}
+	}
+	for _, h := range d.Message.Payload.Headers {
+		if n := strings.ToLower(h.Name); n != "to" && n != "cc" {
+			continue
+		}
+		if as, err := mail.ParseAddressList(h.Value); err == nil {
+			for _, a := range as {
+				to = append(to, strings.ToLower(a.Address))
+			}
+		}
+	}
+	if ms, err := strconv.ParseInt(d.Message.InternalDate, 10, 64); err == nil {
+		at = time.UnixMilli(ms)
+	}
+	return to, at
 }
 
 // outside: an address that isn't the team's own.

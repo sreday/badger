@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -28,7 +29,10 @@ type jobRig struct {
 	cfg    Config
 }
 
-type rigDraft struct{ id, thread, to string }
+type rigDraft struct {
+	id, thread, to string
+	at             time.Time // when it was saved (zero: long ago)
+}
 
 func newJobRig(t *testing.T) *jobRig {
 	r := &jobRig{t: t, now: time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)}
@@ -45,7 +49,11 @@ func newJobRig(t *testing.T) *jobRig {
 		case strings.HasPrefix(p, "/drafts/"):
 			for _, d := range r.drafts {
 				if d.id == strings.TrimPrefix(p, "/drafts/") {
-					json.NewEncoder(w).Encode(map[string]any{"id": d.id, "message": map[string]any{"id": "m-" + d.id, "threadId": d.thread,
+					date := "1700000000000"
+					if !d.at.IsZero() {
+						date = strconv.FormatInt(d.at.UnixMilli(), 10)
+					}
+					json.NewEncoder(w).Encode(map[string]any{"id": d.id, "message": map[string]any{"id": "m-" + d.id, "threadId": d.thread, "internalDate": date,
 						"payload": map[string]any{"mimeType": "text/plain", "headers": []map[string]string{{"name": "Subject", "value": "Re: Hello"}, {"name": "To", "value": d.to}},
 							"body": map[string]any{"data": b64("Hi Jane, happy to chat.")}}}})
 					return
@@ -153,7 +161,7 @@ func TestFourClicksOneJob(t *testing.T) {
 // lands, also in another thread. Never a second routine.
 func TestRestartMidDraft(t *testing.T) {
 	r := newJobRig(t)
-	r.add(rigDraft{"old", "elsewhere", "Bo <bo@globex.example>"})
+	r.add(rigDraft{id: "old", thread: "elsewhere", to: "Bo <bo@globex.example>"})
 	s1 := r.server()
 	r.card(s1, "one")
 	if rec := call(t, s1.Handler(), "POST", "/admin/thread/one/draft", "pw", "a=1"); rec.Code != 204 {
@@ -171,7 +179,7 @@ func TestRestartMidDraft(t *testing.T) {
 	if r.fired.Load() != 1 {
 		t.Fatalf("a restart mid-draft started the routine again: %d", r.fired.Load())
 	}
-	r.add(rigDraft{"new", "reply", "Jane Doe <jane@acme.com>"}) // Claude answered in the conversation's other thread
+	r.add(rigDraft{id: "new", thread: "reply", to: "Jane Doe <jane@acme.com>"}) // Claude answered in the conversation's other thread
 	s2.reconcile()
 	got, _ := s2.store.Get("one")
 	jobs := liveJobs(s2, "reply")
@@ -223,7 +231,7 @@ func TestClickAfterUnlockFindsTheDraft(t *testing.T) {
 	if page := call(t, h, "GET", "/?view=hot&t=one", "pw", "").Body.String(); strings.Contains(page, `class="wheel k3 busy`) || !strings.Contains(page, `name="a" value="1"`) {
 		t.Fatal("six minutes in with no draft, the options should be back")
 	}
-	r.add(rigDraft{"late", "reply", "Jane Doe <jane@acme.com>"})
+	r.add(rigDraft{id: "late", thread: "reply", to: "Jane Doe <jane@acme.com>"})
 	call(t, h, "POST", "/admin/thread/one/draft", "pw", "a=1")
 	got, _ := s.store.Get("one")
 	if r.fired.Load() != 1 || !got.HasDraft || got.DraftID != "late" {
@@ -245,9 +253,9 @@ func TestClickAfterUnlockTakesOver(t *testing.T) {
 	if r.fired.Load() != 2 || len(jobs) != 1 || jobs[0].A != 1 {
 		t.Fatalf("starts %d, live jobs %+v", r.fired.Load(), jobs)
 	}
-	r.add(rigDraft{"first", "one", "Jane Doe <jane@acme.com>"})
+	r.add(rigDraft{id: "first", thread: "one", to: "Jane Doe <jane@acme.com>"})
 	s.reconcile()
-	r.add(rigDraft{"second", "one", "Jane Doe <jane@acme.com>"})
+	r.add(rigDraft{id: "second", thread: "one", to: "Jane Doe <jane@acme.com>"})
 	s.reconcile()
 	jobs = liveJobs(s, "reply")
 	if len(jobs) != 1 || jobs[0].State != jobInGmail || jobs[0].Draft != "first" {
@@ -293,12 +301,12 @@ func TestOneDraftOneComposeJob(t *testing.T) {
 		return Compose{}
 	}
 	// The other request's draft lands first: the sending job leaves it alone.
-	r.add(rigDraft{"to-bo", "t-bo", "Bo <bo@globex.example>"})
+	r.add(rigDraft{id: "to-bo", thread: "t-bo", to: "Bo <bo@globex.example>"})
 	s.reconcile()
 	if a, p := find(auto.ID), find(plain.ID); a.Draft != "" || p.Draft != "to-bo" {
 		t.Fatalf("a draft to someone else: auto %q plain %q", a.Draft, p.Draft)
 	}
-	r.add(rigDraft{"to-jane", "t-jane", "Jane Doe <jane@acme.com>"})
+	r.add(rigDraft{id: "to-jane", thread: "t-jane", to: "Jane Doe <jane@acme.com>"})
 	s.reconcile()
 	a := find(auto.ID)
 	if a.Draft != "to-jane" || a.SendAt.IsZero() {
@@ -322,7 +330,7 @@ func TestOneDraftOneComposeJob(t *testing.T) {
 	auto, _ = s.startCompose("follow up", "After the call", nil, func(c *Compose) {
 		c.AutoAfter, c.People = 2*time.Hour, []string{"jane@acme.com"}
 	})
-	r2.add(rigDraft{"one", "t-jane", "Jane Doe <jane@acme.com>"})
+	r2.add(rigDraft{id: "one", thread: "t-jane", to: "Jane Doe <jane@acme.com>"})
 	s.reconcile()
 	s.reconcile()
 	if a, p := find(auto.ID), find(plain.ID); a.Draft != "one" || p.Draft != "" {
@@ -340,10 +348,156 @@ func TestComposeSurvivesRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	s2 := r.server()
-	r.add(rigDraft{"n1", "t-jane", "Jane Doe <jane@acme.com>"})
+	r.add(rigDraft{id: "n1", thread: "t-jane", to: "Jane Doe <jane@acme.com>"})
 	s2.reconcile()
 	got := s2.recentComposes(s2.now())
 	if len(got) != 1 || got[0].ID != c.ID || got[0].Draft != "n1" || got[0].Ready.IsZero() || r.fired.Load() != 1 {
 		t.Fatalf("after the restart: %+v, starts %d", got, r.fired.Load())
+	}
+}
+
+// A request Mark typed may come back as several drafts, one per company:
+// the job takes each new one, leaves alone what is not its own, and closes
+// when no draft came for a while.
+func TestComposeTakesManyDrafts(t *testing.T) {
+	r := newJobRig(t)
+	s := r.server()
+	r.add(rigDraft{id: "old", thread: "t-old", to: "Old Friend <old@initech.example>"})
+	c, err := s.startCompose("an offer for each of last year's sponsors", "an offer for each", nil, func(c *Compose) { c.Many = true })
+	if err != nil {
+		t.Fatal(err)
+	}
+	find := func() Compose {
+		for _, x := range s.recentComposes(s.now()) {
+			if x.ID == c.ID {
+				return x
+			}
+		}
+		return Compose{}
+	}
+	job := func() Job {
+		for _, j := range s.allJobs() {
+			if j.ID == c.ID {
+				return j
+			}
+		}
+		return Job{}
+	}
+	stamp := func(d rigDraft) rigDraft { d.at = s.now(); return d }
+
+	r.later(2 * time.Minute)
+	r.add(stamp(rigDraft{id: "d1", thread: "t-acme", to: "Jane Doe <jane@acme.com>"}))
+	s.reconcile()
+	if got := find(); got.Draft != "d1" || got.Ready.IsZero() || !job().collecting() {
+		t.Fatalf("the first draft: %+v, job %+v", got, job())
+	}
+
+	r.later(3 * time.Minute)
+	r.add(stamp(rigDraft{id: "d2", thread: "t-globex", to: "Bo <bo@globex.example>"}))
+	r.add(stamp(rigDraft{id: "form", thread: "t-form", to: "Mark <mark@sreday.com>"})) // a form's waiting draft: to Mark, the people in Bcc
+	s.reconcile()
+	r.later(3 * time.Minute)
+	r.add(stamp(rigDraft{id: "d3", thread: "t-umbrella", to: "Al <al@umbrella.example>"}))
+	s.reconcile()
+	got := find()
+	if len(got.More) != 2 || got.More[0].Draft != "d2" || got.More[1].Draft != "d3" {
+		t.Fatalf("the later drafts: %+v", got.More)
+	}
+	if o := s.draftOwner("form"); o != "" {
+		t.Fatalf("a form's waiting draft was taken by %s", o)
+	}
+	if o := s.draftOwner("old"); o != "" {
+		t.Fatalf("a draft from before the request was taken by %s", o)
+	}
+	rows := s.logRows(s.now())
+	if len(rows) != 1 || len(rows[0].Drafts) != 3 || !rows[0].More {
+		t.Fatalf("the Log: %+v", rows)
+	}
+
+	// A reply Snap asked for in a card's thread is that card's, not this job's.
+	r.card(s, "t-card")
+	s.store.Update("t-card", func(x *Thread) { x.DraftAsked, x.HasDraft = s.now(), true })
+	r.add(stamp(rigDraft{id: "card", thread: "t-card", to: "Jane Doe <jane@acme.com>"}))
+	s.reconcile()
+	if o := s.draftOwner("card"); o != "" {
+		t.Fatalf("a card's reply was taken by %s", o)
+	}
+
+	// Quiet for long enough: closed, and a draft after that is not taken.
+	r.later(manyQuiet + time.Minute)
+	s.reconcile()
+	if j := job(); j.collecting() || !j.Closed || j.State != jobInGmail {
+		t.Fatalf("after the quiet time: %+v", j)
+	}
+	r.add(stamp(rigDraft{id: "late", thread: "t-late", to: "Cy <cy@hooli.example>"}))
+	s.reconcile()
+	if o := s.draftOwner("late"); o != "" {
+		t.Fatalf("a draft after the job closed was taken by %s", o)
+	}
+	if rows := s.logRows(s.now()); rows[0].More {
+		t.Fatal("the Log still says more may follow")
+	}
+
+	// It finishes only when every draft has left Gmail.
+	left := func(keep ...string) map[string]bool {
+		m := map[string]bool{}
+		for _, k := range keep {
+			m[k] = true
+		}
+		return m
+	}
+	s.settleJobs(left("d2", "d3"))
+	if j := job(); j.State != jobInGmail {
+		t.Fatalf("finished with drafts still in Gmail: %+v", j)
+	}
+	s.settleJobs(left())
+	if j := job(); j.State != jobFinished {
+		t.Fatalf("every draft left Gmail: %+v", j)
+	}
+}
+
+// While the job still takes drafts, its first one leaving Gmail does not
+// finish it; and a restart carries on collecting.
+func TestManyDraftsSurviveSendAndRestart(t *testing.T) {
+	r := newJobRig(t)
+	s1 := r.server()
+	c, err := s1.startCompose("write to each", "write to each", nil, func(c *Compose) { c.Many = true })
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.later(time.Minute)
+	r.add(rigDraft{id: "d1", thread: "t-acme", to: "Jane Doe <jane@acme.com>", at: s1.now()})
+	s1.reconcile()
+	s1.settleJobs(map[string]bool{}) // Mark sent the first one at once
+	s2 := r.server()
+	r.later(2 * time.Minute)
+	r.add(rigDraft{id: "d2", thread: "t-globex", to: "Bo <bo@globex.example>", at: s2.now()})
+	s2.reconcile()
+	for _, x := range s2.recentComposes(s2.now()) {
+		if x.ID == c.ID && len(x.More) == 1 && x.More[0].Draft == "d2" {
+			return
+		}
+	}
+	t.Fatalf("after the restart: %+v", s2.recentComposes(s2.now()))
+}
+
+// The request tells Claude it may save several drafts only when Mark typed
+// it himself; a call's follow-up stays one draft.
+func TestComposePromptManyOrOne(t *testing.T) {
+	r := newJobRig(t)
+	s := r.server()
+	many, one := s.composePrompt("x", true), s.composePrompt("x", false)
+	if !strings.Contains(many, "ONE DRAFT PER COMPANY") || strings.Contains(many, "exactly ONE Gmail draft") {
+		t.Fatalf("many: %s", many)
+	}
+	if strings.Contains(one, "PER COMPANY") || !strings.Contains(one, "exactly ONE Gmail draft") {
+		t.Fatalf("one: %s", one)
+	}
+	if strings.Contains(many, "HOUSE NOTES") {
+		t.Fatal("house notes without a file")
+	}
+	os.WriteFile(filepath.Join(r.cfg.DataDir, "snap", "sales.md"), []byte("Never offer the moon.\n"), 0o600)
+	if many = s.composePrompt("x", true); !strings.Contains(many, "HOUSE NOTES") || !strings.Contains(many, "Never offer the moon.") {
+		t.Fatalf("house notes: %s", many)
 	}
 }

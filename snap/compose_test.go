@@ -20,7 +20,7 @@ func TestCompose(t *testing.T) {
 		case "/drafts":
 			w.Write([]byte(`{"drafts":[` + strings.Join(drafts, ",") + `]}`))
 		case "/drafts/r-new":
-			w.Write([]byte(`{"id":"r-new","message":{"id":"m-new","threadId":"t-ch","payload":{"headers":[{"name":"Subject","value":"Re: ClickHouse x SREday"},{"name":"To","value":"Ann Lee <ann.lee@acme.com>, bo.r@acme.com"}]}}}`))
+			w.Write([]byte(`{"id":"r-new","message":{"id":"m-new","threadId":"t-ch","internalDate":"4102444800000","payload":{"headers":[{"name":"Subject","value":"Re: ClickHouse x SREday"},{"name":"To","value":"Ann Lee <ann.lee@acme.com>, bo.r@acme.com"}]}}}`))
 		default:
 			http.NotFound(w, r)
 		}

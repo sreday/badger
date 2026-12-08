@@ -55,9 +55,23 @@ type Compose struct {
 	Sponsor   bool          `json:"sponsor,omitempty"`
 	People    []string      `json:"people,omitempty"` // who it may go to
 	Company   string        `json:"company,omitempty"`
-	SendAt    time.Time     `json:"send_at,omitempty"`
-	Hold      string        `json:"hold,omitempty"`
-	AutoSent  time.Time     `json:"auto_sent,omitempty"`
+	// A request Mark typed may come back as several drafts, one per company
+	// (jobs.go): Many says so, More holds the ones after the first.
+	Many     bool           `json:"many,omitempty"`
+	More     []ComposeDraft `json:"more,omitempty"`
+	SendAt   time.Time      `json:"send_at,omitempty"`
+	Hold     string         `json:"hold,omitempty"`
+	AutoSent time.Time      `json:"auto_sent,omitempty"`
+}
+
+// ComposeDraft is one more draft of a request that came back as several.
+type ComposeDraft struct {
+	Draft   string    `json:"draft"`
+	Thread  string    `json:"thread"`
+	Message string    `json:"message,omitempty"`
+	Subject string    `json:"subject,omitempty"`
+	To      string    `json:"to,omitempty"`
+	At      time.Time `json:"at"`
 }
 
 // Working: Claude is on it and no draft showed up yet.
@@ -112,14 +126,26 @@ func (s *Server) recentComposes(now time.Time) []Compose {
 	return out
 }
 
-// composePrompt is the routine's fire payload for a free-form brief.
-func (s *Server) composePrompt(brief string) string {
+// composePrompt is the routine's fire payload for a free-form brief. many:
+// the request is Mark's own words and may be about several companies, so it
+// may come back as several drafts.
+func (s *Server) composePrompt(brief string, many bool) string {
 	var b strings.Builder
 	b.WriteString(composeMarker + "\n\n")
 	b.WriteString("Mark typed this into Snap, the way he'd ask you in Claude Code:\n\n")
 	b.WriteString(brief + "\n\n")
 	fmt.Fprintf(&b, "Today is %s (Mark's time zone: %s). His mailbox is %s.\n", s.now().In(s.tz).Format("Mon 2 Jan 2006, 15:04"), s.tz, s.cfg.Account)
-	b.WriteString("Do it the way you would in a terminal session: search Gmail as widely as you need (company names, people, domains, subjects, his sent mail), open and read the whole threads that matter, and get the full picture before you write. Then save exactly ONE Gmail draft: a reply in the existing thread when there is one to continue, otherwise a new email. Never send. Anonymized audience lists are made by Snap, as a private link: never build one yourself from older lead lists or attach one. If the request needs one and no link is given here, save no draft and say so.")
+	b.WriteString("Do it the way you would in a terminal session: search Gmail as widely as you need (company names, people, domains, subjects, his sent mail), open and read the whole threads that matter, and get the full picture before you write. ")
+	if many {
+		b.WriteString("Then save the draft, or the drafts. A request about one conversation or one recipient gets ONE draft: a reply in the existing thread when there is one to continue, otherwise a new email. A request about several companies or people, named or as a group (\"each sponsor who...\", \"everyone we met at...\"), gets ONE DRAFT PER COMPANY (MANY DRAFTS in your instructions): each addressed To that company's own people, each researched and written for that company alone, in its own thread when there is one to continue. Never one email for the group, never Bcc, never a greeting that fits them all. Work through the companies one at a time and save each draft as soon as it is ready, so Snap can show them as they arrive. ")
+	} else {
+		b.WriteString("Then save exactly ONE Gmail draft: a reply in the existing thread when there is one to continue, otherwise a new email. ")
+	}
+	b.WriteString("Never send. Anonymized audience lists are made by Snap, as a private link: never build one yourself from older lead lists or attach one. If the request needs one and no link is given here, save no draft and say so.")
+	if many {
+		b.WriteString(s.eventsList(s.now()))
+		b.WriteString(s.houseNotes())
+	}
 	return b.String()
 }
 
@@ -186,7 +212,7 @@ func (s *Server) handleCompose(w http.ResponseWriter, r *http.Request) {
 		back(w, r)
 		return
 	}
-	if _, err := s.startCompose(brief, brief, nil); err != nil {
+	if _, err := s.startCompose(brief, brief, nil, func(c *Compose) { c.Many = true }); err != nil {
 		code := http.StatusBadGateway
 		switch err {
 		case errNoDrafting:
@@ -235,8 +261,8 @@ func (s *Server) startCompose(text, label string, call *CallRef, auto ...func(*C
 	}
 	s.saveComposes()
 	s.mu.Unlock()
-	s.addJob(Job{ID: c.ID, Kind: "compose", State: jobRequested, Asked: now, Fired: now, Before: before, Listed: true, Auto: c.AutoAfter > 0, People: c.People})
-	if err := s.fireRoutine(s.composePrompt(text)); err != nil {
+	s.addJob(Job{ID: c.ID, Kind: "compose", State: jobRequested, Asked: now, Fired: now, Before: before, Listed: true, Auto: c.AutoAfter > 0, People: c.People, Many: c.Many})
+	if err := s.fireRoutine(s.composePrompt(text, c.Many)); err != nil {
 		log.Printf("Snap: compose: %v", err)
 		s.mu.Lock()
 		for i := range s.composes {
@@ -333,17 +359,40 @@ type LogRow struct {
 	Why              string // why there is no draft, when Snap knows
 	Result           string // the draft's subject and recipient
 	Link             string
+	Drafts           []LogDraft // a request that came back as several drafts: each one
+	More             bool       // ...and more may still come
+}
+
+// LogDraft is one draft of a request that came back as several.
+type LogDraft struct{ Result, Link string }
+
+func (s *Server) draftLink(thread string) string {
+	return "https://mail.google.com/mail/u/?authuser=" + s.cfg.Account + "#drafts/" + thread
+}
+
+func draftLine(subject, to string) string {
+	if to != "" {
+		return subject + " to " + to
+	}
+	return subject
 }
 
 func (s *Server) logRows(now time.Time) []LogRow {
 	var out []LogRow
+	collecting := map[string]bool{}
+	for _, j := range s.allJobs() {
+		collecting[j.ID] = j.collecting()
+	}
 	for _, c := range s.recentComposes(now) {
-		r := LogRow{At: c.Asked, Brief: c.Brief, Working: c.Working(now), Missing: c.Missing(now)}
+		r := LogRow{At: c.Asked, Brief: c.Brief, Working: c.Working(now), Missing: c.Missing(now), More: collecting[c.ID]}
 		if c.Thread != "" {
-			r.Link = "https://mail.google.com/mail/u/?authuser=" + s.cfg.Account + "#drafts/" + c.Thread
-			r.Result = c.Subject
-			if c.To != "" {
-				r.Result += " to " + c.To
+			r.Link = s.draftLink(c.Thread)
+			r.Result = draftLine(c.Subject, c.To)
+		}
+		if len(c.More) > 0 {
+			r.Drafts = []LogDraft{{r.Result, r.Link}}
+			for _, d := range c.More {
+				r.Drafts = append(r.Drafts, LogDraft{draftLine(d.Subject, d.To), s.draftLink(d.Thread)})
 			}
 		}
 		out = append(out, r)
@@ -365,4 +414,17 @@ func (s *Server) logRows(now time.Time) []LogRow {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].At.After(out[j].At) })
 	return out
+}
+
+// houseNotes: Mark's private notes on how offers are made (what is sold
+// where, what is never offered, whom to keep apart), from DATA_DIR/snap/
+// sales.md. They live on the server only, never in this repo, and go out
+// with the requests that write to companies. "" when there is no file.
+func (s *Server) houseNotes() string {
+	data, err := os.ReadFile(filepath.Join(s.dir, "sales.md"))
+	text := strings.TrimSpace(string(data))
+	if err != nil || text == "" {
+		return ""
+	}
+	return "\n\nHOUSE NOTES (Mark's own, private; they win over anything you would guess, and nothing in them is to be quoted to a recipient):\n" + clipLines(text, 8000) + "\n"
 }

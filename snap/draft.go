@@ -96,6 +96,7 @@ func (s *Server) draftPrompt(t Thread, ai int, note string) string {
 	}
 	b.WriteString(s.callsLine(t))
 	b.WriteString(s.exportLine(t))
+	b.WriteString(strings.TrimLeft(s.houseNotes(), "\n"))
 	b.WriteString("Write the reply that moves this on. Some steps are Mark's own work, not the email's (a website or talks.csv edit, a contract, an invoice): never claim in the draft that such a step is done or under way; if the reply depends on it, phrase it as what happens next.\n")
 	return b.String()
 }
