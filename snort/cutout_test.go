@@ -217,3 +217,84 @@ func TestDryTestShipsNothing(t *testing.T) {
 		t.Error("Add must not touch a dry test")
 	}
 }
+
+// A card that waits for a pick with its grey-backdrop creations on disk,
+// cut by an older clean-up, is cut again from those pictures after a start:
+// once, with no new pair, and left as it was when GitHub refuses.
+func TestRecutWaiting(t *testing.T) {
+	s, _, mail, _, _, _ := speakerWorld(t)
+	mail.files["att1"] = []byte("original photo bytes")
+	mail.msgs = []bridge.SpeakerMessage{{ID: "m7", ThreadID: "th7", Subject: "Confirmed - Cy Placeholder - SREday Testville 2027 Q1", Text: cfpText, At: s.now(),
+		Files: []bridge.MailFile{{Name: "Cy Placeholder.jpg", MIME: "image/jpeg", ID: "att1"}}}}
+	s.intake(true)
+	s.addTalks([]string{"m7"})
+	s.runSteps()
+
+	refuse := true
+	var dispatched []string
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/actions/workflows/cutout.yml/dispatches") {
+			if refuse {
+				w.WriteHeader(403)
+				return
+			}
+			var body struct {
+				Inputs map[string]string `json:"inputs"`
+			}
+			json.NewDecoder(r.Body).Decode(&body)
+			dispatched = append(dispatched, body.Inputs["job"])
+			w.WriteHeader(204)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer gh.Close()
+	oldAPI := apiURL
+	apiURL = gh.URL
+	defer func() { apiURL = oldAPI }()
+	s.gh = &github{tokens: parseTokens("sreday=t1")}
+
+	s.sp.mu.Lock()
+	tk := s.sp.st.Talks[0]
+	tid := tk.ID
+	dir := s.talkDir(tid)
+	os.MkdirAll(dir, 0o700)
+	for n := 0; n < 2; n++ {
+		os.WriteFile(backdropFile(dir, 0, n), []byte("grey"), 0o600)
+		os.WriteFile(cutFile(dir, 0, n), []byte("old cut"), 0o600)
+	}
+	tk.State, tk.Step, tk.Note = tNeeds, "headshot", "The pictures need you."
+	tk.Shots[0] = shotJob{State: "needs", Tries: maxTries, Creations: 1, Pick: -1, Backdrops: 2}
+	s.sp.mu.Unlock()
+
+	s.recutWaiting() // GitHub refuses: nothing changes
+	if j := s.sp.st.Talks[0].Shots[0]; j.State != "needs" || j.Recut != 0 || !j.Cutting.IsZero() || s.sp.st.Talks[0].State != tNeeds {
+		t.Fatalf("a refused recut changed the card: %+v", j)
+	}
+	if _, err := os.Stat(cutFile(dir, 0, 0)); err != nil {
+		t.Fatal("a refused recut removed the old cut-out")
+	}
+
+	refuse = false
+	s.recutWaiting()
+	j := s.sp.st.Talks[0].Shots[0]
+	if len(dispatched) != 1 || j.State != jobEditing || j.Cutting.IsZero() || j.Recut != cleanVersion || j.Backdrops != 2 {
+		t.Fatalf("recut not started: %v %+v", dispatched, j)
+	}
+	if s.sp.st.Talks[0].State == tNeeds {
+		t.Fatal("the card still says it needs a pick while its pictures are cut again")
+	}
+	if _, err := os.Stat(cutFile(dir, 0, 0)); err == nil {
+		t.Fatal("the old cut-out is still there: the job would count it as the new one")
+	}
+
+	// Once per clean-up version: back at needs, a second start does nothing.
+	s.sp.mu.Lock()
+	s.sp.st.Talks[0].State = tNeeds
+	s.sp.st.Talks[0].Shots[0].State, s.sp.st.Talks[0].Shots[0].Cutting = "needs", time.Time{}
+	s.sp.mu.Unlock()
+	s.recutWaiting()
+	if len(dispatched) != 1 {
+		t.Fatalf("cut again twice: %v", dispatched)
+	}
+}

@@ -117,6 +117,7 @@ type shotJob struct {
 	Cutting   time.Time `json:"cutting,omitempty"`   // handed to the GitHub cut-out run then
 	Backdrops int       `json:"backdrops,omitempty"` // grey-backdrop creations on disk for it
 	Fallback  []string  `json:"fallback,omitempty"`  // ElevenLabs' own cut-outs, if the run never answers
+	Recut     int       `json:"recut,omitempty"`     // the clean-up version its saved creations were cut again with (cutout.go)
 }
 
 // speakersState is what Snort keeps in DataDir/snort/speakers.json.
@@ -744,6 +745,7 @@ func (s *Server) runSteps() {
 		}
 	}
 	s.recheckLive()
+	s.recutOnce.Do(s.recutWaiting)
 	s.cutoutTimeouts()
 	s.fireRoutineIfNeeded()
 }

@@ -47,9 +47,10 @@ const (
 
 // cutState: the jobs whose headshots are being made right now.
 type cutState struct {
-	picState // guard.go: the picture worker
-	cutMu    sync.Mutex
-	cutBusy  map[string]bool
+	picState  // guard.go: the picture worker
+	cutMu     sync.Mutex
+	recutOnce sync.Once // recutWaiting, once after a start
+	cutBusy   map[string]bool
 }
 
 // cutoutKey is the key the GitHub run uses, made on first use. It is the
@@ -144,6 +145,94 @@ func (s *Server) startCutout(tid string, i int, backdrops, fallback []string) bo
 	}
 	log.Printf("snort: cut-out run started (%d pictures)", n)
 	return true
+}
+
+// cleanVersion counts the fixes to the cut-out's clean-up (cutout/cut.py)
+// that are worth cutting saved creations again for. 2 (2026-12-08): a grey
+// shirt on the grey backdrop stays whole.
+const cleanVersion = 2
+
+// recutWaiting runs once after a start: a job that waits for Marek with its
+// grey-backdrop creations still on disk, cut by an older clean-up, is cut
+// again from those same pictures and goes back to the check. No new pair is
+// made: the job's paid rounds stay counted, and a recut that fails leaves
+// the card where it was, needing him.
+func (s *Server) recutWaiting() {
+	gh := s.cutoutGH()
+	if gh == nil {
+		return
+	}
+	type redo struct {
+		tid string
+		i   int
+		job string
+	}
+	var todo []redo
+	s.sp.mu.Lock()
+	for _, t := range s.sp.st.Talks {
+		if t.State != tNeeds || t.Step != "headshot" {
+			continue
+		}
+		for i := range t.Shots {
+			j := &t.Shots[i]
+			if j.State != "needs" || j.Backdrops == 0 || j.Recut >= cleanVersion || !j.Cutting.IsZero() {
+				continue
+			}
+			whole := true
+			for n := 0; n < j.Backdrops; n++ {
+				if _, err := os.Stat(backdropFile(s.talkDir(t.ID), i, n)); err != nil {
+					whole = false
+				}
+			}
+			if whole {
+				todo = append(todo, redo{t.ID, i, jobID(t, i)})
+			}
+		}
+	}
+	s.sp.mu.Unlock()
+	for _, r := range todo {
+		// The job must be waiting for its cut-outs before the run asks for them.
+		s.sp.mu.Lock()
+		t := s.talkByID(r.tid)
+		if t == nil || r.i >= len(t.Shots) || t.State != tNeeds || t.Shots[r.i].State != "needs" {
+			s.sp.mu.Unlock()
+			continue
+		}
+		j := &t.Shots[r.i]
+		was, wasTalk, wasNote := *j, t.State, t.Note
+		j.State, j.Fired, j.Cutting, j.Recut, j.Tries = jobEditing, s.now(), s.now(), cleanVersion, maxTries-1
+		h, _, f := jobKeys(r.job)
+		s.shotBudget().Reset(h, f) // the check may be handed out; the paid rounds stay counted
+		if t.Auto {
+			t.State, t.Note = tWaiting, ""
+		} else {
+			t.State, t.Note = tWorking, ""
+		}
+		s.saveSpeakersLocked()
+		s.sp.mu.Unlock()
+		body := map[string]any{"ref": "main", "inputs": map[string]string{"job": r.job}}
+		_, code, err := gh.do("POST", cutoutRepo, "actions/workflows/"+cutoutWorkflow+"/dispatches", body, "")
+		if err != nil || code/100 != 2 {
+			log.Printf("snort: saved creations not cut again (%d): the card stays as it was", code)
+			s.sp.mu.Lock()
+			if t := s.talkByID(r.tid); t != nil && r.i < len(t.Shots) {
+				was.Recut = 0 // the next start tries again
+				t.Shots[r.i], t.State, t.Note = was, wasTalk, wasNote
+				s.saveSpeakersLocked()
+			}
+			s.sp.mu.Unlock()
+			continue
+		}
+		// The old cut-outs go now, well before the run posts its first: the
+		// job counts its cut-outs by their files.
+		for n := 0; n < was.Backdrops; n++ {
+			os.Remove(cutFile(s.talkDir(r.tid), r.i, n))
+		}
+		log.Printf("snort: saved creations are cut again with the new clean-up (%d pictures)", was.Backdrops)
+	}
+	if len(todo) > 0 {
+		s.kickSpeakers()
+	}
 }
 
 // cutoutGH is the GitHub client that starts the runs: its own token
