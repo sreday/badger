@@ -155,6 +155,8 @@ type fakeMail struct {
 	sendErr   error  // SendDraft fails (nothing went out)
 	afterSend func() // runs when a draft went out, before Snort hears of it
 	findErr   error  // WaitingDraft fails (Snap may not send mail)
+	byHand    string // an onboarding sent from the site's page before Add (the query without after:)
+	byHandQ   string
 }
 
 func (f *fakeMail) MailboxHistory() (string, error) { return f.hist, nil }
@@ -166,6 +168,13 @@ func (f *fakeMail) MailExists(q string) (bool, error)      { return f.sent, nil 
 func (f *fakeMail) MailIDs(q string, max int) ([]string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if !strings.Contains(q, "after:") { // earlierOnboarding
+		f.byHandQ = q
+		if f.byHand == "" {
+			return nil, nil
+		}
+		return []string{f.byHand}, nil
+	}
 	if f.sent && len(f.inbox) == 0 {
 		f.inbox = []string{"sent-by-the-form"}
 	}

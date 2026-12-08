@@ -1577,6 +1577,28 @@ func (s *Server) sentOnboarding(t *talk, emails []string) (string, error) {
 	return "", nil
 }
 
+// earlierOnboarding: an onboarding email for this event already in Sent with
+// the speakers in Bcc, sent before Snort asked for one (by hand from the
+// site's onboarding page). "" = none.
+func (s *Server) earlierOnboarding(t *talk, ev Event, emails []string) (string, error) {
+	q := fmt.Sprintf(`in:sent subject:"%s" subject:"%s"`, onboardingSubject, strings.ReplaceAll(ev.Name, `"`, ""))
+	for _, e := range emails {
+		q += " bcc:" + e
+	}
+	ids, err := s.sp.mail.MailIDs(q, 10)
+	if err != nil || len(ids) == 0 {
+		return "", err
+	}
+	s.sp.mu.Lock()
+	defer s.sp.mu.Unlock()
+	for _, o := range s.sp.st.Talks {
+		if o.ID != t.ID && o.OnbMsg == ids[0] {
+			return "", nil // another card's onboarding (a duo partner's talk): this one still needs its own
+		}
+	}
+	return ids[0], nil
+}
+
 // stepOnboarding has the site's onboarding form make the email's draft, due
 // an hour ahead. Once per talk: that the form was asked is on disk before
 // the call, so a restart between the form's answer and the save looks for
@@ -1608,6 +1630,20 @@ func (s *Server) stepOnboarding(t *talk) (string, string, bool) {
 		if d != "" || msg != "" {
 			log.Printf("snort: speakers: the onboarding draft was already made before a restart, not asked for again")
 			s.persist(t, func(t *talk) { t.OnbDue, t.OnbMsg = t.OnbAsked.Add(onboardingDelay), msg })
+			return "sent", "", false
+		}
+	}
+	if t.OnbAsked.IsZero() {
+		// Someone sent this event's onboarding to them already (the site's
+		// onboarding page, by hand): never a second one (2026-12-08: a
+		// fast-track speaker had it from the page a day before Add).
+		msg, err := s.earlierOnboarding(t, ev, emails)
+		if err != nil {
+			return s.retry(t, err)
+		}
+		if msg != "" {
+			log.Printf("snort: speakers: the onboarding email had gone out already, not asked for again")
+			s.persist(t, func(t *talk) { t.OnbDue, t.OnbMsg, t.OnbSentAt = s.now(), msg, s.now() })
 			return "sent", "", false
 		}
 	}

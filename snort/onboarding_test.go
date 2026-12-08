@@ -242,3 +242,37 @@ func TestOnboardingSendFailsThenWorks(t *testing.T) {
 		t.Fatalf("%d mails, msg %q", len(mail.sends), c.OnbMsg)
 	}
 }
+
+// The onboarding was sent from the site's page by hand before Add: Snort
+// finds it in Sent (that event, the speaker in Bcc), asks the form for no
+// second one and finishes the card. (2026-12-08: a fast-track speaker had
+// it a day before Add.)
+func TestOnboardingSentByHandBeforeAdd(t *testing.T) {
+	s, _, mail, _, _, onb := speakerWorld(t)
+	waitingCard(t, s, mail, "m66")
+	s.sp.mu.Lock()
+	tk := s.talkByID("m66")
+	tk.HeadReady = true
+	evName := tk.EventName
+	s.sp.mu.Unlock()
+	mail.byHand = "sent-from-the-page"
+	s.addTalks([]string{"m66"})
+	s.runSteps()
+	s.runSteps()
+	c := cardNow(s, "m66")
+	if *onb != 0 || len(mail.sends) != 0 || c.OnbMsg != "sent-from-the-page" || !c.OnbAsked.IsZero() || c.State != tDone {
+		t.Fatalf("form asked %d, sends %d, msg %q, state %s step %s note %q", *onb, len(mail.sends), c.OnbMsg, c.State, c.Step, c.Note)
+	}
+	if q := mail.byHandQ; !strings.Contains(q, `subject:"`+evName+`"`) || !strings.Contains(q, "bcc:") || !strings.Contains(q, "in:sent") {
+		t.Fatalf("query: %s", q)
+	}
+}
+
+// Nothing sent by hand: the form is asked as before.
+func TestOnboardingNoneByHandAsksTheForm(t *testing.T) {
+	s, _, mail, _, _, onb := speakerWorld(t)
+	addedCard(t, s, mail, "m67")
+	if *onb != 1 {
+		t.Fatalf("form asked %d times", *onb)
+	}
+}
