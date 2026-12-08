@@ -172,7 +172,9 @@ func TestMailDashboard(t *testing.T) {
 
 // Mail lines come from memory: a page never reads mail.jsonl again.
 func TestMailLinesInMemory(t *testing.T) {
-	now := time.Date(2026, 12, 5, 12, 5, 0, 0, time.UTC)
+	// The restarted Snap loads on the real clock (s2.now is set after New),
+	// so a fixed date here aged out of checkKeep on 2026-12-08.
+	now := time.Now().UTC().Truncate(time.Minute)
 	s := mailRig(t, now)
 	report(t, s, `{"flow":"fasttrack","source":"fasttrack-form","outcome":"sent","recipients":1}`)
 	if len(s.mail.lines) != 1 || len(s.mailRows(now)) != 1 {
