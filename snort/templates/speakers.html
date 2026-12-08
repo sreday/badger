@@ -196,6 +196,12 @@
                 : '<div class="nophoto" data-photo="' + esc(c.ID) + '" data-person="' + i + '">' + (phone.matches ? 'add a photo' : 'drop a photo') + '</div>';
         }).join('');
         var names = c.People.map(function (p) { return esc(p.Name) + (p.Company ? ' <span class="pe">· ' + esc(p.Company) + '</span>' : ''); }).join(' & ');
+        // each person's LinkedIn profile, to look at before adding; said plainly when none was given
+        var links = c.Redo ? '' : c.People.map(function (p) {
+            var who = c.People.length > 1 ? ' ' + esc(p.Name.split(' ')[0]) : '';
+            return p.LinkedIn ? '<a class="src" href="' + esc(p.LinkedIn) + '" target="_blank" rel="noopener">LinkedIn' + who + ' ↗</a>'
+                : '<span class="src">no LinkedIn' + who + '</span>';
+        }).join('');
         var acts = '';
         if (c.State === 'waiting' && c.Redo) acts = '<button class="ghost" data-skip="' + esc(c.ID) + '">Skip</button>';
         else if (c.State === 'waiting') acts = '<button class="open" data-add="' + esc(c.ID) + '">Add to the website</button><button class="ghost" data-skip="' + esc(c.ID) + '">Skip</button>';
@@ -215,7 +221,7 @@
         if (c.Proposal && c.State === 'needs') needs += '<div class="needs"><div class="pics"><figure><img src="' + esc(c.Proposal) + '" alt=""><figcaption>Proposed headshot</figcaption><button class="ghost" data-proposal="' + esc(c.ID) + '">Use it</button></figure></div></div>';
         return '<div class="pill sp" data-card="' + esc(c.ID) + '"><div class="faces">' + faces + '</div><div>' +
             '<div class="pn">' + names + '</div><div class="t">' + esc(c.Title) + '</div>' +
-            '<div class="meta"><span class="src">' + esc(c.Source) + '</span>' + (c.Redo ? '' : '<a class="src" href="' + esc(c.Gmail) + '" target="_blank" rel="noopener">Gmail ↗</a>') +
+            '<div class="meta"><span class="src">' + esc(c.Source) + '</span>' + (c.Redo ? '' : '<a class="src" href="' + esc(c.Gmail) + '" target="_blank" rel="noopener">Gmail ↗</a>') + links +
             '<span class="phase ' + (stateCls[c.State] || 'off') + '">' + esc(stateWords[c.State] || c.State) + '</span></div>' + steps + note + '</div>' +
             '<div class="acts">' + acts + '</div>' + needs + '</div>';
     }

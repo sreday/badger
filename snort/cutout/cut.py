@@ -31,10 +31,11 @@ def clean(C, a):
     seed = a < 0.02
     B = np.median(C[seed], axis=0) if seed.any() else np.array([0.5, 0.5, 0.5], np.float32)
     bgish = np.linalg.norm(C - B, axis=-1) < 0.10
-    lab, _ = nd.label(bgish | seed)
-    ids = np.unique(lab[seed])
-    ids = ids[ids > 0]
-    R = np.isin(lab, ids) & ~seed  # backdrop-coloured, joined to the outside, not see-through
+    low = lowcontrast(C, a, B)
+    R = outside(bgish & ~low, seed)  # backdrop-coloured, joined to the outside, not see-through
+    wide = cloth(R, a)
+    if wide.any():  # what was only joined to the outside through the cloth is not backdrop either
+        R = outside(bgish & ~low & ~wide, seed)
     Rd = nd.binary_dilation(R | seed, iterations=3)
     solid0 = (a > 0.97) & ~R
     solid = solid0 & (nd.distance_transform_edt(solid0) <= 18)  # the outer ring only: hair or shoulder, never the face
@@ -43,7 +44,7 @@ def clean(C, a):
     num = ((C - B) * (H - B)).sum(-1)
     den = ((H - B) ** 2).sum(-1)
     ac = np.clip(num / np.maximum(den, 1e-4), 0, 1)
-    zone = ((a < 0.97) | Rd) & ~seed
+    zone = ((a < 0.97) | Rd) & ~seed & ~low
     ok = zone & (w > 0.01) & (den > 0.01)
     an = a.copy()
     an[ok] = np.minimum(a[ok], ac[ok])
@@ -64,6 +65,63 @@ def clean(C, a):
     return np.dstack([F, an])
 
 
+def outside(bgish, seed):
+    lab, _ = nd.label(bgish | seed)
+    ids = np.unique(lab[seed])
+    return np.isin(lab, ids[ids > 0]) & ~seed
+
+
+def lowcontrast(C, a, B):
+    """Where the person's own edge has the backdrop's colour (a grey shirt's
+    shaded shoulder on the grey backdrop), colour cannot tell the two apart:
+    the model's outline is kept there as it is. Dark hair sits 0.37 and more
+    from the backdrop, such cloth under 0.2 (measured 2026-12-08)."""
+    sure = a > 0.97
+    ring = sure & (nd.distance_transform_edt(sure) <= 18)
+    w = nd.uniform_filter(ring.astype(np.float32), 41)
+    H = np.stack([nd.uniform_filter(C[..., k] * ring, 41) for k in range(3)], -1) / np.maximum(w, 1e-3)[..., None]
+    return (w > 0.01) & (np.linalg.norm(H - B, axis=-1) < 0.25)
+
+
+def cloth(R, a):
+    """Backdrop-coloured areas that are the person after all: a grey shirt on
+    the grey backdrop, a black and white photo. The grey left between strands
+    of hair is thin; clothes are wide. Where the model is sure of the person
+    and the backdrop-coloured area is wider than a gap in hair can be, the
+    model is right and the area stays. Without this the clean-up ate holes
+    into such shirts from the shoulder inwards (2026-12-07)."""
+    T = R & (a >= 0.97)
+    r = max(6, round(max(a.shape) * 0.008))  # 19 px on a 2352 px creation: a gap in hair is narrower than twice that
+    yy, xx = np.ogrid[-r:r + 1, -r:r + 1]
+    return nd.binary_opening(T, structure=xx * xx + yy * yy <= r * r)
+
+
+def holes(a, an):
+    """What share of the person the clean-up took out in wide pieces: the
+    check after the fact. Anything wide the model was sure of and the result
+    lacks is a hole in the person, whatever made it."""
+    sure = a >= 0.97
+    r = max(6, round(max(a.shape) * 0.008))
+    yy, xx = np.ogrid[-r:r + 1, -r:r + 1]
+    gone = nd.binary_opening(sure & (an < 0.5), structure=xx * xx + yy * yy <= r * r)
+    return gone, float(gone.sum()) / max(int(sure.sum()), 1)
+
+
+def mend(C, a, out):
+    """Puts back any wide piece of the person the clean-up took out, from the
+    creation itself (the pixels are there: nothing is invented). Returns the
+    picture and how many pieces were put back."""
+    an = out[..., 3]
+    gone, share = holes(a, an)
+    if not gone.any():
+        return out, 0
+    back = nd.binary_dilation(gone, iterations=40, mask=(a >= 0.97) & (an < 0.97))
+    out = out.copy()
+    out[back, :3] = C[back]
+    out[back, 3] = a[back]
+    return out, int(nd.label(gone)[1])
+
+
 def cutout(img, session):
     from rembg import remove
 
@@ -71,7 +129,9 @@ def cutout(img, session):
     mask = remove(rgb, session=session, only_mask=True)
     C = np.asarray(rgb).astype(np.float32) / 255
     a = np.asarray(mask.convert("L")).astype(np.float32) / 255
-    out = clean(C, a)
+    out, mended = mend(C, a, clean(C, a))
+    if mended:
+        print(f"put back {mended} wide piece(s) of the person the clean-up had taken out", flush=True)
     img = Image.fromarray((out * 255 + 0.5).astype(np.uint8), "RGBA")
     if max(img.size) > 1400:  # the card is 1000 px; Snort's server has 1 GB
         k = 1400 / max(img.size)

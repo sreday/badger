@@ -46,6 +46,7 @@ func (s *Server) speakerRoutes(mux *http.ServeMux) {
 // cardPerson is one speaker on a card.
 type cardPerson struct {
 	Name, Company string
+	LinkedIn      string   // the profile's address as the sheet row gets it, "" = none given
 	Photo         string   // the original's address, "" = none
 	Creations     []string // the composites, when the pictures need Marek
 	Reasons       string
@@ -91,6 +92,9 @@ func (s *Server) cardOf(t *talk) card {
 		Gmail: "https://mail.google.com/mail/?authuser=mark@sreday.com#all/" + t.Thread}
 	for i, p := range t.People {
 		cp := cardPerson{Name: p.Name, Company: p.Company}
+		if l := cleanLinkedIn(p.LinkedIn); strings.HasPrefix(l, "https://") { // a link only: the field sometimes holds other text
+			cp.LinkedIn = l
+		}
 		if _, err := os.Stat(filepath.Join(s.talkDir(t.ID), fmt.Sprintf("original-%d", i))); err == nil {
 			cp.Photo = fmt.Sprintf("speakers/pic/%s/original-%d", t.ID, i)
 		}

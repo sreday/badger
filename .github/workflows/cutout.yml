@@ -34,6 +34,8 @@ jobs:
           path: ~/.rembg/models
           key: birefnet-portrait-v1
       - run: pip install -q -r snort/cutout/requirements.txt
+      - name: The clean-up keeps a grey shirt whole (drawn picture)
+        run: python3 snort/cutout/test_cut.py
       - name: Cut out and clean
         env:
           SNORT_CUTOUT_KEY: ${{ secrets.SNORT_CUTOUT_KEY }}
