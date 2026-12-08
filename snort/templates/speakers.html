@@ -99,7 +99,8 @@
         .needs figcaption { font-size: .8rem; }
         .needs figure button { min-height: 48px; padding: 8px 6px; font-size: .84rem; }
         .needs figure:only-child { flex-basis: 70%; }
-        .needs figure.orig { order: 1; }  /* the two creations side by side; the original is a swipe away (and on the card) */
+        .needs figure.orig { order: 1; }
+        .needs.ready figure:only-child { flex-basis: 46%; }  /* the finished headshot: a look, not a pick */  /* the two creations side by side; the original is a swipe away (and on the card) */
 
         .added, .added tbody, .added tr, .added td { display: block; }
         .added tr { padding: 10px 0; border-top: 1px solid rgba(20,28,37,.08); }
@@ -218,6 +219,8 @@
                 }).join('') + '</div></div>';
             if (!p.Creations.length && p.Reasons && c.State === 'needs') needs += '<div class="needs"><div class="who">' + esc(p.Name) + ': ' + esc(p.Reasons) + '</div></div>';
         });
+        // the finished headshot, to look at before Add pushes it
+        if (c.Ready) needs += '<div class="needs ready"><div class="pics"><figure><img src="' + esc(c.Ready) + '" alt=""><figcaption>Headshot on the sites</figcaption></figure></div></div>';
         if (c.Proposal && c.State === 'needs') needs += '<div class="needs"><div class="pics"><figure><img src="' + esc(c.Proposal) + '" alt=""><figcaption>Proposed headshot</figcaption><button class="ghost" data-proposal="' + esc(c.ID) + '">Use it</button></figure></div></div>';
         return '<div class="pill sp" data-card="' + esc(c.ID) + '"><div class="faces">' + faces + '</div><div>' +
             '<div class="pn">' + names + '</div><div class="t">' + esc(c.Title) + '</div>' +

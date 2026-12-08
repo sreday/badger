@@ -838,3 +838,52 @@ func TestQuietSlot(t *testing.T) {
 		t.Errorf("status %q", c["status"])
 	}
 }
+
+// A waiting card whose headshot is on the sites shows it next to Add: the
+// card names the picture, and the page serves the one on the event's own
+// site (kept on ship, or read once from GitHub for older cards).
+func TestWaitingCardShowsTheReadyHeadshot(t *testing.T) {
+	s, gh, _, _, _, _ := speakerWorld(t)
+	sre, _ := s.circleOf("sreday")
+	old, _ := composeHeadshot(sre, []*fimg{testPerson(700, 1000)})
+	var b bytes.Buffer
+	png.Encode(&b, old)
+	gh.put("sreday/sreday", "speakers/Rosalind Okafor.png", b.Bytes())
+	tk := &talk{ID: "r1", EventID: "sreday/2027-testville-q1", EventName: "SREday Testville 2027 Q1", Brand: "sreday",
+		People: []person{{Name: "Rosalind Okafor", Photo: "x"}}, State: tWaiting, Auto: true, At: s.now()}
+	os.MkdirAll(s.talkDir("r1"), 0o700)
+	os.WriteFile(filepath.Join(s.talkDir("r1"), "original-0"), []byte("photo"), 0o600)
+	s.sp.mu.Lock()
+	s.sp.st.Talks = append(s.sp.st.Talks, tk)
+	s.sp.mu.Unlock()
+	s.runSteps()
+
+	s.sp.mu.Lock()
+	c := s.cardOf(s.talkByID("r1"))
+	s.sp.mu.Unlock()
+	if c.State != tWaiting || c.Ready != "speakers/pic/r1/ready.png" {
+		t.Fatalf("card: state %q ready %q note %q", c.State, c.Ready, c.Note)
+	}
+	get := func() *httptest.ResponseRecorder {
+		return do(t, s.Handler(), "GET", "/speakers/pic/r1/ready.png", nil, "", true)
+	}
+	if rec := get(); rec.Code != 200 || !bytes.Equal(rec.Body.Bytes(), b.Bytes()) {
+		t.Fatalf("kept headshot: %d, %d bytes", rec.Code, rec.Body.Len())
+	}
+	// an older card with nothing kept: read once from the site
+	os.Remove(filepath.Join(s.talkDir("r1"), readyFile))
+	if rec := get(); rec.Code != 200 || !bytes.Equal(rec.Body.Bytes(), b.Bytes()) {
+		t.Fatalf("headshot from GitHub: %d, %d bytes", rec.Code, rec.Body.Len())
+	}
+	if rec := do(t, s.Handler(), "GET", "/speakers/pic/r1/ready.png", nil, "", false); rec.Code == 200 {
+		t.Fatal("served without the admin login")
+	}
+	// once added, the card no longer offers it
+	s.sp.mu.Lock()
+	s.talkByID("r1").State = tDone
+	c = s.cardOf(s.talkByID("r1"))
+	s.sp.mu.Unlock()
+	if c.Ready != "" {
+		t.Fatal("a done card still shows the ready headshot")
+	}
+}

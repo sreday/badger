@@ -1189,6 +1189,7 @@ func (s *Server) shipRecoloured(t *talk, name string, data []byte, from string, 
 		return err
 	}
 	defer os.Remove(args.Src)
+	s.keepReady(t, map[string][]byte{from: data}) // the card's own site had it already
 	var err error
 	if args.From, err = s.circleFile(from); err != nil {
 		return err
@@ -1225,6 +1226,7 @@ func (s *Server) shipRecoloured(t *talk, name string, data []byte, from string, 
 // shipFiles commits speakers/<name> to each site, one commit per site. A
 // file that exists is never replaced.
 func (s *Server) shipFiles(t *talk, name string, files map[string][]byte) error {
+	s.keepReady(t, files)
 	brands := make([]string, 0, len(files))
 	for b := range files {
 		brands = append(brands, b)

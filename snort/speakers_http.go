@@ -20,6 +20,10 @@ func (s *Server) speakerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /speakers", s.requireAdmin(s.handleSpeakersPage))
 	mux.HandleFunc("GET /api/speakers", s.requireAdmin(s.handleSpeakersJSON))
 	mux.HandleFunc("GET /speakers/pic/{talk}/{file}", s.requireAdmin(func(w http.ResponseWriter, r *http.Request) {
+		if r.PathValue("file") == readyFile {
+			s.serveReady(w, r, r.PathValue("talk"))
+			return
+		}
 		s.servePic(w, r, r.PathValue("talk"), r.PathValue("file"))
 	}))
 	mux.HandleFunc("POST /admin/speakers/add", s.requireAdmin(s.handleSpeakersAdd))
@@ -59,6 +63,7 @@ type card struct {
 	Redo                                            bool
 	People                                          []cardPerson
 	Proposal                                        string
+	Ready                                           string // the finished headshot, while the card waits for Add
 	Steps                                           []stepPill
 	At                                              time.Time
 }
@@ -111,6 +116,9 @@ func (s *Server) cardOf(t *talk) card {
 	}
 	if t.Proposal {
 		c.Proposal = "speakers/pic/" + t.ID + "/proposal.png"
+	}
+	if t.HeadReady && t.State == tWaiting && !t.Redo && !t.Test {
+		c.Ready = "speakers/pic/" + t.ID + "/" + readyFile
 	}
 	cur := -1
 	for k, st := range pillOrder {
@@ -444,4 +452,59 @@ func (s *Server) handleSpeakersRoutine(w http.ResponseWriter, r *http.Request) {
 	s.sp.mu.Unlock()
 	s.kickSpeakers()
 	writeJSONResp(w, http.StatusOK, map[string]string{"ok": "saved"})
+}
+
+// readyFile: the finished headshot as on the card's own site, kept in the
+// talk's folder so the waiting card can show it next to Add.
+const readyFile = "ready.png"
+
+// readyBrand: the site whose circle the card shows, the event's own when
+// it is one of the headshot sites.
+func readyBrand(t *talk) string {
+	if contains(headshotSites, t.Brand) {
+		return t.Brand
+	}
+	return headshotSites[0]
+}
+
+// keepReady saves the headshot that went to the card's own site.
+func (s *Server) keepReady(t *talk, files map[string][]byte) {
+	if data := files[readyBrand(t)]; len(data) > 0 {
+		os.WriteFile(filepath.Join(s.talkDir(t.ID), readyFile), data, 0o600)
+	}
+}
+
+// serveReady: the kept headshot; a card made before Snort kept them (or a
+// reused one that every site already had) reads it once from GitHub.
+func (s *Server) serveReady(w http.ResponseWriter, r *http.Request, id string) {
+	s.sp.mu.Lock()
+	t := s.talkByID(id)
+	var name, brand string
+	if t != nil && t.HeadReady {
+		name, brand = t.Photo, readyBrand(t)
+		if name == "" {
+			name = t.headshotName()
+		}
+	}
+	s.sp.mu.Unlock()
+	if name == "" {
+		http.NotFound(w, r)
+		return
+	}
+	p := filepath.Join(s.talkDir(id), readyFile)
+	data, err := os.ReadFile(p)
+	if err != nil || len(data) == 0 {
+		if data, err = s.gh.file(headshotRepos[brand], "speakers/"+name); err != nil || len(data) == 0 {
+			if data, err = s.gh.raw(headshotRepos[brand], "speakers/"+name); err != nil || len(data) == 0 {
+				http.NotFound(w, r)
+				return
+			}
+		}
+		os.MkdirAll(filepath.Dir(p), 0o700)
+		os.WriteFile(p, data, 0o600)
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("X-Robots-Tag", "noindex")
+	w.Header().Set("Content-Type", http.DetectContentType(data))
+	w.Write(data)
 }
