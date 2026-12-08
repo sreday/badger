@@ -361,10 +361,10 @@ var toneFn = grayTone
 // tone proposal E (Marek 2026-12-01): darker skin gets its shadows lifted,
 // some more exposure and a little contrast, with deeper blacks, so it keeps
 // its contrast; light skin stays at the house look. Guardrails, which only
-// ever pull back: the person's brightest 1% at most 245 and at most 1% pure
-// white (a soft roll-off above 220 first, so white shirts keep their folds
-// and faces are untouched), at most 3% pure black, the face's median grey at
-// most 195.
+// pull back: a soft roll-off above 220 first (so white shirts keep their
+// folds and faces are untouched), exposure back only past 3% pure white,
+// at most 3% pure black. Faces are brought up to faceTarget first (a face
+// whose skin colour can't be read is found by the head's outline).
 func grayTone(f *fimg) *fimg {
 	var person []float64
 	for i := 0; i < len(f.Pix); i += 4 * 5 {
@@ -373,6 +373,9 @@ func grayTone(f *fimg) *fimg {
 		}
 	}
 	face, skin := faceGreys(f)
+	if len(face) == 0 {
+		face, skin = headGreys(f), 0
+	}
 	k := toneE(person, face, skin)
 	var lut [256]float32
 	for v := 0; v < 256; v++ {
@@ -392,12 +395,16 @@ func grayTone(f *fimg) *fimg {
 type curve struct {
 	t    tones
 	knee float64
+	mid  float64 // midtone lift: a gamma (1 = none, below 1 brighter); black and white stay
 }
 
 const kneeAt = 220.0
 
 func (k curve) value(v float64) float64 {
 	o := toneValue(v, k.t)
+	if k.mid > 0 && k.mid != 1 {
+		o = 255 * math.Pow(o/255, k.mid)
+	}
 	if o > kneeAt && k.knee < 1 {
 		o = kneeAt + (o-kneeAt)*k.knee
 	}
@@ -430,9 +437,37 @@ func faceGreys(f *fimg) ([]float64, float64) {
 	return grey, bright[len(bright)/2]
 }
 
+// headGreys: the face's greys found by the head's outline, for a photo
+// whose skin colour can't be read (black and white): the middle of the
+// head between the hair top and the neck. No skin tone: it counts as light.
+func headGreys(f *fimg) []float64 {
+	sl := readSilhouette(f)
+	if !sl.ok || sl.neck <= sl.top {
+		return nil
+	}
+	h := float64(sl.neck - sl.top)
+	x0, x1 := int(sl.cx-0.22*h), int(sl.cx+0.22*h)
+	y0, y1 := sl.top+int(0.4*h), sl.top+int(0.85*h)
+	var grey []float64
+	for y := max(0, y0); y < y1 && y < f.H; y += 2 {
+		for x := max(0, x0); x < x1 && x < f.W; x += 2 {
+			if p := f.at(x, y); p[3] > 0.98 {
+				grey = append(grey, 255*float64(0.2126*p[0]+0.7152*p[1]+0.0722*p[2]))
+			}
+		}
+	}
+	if len(grey) < 200 {
+		return nil
+	}
+	return grey
+}
+
 // toneE picks the curve: the house look; for skin darker than 175 (brightest
 // channel) shadows +0.6 and exposure +0.006 per level below, contrast +10;
-// deeper auto levels; then the guardrails.
+// deeper auto levels; then the face is brought up to faceTarget (Marek
+// 2026-12-08: "better a tiny bit too bright than grey and somber"); then
+// the guardrails: the highlight roll-off first (white shirts), exposure
+// back only when the roll-off can't hold them or the face gets too bright.
 func toneE(person, face []float64, skin float64) curve {
 	t := houseLook
 	lift := 0.0
@@ -443,15 +478,22 @@ func toneE(person, face []float64, skin float64) curve {
 	t.sha = math.Min(60, 20+lift*0.6)
 	t.con = 10
 	t = levelsE(person, t)
-	k := curve{t, 1}
-	for i := 0; i < 120; i++ {
+	k := curve{t, 1, 1}
+	target := faceTarget(skin)
+	for len(face) > 0 && k.mid > minMid && medianOf(face, k) < target {
+		k.mid -= 0.02
+		k.t.con = t.con + (1-k.mid)*popCon // the lift flattens: contrast back, so it pops
+	}
+	for i := 0; i < 200; i++ {
 		hiClip, loClip, p99 := clips(person, k)
-		hot := hiClip > 0.01 || p99 > 245
-		faceHot := len(face) > 0 && medianOf(face, k) > 195
+		hot := hiClip > 0.01 || p99 > 246
+		faceHot := len(face) > 0 && medianOf(face, k) > target+12
 		switch {
 		case hot && k.knee > 0.3:
 			k.knee -= 0.05
-		case (hot || faceHot) && k.t.exp > 0:
+		case faceHot && k.mid < 1:
+			k.mid += 0.02
+		case (hiClip > 0.03 || faceHot) && k.t.exp > 0:
 			k.t.exp -= 0.05
 		case loClip > 0.03:
 			k.t.blk += 5
@@ -460,6 +502,22 @@ func toneE(person, face []float64, skin float64) curve {
 		}
 	}
 	return k
+}
+
+// minMid: the most midtone lift the face target may use; popCon: contrast
+// added per unit of lift.
+const (
+	minMid = 0.6
+	popCon = 40.0
+)
+
+// faceTarget: the face's median grey after the tone. Light skin (or none
+// read) 188; darker skin a little lower so it stays itself, never under 140.
+func faceTarget(skin float64) float64 {
+	if skin <= 0 || skin >= 175 {
+		return 188
+	}
+	return math.Max(140, 188-(175-skin)*0.6)
 }
 
 // levelsE: auto levels with a deeper black target (near-black at 4, blacks
