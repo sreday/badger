@@ -1133,7 +1133,7 @@ document.querySelectorAll('.stateseg a').forEach(function (pill) {
             .catch(function () { alert('Not moved, try again'); });
     });
 });
-document.querySelectorAll('.viewseg:not(.stateseg) a').forEach(function (tab) {
+document.querySelectorAll('.viewseg:not(.stateseg):not(.logseg) a').forEach(function (tab) {
     tab.addEventListener('dragover', function (e) {
         if (tab.classList.contains('on') || tab.dataset.cat === 'hot' || !e.dataTransfer.types.includes('text/snap-thread')) return;
         e.preventDefault();
@@ -1491,8 +1491,11 @@ if (results && bar) {
     bar.addEventListener('submit', function (e) { e.preventDefault(); clearTimeout(timer); load(searchURL(), false); });
     addEventListener('popstate', function () { q.value = new URLSearchParams(location.search).get('q') || ''; load(location.pathname + location.search, false); });
 }
-document.querySelectorAll('.viewseg').forEach(function (seg) {
+// The Log menu's switch (.logseg) has no slide: logView() runs it. Without
+// this skip the loop threw on it and nothing below ran (hint, Enter, pill).
+document.querySelectorAll('.viewseg:not(.logseg)').forEach(function (seg) {
     var slide = seg.querySelector('.slide');
+    if (!slide) return;
     var put = function (a) { slide.style.left = a.offsetLeft + 'px'; slide.style.width = a.offsetWidth + 'px'; };
     var on = seg.querySelector('a.on');
     if (!on) return;
