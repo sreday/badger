@@ -79,6 +79,13 @@ def paths():
         out.append("/snap/" + s)
         if len(s) == OLD_LINK:
             out.append("/" + s)
+    # hand-made private pages: one folder per secret under data/pages
+    try:
+        for name in sorted(os.listdir(DIR + "/data/pages")):
+            if len(name) == 10 and os.path.isfile(DIR + "/data/pages/" + name + "/index.html"):
+                out.append("/p/" + name + "/")
+    except OSError:
+        pass
     return out
 
 

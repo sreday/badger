@@ -38,7 +38,9 @@ import (
 	"github.com/skip2/go-qrcode"
 	"github.com/sreday/badger/bridge"
 	"github.com/sreday/badger/event"
+	"github.com/sreday/badger/ff"
 	"github.com/sreday/badger/luma"
+	"github.com/sreday/badger/pages"
 	"github.com/sreday/badger/pkg"
 	"github.com/sreday/badger/pkg/picjob"
 	"github.com/sreday/badger/sites"
@@ -47,7 +49,6 @@ import (
 	"github.com/sreday/badger/snitch"
 	"github.com/sreday/badger/snoop"
 	"github.com/sreday/badger/snore"
-	"github.com/sreday/badger/ff"
 	"github.com/sreday/badger/snort"
 	"github.com/sreday/badger/snug/app"
 	"github.com/sreday/badger/ui"
@@ -299,7 +300,7 @@ func newServer(cfg Config) (*Server, error) {
 	if srv.snort, err = snort.New(nc); err != nil {
 		return nil, fmt.Errorf("starting Snort: %w", err)
 	}
-	srv.snap.SetLineups(srv.snort) // Snap's fixes reach the websites through Snort's push
+	srv.snap.SetLineups(srv.snort)                           // Snap's fixes reach the websites through Snort's push
 	srv.snort.SetSpeakerTools(srv.snap, srv.snap, srv.snoop) // the Speakers tab: Snap's mail and sheets, Snoop's Drive
 	return srv, nil
 }
@@ -1720,6 +1721,8 @@ Disallow: /
 	mux.HandleFunc("GET /assets/icon-512.png", pngHandler(icon512))
 	mux.HandleFunc("GET /favicon.ico", pngHandler(badgerFavicon))
 	mux.HandleFunc("GET /{$}", web.Private(s.handleHub))
+	mux.HandleFunc("GET /p/{secret}/{file...}", web.Private(pages.Handler(filepath.Join(s.cfg.DataDir, "pages")))) // hand-made private pages, files on the server only (pages/)
+	mux.HandleFunc("GET /p/{secret}", web.Private(pages.Redirect))
 	mux.HandleFunc("GET /{secret}", web.Private(s.snap.OldLink)) // the first anonymized lists' links, sent before they moved under /snap
 	mux.HandleFunc("GET /assets/badger-logo.webp", assetHandler("image/webp", badgerLogo))
 	mux.HandleFunc("GET /assets/badger-logo-body.webp", assetHandler("image/webp", badgerLogoBody))
@@ -1732,7 +1735,7 @@ Disallow: /
 }
 
 func main() {
-	picjob.MaybeWorker() // started as "<binary> picture-worker <job folder>": do that picture job and exit
+	picjob.MaybeWorker()                                  // started as "<binary> picture-worker <job folder>": do that picture job and exit
 	if len(os.Args) > 1 && os.Args[1] == "--check-data" { // load the data, start nothing (checkdata.go)
 		os.Exit(checkDataMain(os.Args[2:]))
 	}
