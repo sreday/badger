@@ -708,6 +708,10 @@
     /* Exports: the private links to the anonymized lists (export.go) */
     .drop.exports summary .n { margin-left: 7px; font-size: .72rem; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: rgba(var(--accent-rgb),.14); color: var(--accent); }
     .drop.exports .menu { width: min(520px, 92vw); }
+    .menu form.exask { margin-bottom: 4px; }
+    .menu form.exask.sending button { opacity: .6; pointer-events: none; }
+    .menu form.exask .exmsg { flex-basis: 100%; }
+    .menu form.exask .exmsg.bad { color: #b42318; font-weight: 600; }
     .exlist { display: flex; flex-direction: column; gap: 10px; max-height: 60vh; overflow: auto; }
     .exlist .ex { padding: 10px 12px; border-radius: 14px; background: rgba(255,255,255,.55); }
     .exlist .ex.dead { opacity: .5; }
@@ -1005,6 +1009,9 @@
             <summary class="pillbtn">Exports{{with .Exports}}<span class="n">{{len .}}</span>{{end}}</summary>
             <div class="menu glass">
                 <h2>Anonymized lists</h2>
+                {{if .CanExport}}<form class="tok exask" method="post" action="{{.Base}}/admin/export/ask"><input name="words" maxlength="1000" autocomplete="off" enterkeyhint="send" aria-label="Ask Snap for a custom list" placeholder="A custom list, e.g. Nimbus Labs, every SREday London, managers and up" required><button class="ghost btn">Create</button><span class="exmsg sub" role="status" hidden></span></form>{{end}}
+                {{range .ExportAsks}}<div class="exlist"><div class="ex"><div class="ext"><b>{{.Label}}</b> · {{if .Working}}in the making{{else}}not built{{end}}
+                    <span class="res">{{.Words}}</span>{{if and .Why (not .Working)}}<span class="res err-text">{{.Why}}</span>{{end}}</div></div></div>{{end}}
                 {{if .Exports}}<div class="exlist">{{range .Exports}}
                 <div class="ex{{if not .Live}} dead{{end}}">
                     <div class="ext"><b>{{.Label}}</b> · {{.Date}}
@@ -1038,6 +1045,27 @@ document.addEventListener('click', function (e) {
     if (a) { e.preventDefault(); logView(a.dataset.v); }
 });
 logView();
+// Exports: ask for a custom list in words; the menu stays open.
+(function () {
+    var f = document.querySelector('form.exask');
+    if (!f) return;
+    var msg = f.querySelector('.exmsg'), input = f.querySelector('input');
+    function say(t, bad) { msg.textContent = t; msg.classList.toggle('bad', !!bad); msg.hidden = false; }
+    f.addEventListener('submit', function (e) {
+        e.preventDefault();
+        if (!input.value.trim()) return;
+        f.classList.add('sending'); msg.hidden = true;
+        fetch(f.action, {method: 'POST', body: new FormData(f), headers: {'X-Requested-With': 'fetch'}})
+            .then(function (r) { if (!r.ok) return r.text().then(function (t) { throw new Error(t || 'Not sent, try again'); }); })
+            .then(function () {
+                input.value = '';
+                say('On it. The link shows up here in a few minutes.');
+                if (window.snapActivity) window.snapActivity();
+            })
+            .catch(function (x) { say(x.message, true); })
+            .then(function () { f.classList.remove('sending'); });
+    });
+})();
 // Exports: Copy link.
 document.addEventListener('click', function (e) {
     var b = e.target.closest && e.target.closest('.excopy');

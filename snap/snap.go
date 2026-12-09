@@ -1015,6 +1015,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /admin/google/connect", s.requireAdmin(s.handleConnect))
 	mux.HandleFunc("GET /admin/google/callback", s.requireAdmin(s.handleCallback))
 	mux.HandleFunc("POST /admin/thread/{id}/export", s.requireAdmin(s.handleExport))
+	mux.HandleFunc("POST /admin/export/ask", s.requireAdmin(s.handleExportAsk)) // the Exports menu's line (exportask.go)
 	mux.HandleFunc("POST /admin/export/{id}/kill", s.requireAdmin(s.handleExportKill))
 	mux.HandleFunc("POST /admin/fixes", s.requireAdmin(s.handleFixToggle))
 	mux.HandleFunc("POST /admin/outbox", s.requireAdmin(s.handleOutboxToggle))
@@ -1323,6 +1324,7 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		"Budget":     s.BudgetView(),
 		"CanExport":  s.CanExport(),
 		"Exports":    s.exportRows(now),
+		"ExportAsks": s.exportAsks(now),
 		"Full":       s.activeDrafts(now) >= maxDrafts, // three drafts in the making: every wheel spins, no options (draft.go)
 		"Tune":       s.tuneView(),
 		"Promises":   s.callPromises(all, now),

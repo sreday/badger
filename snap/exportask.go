@@ -9,6 +9,7 @@ package snap
 import (
 	"fmt"
 	"log"
+	"net/http"
 	"regexp"
 	"strings"
 	"time"
@@ -151,4 +152,57 @@ func (s *Server) exportSponsor(t Thread) string {
 		return f.Company
 	}
 	return d[0]
+}
+
+// handleExportAsk: POST /admin/export/ask, the Exports menu's own line. The
+// words name who the list is for and how it should be cut; the list is
+// built and its link lands in the menu. No reply is drafted: the link is
+// Mark's to copy.
+func (s *Server) handleExportAsk(w http.ResponseWriter, r *http.Request) {
+	words := strings.TrimSpace(r.FormValue("words"))
+	if words == "" {
+		http.Error(w, "Type who the list is for and what it should cover", http.StatusBadRequest)
+		return
+	}
+	if !s.CanExport() {
+		http.Error(w, "Anonymized lists need the Luma key, the quick-question routine and the recipe on the server", http.StatusServiceUnavailable)
+		return
+	}
+	words = clip(words, 1000)
+	t, ok := s.briefThread(words)
+	if !ok {
+		http.Error(w, "Who is the list for? Name the company or person as on their card.", http.StatusConflict)
+		return
+	}
+	if t.Export.Working(s.now()) {
+		http.Error(w, fmt.Sprintf("The list for %s is already in the making.", firstOf(t.Company, t.Subject)), http.StatusConflict)
+		return
+	}
+	s.startExport(t, -1, words, words, false)
+	s.recordBrief("compose", words, nil)
+	back(w, r)
+}
+
+// ExportAsk is a list asked for in words that isn't a link (yet): in the
+// making, or not built and why.
+type ExportAsk struct {
+	Label, Words, Why string
+	Working           bool
+}
+
+// exportAsks: the last day's asks without a link, for the Exports menu.
+func (s *Server) exportAsks(now time.Time) []ExportAsk {
+	var out []ExportAsk
+	for _, t := range s.store.All() {
+		j := t.Export
+		if j.Words == "" || j.Status == "done" || now.Sub(j.At) > 24*time.Hour {
+			continue
+		}
+		a := ExportAsk{Label: firstOf(j.Sponsor, t.Company, t.Subject), Words: j.Words, Working: j.Working(now), Why: j.Note}
+		if !a.Working && a.Why == "" {
+			a.Why = "No list: Claude didn't come back with it. Try again."
+		}
+		out = append(out, a)
+	}
+	return out
 }

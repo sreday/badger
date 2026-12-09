@@ -84,6 +84,34 @@ func TestComposeBuildsTheList(t *testing.T) {
 		}
 	}
 
+	// The Exports menu's own line: any words, no reply drafted.
+	ask := func(v string) int {
+		return call(t, h, "POST", "/admin/export/ask", "pw", "words="+strings.ReplaceAll(v, " ", "+")).Code
+	}
+	if c := ask("Umbrella, every SREday London"); c != http.StatusConflict {
+		t.Fatalf("a custom list for nobody Snap knows: %d", c)
+	}
+	if c := ask("Initech, every SREday London, managers and up"); c >= 400 {
+		t.Fatalf("custom list: %d", c)
+	}
+	if v := next(); !strings.Contains(v, exportMarker) {
+		t.Fatalf("the list routine was not started: %q", v)
+	}
+	if c := ask("Initech, every SREday London"); c != http.StatusConflict {
+		t.Fatalf("a second custom ask while the list is in the making: %d", c)
+	}
+	if two, _ := s.store.Get("two"); two.Export.Draft || two.Export.Words == "" {
+		t.Fatalf("custom list job: %+v", two.Export)
+	}
+	if a := s.exportAsks(s.now()); len(a) != 1 || !a[0].Working || a[0].Label != "Initech" {
+		t.Fatalf("asks in the menu: %+v", a)
+	}
+	if page := call(t, h, "GET", "/", "pw", "").Body.String(); !strings.Contains(page, "/admin/export/ask") || !strings.Contains(page, "in the making") {
+		t.Fatal("the Exports menu shows neither the line nor the list in the making")
+	}
+	s.store.Update("two", func(x *Thread) { x.Export = ExportJob{} })
+	fired = nil
+
 	if c := compose("generate an anonymized list for Umbrella from SREday London"); c != http.StatusConflict {
 		t.Fatalf("a list for nobody Snap knows: %d", c)
 	}
