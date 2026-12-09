@@ -51,6 +51,7 @@ type ExportLink struct {
 	Secret    string    `json:"secret"`
 	Sponsor   string    `json:"sponsor"`
 	Created   time.Time `json:"created"`
+	Updated   time.Time `json:"updated,omitempty"` // asked for again: the same page, new lists
 	Expires   time.Time `json:"expires"`
 	Killed    time.Time `json:"killed"`
 	Titles    []string  `json:"titles"`
@@ -68,15 +69,63 @@ func (l ExportLink) Live(now time.Time) bool { return l.Killed.IsZero() && now.B
 
 // Label is the page's title.
 func (l ExportLink) Label() string {
-	switch len(l.Events) {
-	case 0:
-		return "Who attends"
-	case 1:
-		return "Who attends " + l.Events[0]
-	case 2:
-		return "Who attends " + l.Events[0] + " and " + l.Events[1]
+	if w := eventsLine(l.Events); w != "" {
+		return "Who attends " + w
 	}
-	return fmt.Sprintf("Who attends %s and %d more events", l.Events[0], len(l.Events)-1)
+	return "Who attends"
+}
+
+var editionTail = regexp.MustCompile(`(\s+(20\d\d|Q[1-4]))+\s*$`)
+
+// series: an event's name without its year and quarter.
+func series(event string) string { return strings.TrimSpace(editionTail.ReplaceAllString(event, "")) }
+
+// seriesOf: the series a set of events belongs to, each once, in order.
+func seriesOf(events []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, e := range events {
+		if n := series(e); n != "" && !seen[strings.ToLower(n)] {
+			seen[strings.ToLower(n)] = true
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// eventsLine names the events a list covers: each edition up to three,
+// the series in general beyond that (Marek 2026-12-09).
+func eventsLine(events []string) string {
+	if len(events) > 3 {
+		events = seriesOf(events)
+	}
+	switch n := len(events); n {
+	case 0:
+		return ""
+	case 1:
+		return events[0]
+	default:
+		return strings.Join(events[:n-1], ", ") + " and " + events[n-1]
+	}
+}
+
+// sameSeries: two sets of events from the same conferences, whatever the
+// editions.
+func sameSeries(a, b []string) bool {
+	x, y := seriesOf(a), seriesOf(b)
+	if len(x) == 0 || len(x) != len(y) {
+		return false
+	}
+	in := map[string]bool{}
+	for _, n := range x {
+		in[strings.ToLower(n)] = true
+	}
+	for _, n := range y {
+		if !in[strings.ToLower(n)] {
+			return false
+		}
+	}
+	return true
 }
 
 // ExportJob is a list in the making, kept on its thread.
@@ -211,7 +260,11 @@ func (s *Server) exportRows(now time.Time) []ExportRow {
 	var out []ExportRow
 	for i := len(s.exports) - 1; i >= 0; i-- {
 		l := s.exports[i]
-		r := ExportRow{ID: l.ID, Label: l.Sponsor, Date: l.Created.In(s.tz).Format("2 Jan 2006"), Events: strings.Join(l.Events, ", "), Fit: l.Fit, Live: l.Live(now), URL: s.exportURL(l)}
+		date := l.Created.In(s.tz).Format("2 Jan 2006")
+		if !l.Updated.IsZero() {
+			date = "updated " + l.Updated.In(s.tz).Format("2 Jan 2006")
+		}
+		r := ExportRow{ID: l.ID, Label: l.Sponsor, Date: date, Events: strings.Join(l.Events, ", "), Fit: l.Fit, Live: l.Live(now), URL: s.exportURL(l)}
 		switch {
 		case !l.Killed.IsZero():
 			r.Left = "killed"
@@ -650,15 +703,10 @@ func decide(rc *exportRecipe, people []exPerson, titles, comps map[string]string
 }
 
 func covers(events []string) string {
-	switch len(events) {
-	case 0:
-		return "the people who registered"
-	case 1:
-		return "the people who registered for " + events[0]
-	case 2:
-		return "the people who registered for " + events[0] + " and " + events[1]
+	if w := eventsLine(events); w != "" {
+		return "the people who registered for " + w
 	}
-	return fmt.Sprintf("the people who registered for %s and %d more events", events[0], len(events)-1)
+	return "the people who registered"
 }
 
 // finishExport turns Claude's answer into a page, another round or a "no
@@ -709,7 +757,18 @@ func (s *Server) finishExport(id string, force bool) error {
 	l := ExportLink{ID: j.ID, Secret: newSecret(), Sponsor: j.Sponsor, Created: now, Expires: now.Add(exportLife), Titles: res.titles, Companies: res.companies,
 		Thread: id, Events: j.Events, Fit: res.score, Covers: covers(j.Events), Asked: j.Asked, LeftOut: res.leftOut}
 	s.mu.Lock()
-	s.exports = append(s.exports, l)
+	// A list for the same company from the same conferences is an update:
+	// the page that went out keeps its address and shows the new lists.
+	fresh := true
+	for i := len(s.exports) - 1; i >= 0 && fresh; i-- {
+		if o := s.exports[i]; o.Live(now) && (o.Thread == id || companyKey(o.Sponsor) == companyKey(l.Sponsor)) && sameSeries(o.Events, l.Events) {
+			l.ID, l.Secret, l.Updated, l.Created = o.ID, o.Secret, now, o.Created
+			s.exports[i], fresh = l, false
+		}
+	}
+	if fresh {
+		s.exports = append(s.exports, l)
+	}
 	writeJSON(s.dir, "exports.json", s.exports)
 	s.mu.Unlock()
 	note := fill(rc.Notes.Ready, vals...)

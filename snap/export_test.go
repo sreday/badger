@@ -201,6 +201,13 @@ func TestExportFlow(t *testing.T) {
 	if body := call(t, h, "GET", "/?view=sponsors&t=acme", "pw", "").Body.String(); !strings.Contains(body, "List ready for Acme: 2 titles, 1 companies, 60 of 100.") || !strings.Contains(body, "Kill now") {
 		t.Fatalf("the card or the Exports menu doesn't show the list: note=%v kill=%v acme=%v", strings.Contains(body, "List ready"), strings.Contains(body, "Kill now"), strings.Contains(body, "Acme x SREday"))
 	}
+	// Asked for again from the same conferences: the same page, updated.
+	if err := s.finishExport("acme", true); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.exports) != 1 || s.exports[0].Secret != l.Secret || s.exports[0].ID != l.ID || s.exports[0].Updated.IsZero() {
+		t.Fatalf("a second list for the same conferences is not an update: %d links", len(s.exports))
+	}
 	// Killed: the page says so and the lists are gone from disk.
 	call(t, h, "POST", "/admin/export/"+l.ID+"/kill", "pw", "")
 	if rec := call(t, h, "GET", "/"+l.Secret, "", ""); rec.Code != http.StatusGone || strings.Contains(rec.Body.String(), "Bank") {
@@ -273,5 +280,26 @@ func TestExportLinkHealth(t *testing.T) {
 	rec := get("/linkhealth")
 	if rec.Code != http.StatusServiceUnavailable || strings.TrimSpace(rec.Body.String()) != "1 of 2 live links answer" || strings.Contains(rec.Body.String(), "cdefghjkmn") {
 		t.Fatalf("health with an empty list: %d %q", rec.Code, rec.Body)
+	}
+}
+
+func TestExportLabel(t *testing.T) {
+	l := "SREday London "
+	for want, events := range map[string][]string{
+		"Who attends": nil,
+		"Who attends SREday London 2027 Q1 and SREday London 2026 Q3":                        {l + "2027 Q1", l + "2026 Q3"},
+		"Who attends SREday London 2027 Q1, SREday London 2026 Q3 and SREday London 2026 Q1": {l + "2027 Q1", l + "2026 Q3", l + "2026 Q1"},
+		"Who attends SREday London":                                       {l + "2027 Q1", l + "2026 Q3", l + "2026 Q1", l + "2024"},
+		"Who attends PLATFORMday Austin, LLMday Austin and SREday Austin": {"PLATFORMday Austin 2026 Q4", "LLMday Austin 2026 Q4", "LLMday Austin 2026 Q2", "SREday Austin 2026 Q2"},
+	} {
+		if got := (ExportLink{Events: events}).Label(); got != want {
+			t.Errorf("%v: %q, want %q", events, got, want)
+		}
+	}
+	if !sameSeries([]string{l + "2027 Q1", l + "2026 Q3"}, []string{l + "2024", l + "2025 Q1", l + "2026 Q3"}) {
+		t.Error("two sets of SREday London editions are the same conferences")
+	}
+	if sameSeries([]string{"LLMday Austin 2026 Q4"}, []string{"LLMday Austin 2026 Q4", "SREday Austin 2026 Q2"}) || sameSeries(nil, nil) {
+		t.Error("another conference in the set makes it another list")
 	}
 }
