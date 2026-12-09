@@ -183,7 +183,7 @@ func TestExportFlow(t *testing.T) {
 	}
 	// The page, without a login; the downloads; the menu.
 	page := call(t, h, "GET", "/"+l.Secret, "", "")
-	if page.Code != 200 || !strings.Contains(page.Body.String(), "<li>Bank</li>") || !strings.Contains(page.Body.String(), "Who attends SREday London 2026 Q3") || !strings.Contains(page.Body.String(), "List based on") || !strings.Contains(page.Body.String(), "<li>SREday London 2026 Q3</li>") || strings.Contains(page.Body.String(), "Acme") {
+	if page.Code != 200 || !strings.Contains(page.Body.String(), "<li>Bank</li>") || !strings.Contains(page.Body.String(), "Who attends SREday London<") || !strings.Contains(page.Body.String(), "List based on") || !strings.Contains(page.Body.String(), "<li>SREday London 2026 Q3</li>") || strings.Contains(page.Body.String(), "Acme") {
 		t.Fatalf("page: %d %s", page.Code, page.Body)
 	}
 	if page.Header().Get("X-Robots-Tag") == "" {
@@ -286,11 +286,11 @@ func TestExportLinkHealth(t *testing.T) {
 func TestExportLabel(t *testing.T) {
 	l := "SREday London "
 	for want, events := range map[string][]string{
-		"Who attends": nil,
-		"Who attends SREday London 2027 Q1 and SREday London 2026 Q3":                        {l + "2027 Q1", l + "2026 Q3"},
-		"Who attends SREday London 2027 Q1, SREday London 2026 Q3 and SREday London 2026 Q1": {l + "2027 Q1", l + "2026 Q3", l + "2026 Q1"},
-		"Who attends SREday London":                                       {l + "2027 Q1", l + "2026 Q3", l + "2026 Q1", l + "2024"},
-		"Who attends PLATFORMday Austin, LLMday Austin and SREday Austin": {"PLATFORMday Austin 2026 Q4", "LLMday Austin 2026 Q4", "LLMday Austin 2026 Q2", "SREday Austin 2026 Q2"},
+		"Who attends":               nil,
+		"Who attends SREday London": {l + "2027 Q1", l + "2026 Q3", l + "2024"},
+		"Who attends LLMday Austin": {"LLMday Austin 2026 Q4"},
+		"Who attends SREday":        {l + "2027 Q1", "SREday NYC 2026 Q2", "SREday San Francisco 2026 Q4"},
+		"Who attends our events":    {"PLATFORMday Austin 2026 Q4", "LLMday Austin 2026 Q4", "LLMday Austin 2026 Q2", "SREday Austin 2026 Q2"},
 	} {
 		if got := (ExportLink{Events: events}).Label(); got != want {
 			t.Errorf("%v: %q, want %q", events, got, want)

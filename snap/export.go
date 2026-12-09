@@ -38,8 +38,8 @@ import (
 )
 
 const (
-	exportLife    = 90 * 24 * time.Hour // how long a link works
-	exportTimeout = 30 * time.Minute    // no answer from Claude by then = failed
+	exportLife    = 183 * 24 * time.Hour // how long a link works: six months (Marek 2026-12-09)
+	exportTimeout = 30 * time.Minute     // no answer from Claude by then = failed
 	exportMarker  = "SNAP ANONYMIZED LIST"
 	secretLen     = 10 // Marek 2026-11-16: ten characters is enough, no longer links
 	secretChars   = "abcdefghjkmnpqrstuvwxyz23456789"
@@ -93,20 +93,21 @@ func seriesOf(events []string) []string {
 	return out
 }
 
-// eventsLine names the events a list covers: each edition up to three,
-// the series in general beyond that (Marek 2026-12-09).
+// eventsLine names what a list covers (Marek 2026-12-09): one conference
+// by its brand and city whatever the editions, one brand in several cities
+// by the brand alone, several brands as "our events".
 func eventsLine(events []string) string {
-	if len(events) > 3 {
-		events = seriesOf(events)
+	all := seriesOf(events)
+	if len(all) < 2 {
+		return strings.Join(all, "")
 	}
-	switch n := len(events); n {
-	case 0:
-		return ""
-	case 1:
-		return events[0]
-	default:
-		return strings.Join(events[:n-1], ", ") + " and " + events[n-1]
+	brand := strings.Fields(all[0])[0]
+	for _, n := range all[1:] {
+		if !strings.EqualFold(strings.Fields(n)[0], brand) {
+			return "our events"
+		}
 	}
+	return brand
 }
 
 // sameSeries: two sets of events from the same conferences, whatever the
