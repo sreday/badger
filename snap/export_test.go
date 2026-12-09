@@ -183,7 +183,7 @@ func TestExportFlow(t *testing.T) {
 	}
 	// The page, without a login; the downloads; the menu.
 	page := call(t, h, "GET", "/"+l.Secret, "", "")
-	if page.Code != 200 || !strings.Contains(page.Body.String(), "<li>Bank</li>") || !strings.Contains(page.Body.String(), "Who attends SREday London 2026 Q3") || strings.Contains(page.Body.String(), "Acme") {
+	if page.Code != 200 || !strings.Contains(page.Body.String(), "<li>Bank</li>") || !strings.Contains(page.Body.String(), "Who attends SREday London 2026 Q3") || !strings.Contains(page.Body.String(), "List based on") || !strings.Contains(page.Body.String(), "<li>SREday London 2026 Q3</li>") || strings.Contains(page.Body.String(), "Acme") {
 		t.Fatalf("page: %d %s", page.Code, page.Body)
 	}
 	if page.Header().Get("X-Robots-Tag") == "" {

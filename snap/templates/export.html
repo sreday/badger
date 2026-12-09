@@ -24,6 +24,16 @@
     .dl a { text-decoration: none; font-weight: 700; font-size: .85rem; padding: 10px 16px; border-radius: 999px; color: var(--ink); background: rgba(255,255,255,.8); border: 1px solid rgba(20,28,37,.08); }
     .dl a:hover { background: #fff; }
     .dl a.main { color: #fff; border: 0; background: linear-gradient(135deg, #7a4fb0, var(--accent)); }
+    /* List based on: the events behind the lists, on hover or a tap. */
+    .based { position: relative; }
+    .based button { font: inherit; font-weight: 700; font-size: .85rem; padding: 10px 16px; border-radius: 999px; color: var(--ink); background: rgba(255,255,255,.8); border: 1px solid rgba(20,28,37,.08); cursor: pointer; }
+    .based button::after { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 0 3px 9px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); }
+    .based button:hover, .based.open button { background: #fff; }
+    .based .pop { display: none; position: absolute; left: 0; top: 100%; z-index: 5; padding-top: 8px; }
+    .based:hover .pop, .based:focus-within .pop, .based.open .pop { display: block; }
+    .based .pop ul { list-style: none; padding: 10px 18px; width: max-content; max-width: min(340px, calc(100vw - 28px)); border-radius: 18px; background: rgba(255,255,255,.96); }
+    .based .pop li { padding: 7px 0; font-size: .9rem; font-weight: 600; border-bottom: 1px solid rgba(20,28,37,.06); }
+    .based .pop li:last-child { border-bottom: 0; }
     .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: start; }
     @media (max-width: 720px) { .cols { grid-template-columns: 1fr; } }
     .col { padding: 20px 20px 12px; }
@@ -44,6 +54,12 @@
         .sub { font-size: .9rem; }
         .dl { gap: 8px; margin: 18px 0; }
         .dl a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; }
+        .based button { min-height: 44px; padding: 0 16px; }
+        .dl { position: relative; }
+        .based { position: static; }
+        .based .pop { right: 0; padding-top: 0; margin-top: -2px; }
+        .based .pop ul { width: auto; max-width: none; }
+        .based .pop li { padding: 10px 0; font-size: .95rem; }
         .jump { display: flex; align-items: center; margin: -8px 0 18px; }
         .jump span { font-weight: 800; font-size: .78rem; letter-spacing: .04em; color: var(--muted); }
         .col { padding: 16px 16px 8px; scroll-margin-top: 10px; }
@@ -68,6 +84,8 @@
         <a class="main" href="?dl=both">Download both</a>
         <a href="?dl=titles">Download job titles</a>
         <a href="?dl=companies">Download companies</a>
+        {{if .Events}}<div class="based"><button type="button" aria-expanded="false" aria-controls="basedon">List based on</button>
+            <div class="pop" id="basedon"><ul class="glass">{{range .Events}}<li>{{.}}</li>{{end}}</ul></div></div>{{end}}
     </div>
     <nav class="dl jump" aria-label="Jump to a list"><span>Jump to</span><a href="#titles">Job titles</a><a href="#companies">Companies</a></nav>
     <div class="cols" data-rows="{{.Rows}}">
@@ -85,6 +103,15 @@
         </section>
     </div>
     <script>
+    // List based on: a tap opens and closes it; a tap elsewhere closes it.
+    (function () {
+        var b = document.querySelector('.based');
+        if (!b) return;
+        var btn = b.querySelector('button');
+        function set(on) { b.classList.toggle('open', on); btn.setAttribute('aria-expanded', on ? 'true' : 'false'); if (!on) btn.blur(); }
+        btn.addEventListener('click', function () { set(!b.classList.contains('open')); });
+        document.addEventListener('click', function (e) { if (!b.contains(e.target)) set(false); });
+    })();
     document.querySelectorAll('.col').forEach(function (col) {
         var items = col.querySelectorAll('li'), none = col.querySelector('.none');
         col.querySelector('input').addEventListener('input', function () {

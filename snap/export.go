@@ -316,7 +316,7 @@ func (s *Server) handleExportPage(w http.ResponseWriter, r *http.Request) {
 		w.Write(buf.Bytes())
 	default:
 		// data-rows on the page: the deploy's link check can tell a list from an empty page.
-		s.render(w, "export.html", map[string]any{"Label": l.Label(), "Titles": l.Titles, "Companies": l.Companies, "Rows": len(l.Titles) + len(l.Companies)})
+		s.render(w, "export.html", map[string]any{"Label": l.Label(), "Events": l.Events, "Titles": l.Titles, "Companies": l.Companies, "Rows": len(l.Titles) + len(l.Companies)})
 	}
 }
 
@@ -336,7 +336,7 @@ func (s *Server) handleLinkHealth(w http.ResponseWriter, r *http.Request) {
 		var page bytes.Buffer
 		if len(l.Titles)+len(l.Companies) > 0 && validSecret.MatchString(l.Secret) &&
 			s.tmpls["export.html"].ExecuteTemplate(&page, "export.html", map[string]any{"Base": s.cfg.Base, "Version": s.cfg.Version,
-				"Label": l.Label(), "Titles": l.Titles, "Companies": l.Companies, "Rows": len(l.Titles) + len(l.Companies)}) == nil {
+				"Label": l.Label(), "Events": l.Events, "Titles": l.Titles, "Companies": l.Companies, "Rows": len(l.Titles) + len(l.Companies)}) == nil {
 			ok++
 		}
 	}
