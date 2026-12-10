@@ -135,6 +135,11 @@ func TestPlaysLeaveBusyCompaniesAlone(t *testing.T) {
 	if len(batch) != 1 || batch[0].Name != "Quiet Co" {
 		t.Errorf("batch = %+v, want only the company with no mail in three weeks", batch)
 	}
+	s.plays.drafts = map[string][]string{"r1": {"quiet.example"}}
+	all, busy = s.playAudience(now)
+	if batch, _ = playNext(Play{}, all, busy); len(batch) != 0 {
+		t.Errorf("batch = %+v, want nobody: a draft to Quiet Co already waits", batch)
+	}
 }
 
 func TestLowStakesAreNeverHot(t *testing.T) {

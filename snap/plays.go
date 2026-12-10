@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/mail"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -75,8 +77,9 @@ type BookCompany struct {
 }
 
 type plays struct {
-	mu sync.Mutex
-	st playState
+	mu     sync.Mutex
+	st     playState
+	drafts map[string][]string // Gmail draft id -> the domains it is addressed to (waitingDrafts)
 }
 
 func (s *Server) loadPlays() {
@@ -162,9 +165,62 @@ func playEvents(p Play, list []Lineup, now time.Time) []Lineup {
 	return out
 }
 
+// waitingDrafts keeps the list of who has a draft waiting in Gmail, whoever
+// wrote it (Marek 2026-12-10: "do not redo what is done"). Only drafts not
+// seen before are read; a failed listing keeps the last list.
+func (s *Server) waitingDrafts() {
+	if s.gmail == nil {
+		return
+	}
+	if email, _ := s.google.Connected(); email == "" {
+		return
+	}
+	var r struct {
+		Drafts []struct {
+			ID string `json:"id"`
+		} `json:"drafts"`
+	}
+	if err := s.gmail.get("/drafts", url.Values{"maxResults": {"500"}}, &r); err != nil {
+		log.Printf("Snap: plays: listing drafts: %v", err)
+		return
+	}
+	p := &s.plays
+	p.mu.Lock()
+	old := p.drafts
+	p.mu.Unlock()
+	now := make(map[string][]string, len(r.Drafts))
+	for _, d := range r.Drafts {
+		if doms, ok := old[d.ID]; ok {
+			now[d.ID] = doms
+			continue
+		}
+		var m struct {
+			Message gMessage `json:"message"`
+		}
+		if s.gmail.get("/drafts/"+url.PathEscape(d.ID), url.Values{"format": {"metadata"}}, &m) != nil {
+			continue // read on the next round
+		}
+		doms := []string{}
+		for _, h := range m.Message.Payload.Headers {
+			if k := strings.ToLower(h.Name); k == "to" || k == "cc" {
+				if as, err := mail.ParseAddressList(h.Value); err == nil {
+					for _, a := range as {
+						doms = append(doms, domainOf(a.Address))
+					}
+				}
+			}
+		}
+		now[d.ID] = doms
+	}
+	p.mu.Lock()
+	p.drafts = now
+	p.mu.Unlock()
+}
+
 // playsTick opens what the calendar and the event list call for. Called
 // after every full read; cheap, and it writes only when something changed.
 func (s *Server) playsTick(now time.Time) {
+	s.waitingDrafts()
 	list, _ := s.lineups.Get(now)
 	p := &s.plays
 	p.mu.Lock()
@@ -215,7 +271,7 @@ func (s *Server) playsTick(now time.Time) {
 
 // playAudience: who a play may write to, past sponsors first, then the
 // leads that never bought. busy holds the companies that wait because mail
-// went either way in the last three weeks.
+// went either way in the last three weeks or a draft to them waits in Gmail.
 func (s *Server) playAudience(now time.Time) (out []BookCompany, busy map[string]bool) {
 	busy = map[string]bool{}
 	seen := map[string]bool{}
@@ -241,6 +297,15 @@ func (s *Server) playAudience(now time.Time) (out []BookCompany, busy map[string
 			byDomain[strings.ToLower(c.Domain)] = companyKey(c.Name)
 		}
 	}
+	s.plays.mu.Lock()
+	for _, doms := range s.plays.drafts { // a draft already waits for them
+		for _, d := range doms {
+			if k, ok := byDomain[d]; ok {
+				busy[k] = true
+			}
+		}
+	}
+	s.plays.mu.Unlock()
 	threads := s.store.All()
 	sort.Slice(threads, func(i, j int) bool { return threads[i].LastAt.After(threads[j].LastAt) })
 	for _, t := range threads {
