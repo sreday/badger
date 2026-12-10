@@ -142,14 +142,15 @@ func TestPlaysLeaveBusyCompaniesAlone(t *testing.T) {
 	}
 }
 
-func TestLowStakesAreNeverHot(t *testing.T) {
+func TestLowStakesComeLastOnThePlate(t *testing.T) {
 	now := time.Date(2027, 2, 10, 9, 0, 0, 0, time.UTC)
-	th := Thread{ID: "t", AnalyzedBy: "claude", Loose: true, Waiting: "you", LastFrom: "Jo", LastAt: now.Add(-time.Hour), Priority: "low"}
-	if th.Hot(now) {
-		t.Error("a low-stakes thread is hot")
+	low := flagged("low", "sponsors", "low", now.Add(-time.Minute))
+	if !low.Hot(now) {
+		t.Fatal("a fresh low-stakes thread waiting on Mark is still hot")
 	}
-	if th.Priority = "medium"; !th.Hot(now) {
-		t.Error("a medium thread waiting on Mark is not hot")
+	rows := []Row{{Thread: low}, {Thread: flagged("mid", "sponsors", "medium", now.Add(-time.Hour))}}
+	if plate, _ := hotPlate(rows); plate[0].Priority != "medium" {
+		t.Error("a low-stakes thread is ahead of a medium one")
 	}
 }
 

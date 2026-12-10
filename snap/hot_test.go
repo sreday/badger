@@ -141,7 +141,10 @@ func TestHotPlateOnThePage(t *testing.T) {
 	s := newTestServer(t, now)
 	// Seven hot sponsor threads: five on the plate, two wait in Sponsors.
 	for i := 0; i < 7; i++ {
-		pri := "medium" // h5 and h6 are the oldest: they wait (a low one is never hot)
+		pri := "medium"
+		if i >= 5 {
+			pri = "low" // h5 and h6 are the least pressing: they wait
+		}
 		th := flagged(fmt.Sprintf("h%d", i), "sponsors", pri, now.Add(-time.Duration(i+1)*time.Hour))
 		s.store.Update(th.ID, func(x *Thread) { *x = th })
 	}

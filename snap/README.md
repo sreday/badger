@@ -109,7 +109,7 @@ Snap only proposes. **Draft the next 10** hands ten companies to Claude as one m
 
 Who is written to, past sponsors first: the book (`DATA_DIR/snap/book.json`: `{"companies": [{"name", "domain", "kind": "sponsor" or "lead", "events", "note", "skip"}]}`, companies that sponsored or that talked and never bought), then Snap's own sponsor cards that are still open. A company waits when mail went either way with its people in the last three weeks or a draft to them already sits in Gmail, whoever wrote it (read after every full Gmail read), and the drafter skips one that already has a draft, a deal under way or no working address. The book is private and lives on the server only, like `sales.md`: never commit it. `plays.json` keeps the plays, who was handed out and the event folders already seen (the first look after a deploy proposes nothing for events already on the sites).
 
-**Hot is for winning.** A low-priority thread is never on the Hot plate, however fresh; Claude is told that mail which only needs an answer (an invoice status, expenses, paperwork) is low.
+**Hot is for winning.** Nothing was taken off the plate: a fresh low-priority thread is still hot, last in line. Claude is told that mail which only needs an answer (an invoice status, expenses, paperwork) is low, so it comes after everything that can be won.
 
 ## Setup
 

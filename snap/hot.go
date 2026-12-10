@@ -57,11 +57,12 @@ func (t *Thread) FreshInbound(now time.Time) bool {
 	return t.Skip == "" && t.LastFrom != "" && t.LastFrom != "me" && !t.LastAt.IsZero() && now.Sub(t.LastAt) <= hotWindow
 }
 
-// Hot: a fresh loose end with the ball in Mark's court and something to
-// win. Low stakes are never hot, however fresh (Marek 2026-12-09: Hot
-// "mostly serves me some low key useless emails"): they wait in their tab.
+// Hot: a fresh loose end with the ball in Mark's court. Low stakes stay
+// hot too (Marek 2026-12-10: "don't give up on past functionalities, just
+// enhance"); byStakes puts them last, so they reach the plate only when
+// there is room.
 func (t *Thread) Hot(now time.Time) bool {
-	return t.ByClaude() && t.Open(now) && t.Waiting == "you" && t.FreshInbound(now) && t.Priority != "low"
+	return t.ByClaude() && t.Open(now) && t.Waiting == "you" && t.FreshInbound(now)
 }
 
 func priorityRank(r Row) int {
