@@ -239,6 +239,7 @@ type qaItem struct {
 	Rules        []string            `json:"standing_rules,omitempty"` // enrich: the tuning rules
 	Events       string              `json:"upcoming_events,omitempty"`
 	Export       *exportAsk          `json:"export,omitempty"` // export: the lists to clean (export.go)
+	Companies    []vetAsk            `json:"companies,omitempty"` // vet: where do these stand (standing.go)
 }
 
 const qaInstructions = `Each item is a question Mark typed about one email thread in Snap. "thread" has what Snap's card says (headline, status, summary, actions: that is the read that may be missing something) and the thread's emails ("mails", newest last, with attachment names in "files").
@@ -347,6 +348,10 @@ func (s *Server) handleQAQueue(w http.ResponseWriter, r *http.Request) {
 		items = append(items, ex...)
 		instructions += s.exportInstructions()
 	}
+	if vet := s.vetItems(now); len(vet) > 0 {
+		items = append(items, vet...)
+		instructions += vetInstructions
+	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{
 		"today":        now.In(s.tz).Format("Monday 2 January 2006"),
@@ -416,6 +421,10 @@ func (s *Server) handleQAAnswers(w http.ResponseWriter, r *http.Request) {
 			asCame = raw.Answers[i]
 		}
 		if s.takeExport(a.ID, a.exportAnswer, asCame, a.Error) { // a batch of an anonymized list (export.go)
+			applied++
+			continue
+		}
+		if s.takeVet(a.ID, asCame) { // where a play's companies stand (standing.go)
 			applied++
 			continue
 		}

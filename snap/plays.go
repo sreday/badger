@@ -38,8 +38,10 @@ import (
 //
 // Who is written to: the book (DATA_DIR/snap/book.json, a private file on
 // the server: companies that sponsored or that talked to Mark and never
-// bought), sponsors of the upcoming events, and Snap's own sponsor threads
-// that went quiet. This repo is public: the book is never committed.
+// bought) and Snap's own sponsor threads that went quiet. Being in the book
+// is not enough: the mail with a company is read before it is proposed, and
+// only a company where a paid offer still makes sense is (standing.go).
+// This repo is public: the book is never committed.
 
 const (
 	playBatch     = 10                  // companies per draft job
@@ -74,18 +76,25 @@ type BookCompany struct {
 	Events []string `json:"events,omitempty"` // what they sponsored
 	Note   string   `json:"note,omitempty"`   // one line for the drafter: last call, why it stalled, who to write to
 	Skip   bool     `json:"skip,omitempty"`   // never in a play
+	// Mark's own word on where the company stands (standing.go): open,
+	// active, host or no, and one line of why. It wins over what the mail says.
+	Standing string `json:"standing,omitempty"`
+	Why      string `json:"why,omitempty"`
+	Check    string `json:"-"` // where it stands and why, for the drafter
 }
 
 type plays struct {
 	mu     sync.Mutex
 	st     playState
 	drafts map[string][]string // Gmail draft id -> the domains it is addressed to (waitingDrafts)
+	checks checkState          // what the mail says about each company (standing.go)
 }
 
 func (s *Server) loadPlays() {
 	if data, err := os.ReadFile(filepath.Join(s.dir, "plays.json")); err == nil {
 		json.Unmarshal(data, &s.plays.st)
 	}
+	s.loadChecks()
 }
 
 func (s *Server) book() []BookCompany {
@@ -267,36 +276,40 @@ func (s *Server) playsTick(now time.Time) {
 	if changed {
 		writeJSON(s.dir, "plays.json", p.st)
 	}
+	due := false // a play with something to offer is open: the book is read against the mail
+	for _, x := range p.st.Plays {
+		if x.Done.IsZero() && !now.Before(x.Opens) && now.Before(x.Closes) && len(playEvents(x, list, now)) > 0 {
+			due = true
+		}
+	}
+	if due {
+		s.spawn("snap: mail check", func() { s.vetTick(now) })
+	}
 }
 
-// playAudience: who a play may write to, past sponsors first, then the
-// leads that never bought. busy holds the companies that wait because mail
-// went either way in the last three weeks or a draft to them waits in Gmail.
-func (s *Server) playAudience(now time.Time) (out []BookCompany, busy map[string]bool) {
+// playAudience: who a play may write to: the companies of the book where a
+// paid offer makes sense, the best first, then Snap's own sponsor threads
+// that went quiet. busy holds the companies that wait because mail went
+// either way in the last three weeks or a draft to them waits in Gmail.
+// left: who is not written to and why. waiting: how many the mail has not
+// been read for yet.
+func (s *Server) playAudience(now time.Time) (out []BookCompany, busy map[string]bool, left []LeftOut, waiting int) {
 	busy = map[string]bool{}
 	seen := map[string]bool{}
-	add := func(c BookCompany) {
-		k := companyKey(c.Name)
-		if k == "" || seen[k] || c.Skip {
-			seen[k] = true
-			return
-		}
-		seen[k] = true
-		out = append(out, c)
-	}
-	for _, c := range s.book() {
-		add(c)
-	}
-	team := map[string]bool{}
-	for _, d := range s.cfg.TeamDomains {
-		team[d] = true
-	}
+	var book []BookCompany
 	byDomain := map[string]string{} // a book company's domain -> its key
-	for _, c := range out {
+	for _, c := range mergedBook(s.book()) {
+		k := companyKey(c.Name)
+		seen[k] = true
+		if c.Skip {
+			continue
+		}
+		book = append(book, c)
 		if c.Domain != "" {
-			byDomain[strings.ToLower(c.Domain)] = companyKey(c.Name)
+			byDomain[strings.ToLower(c.Domain)] = k
 		}
 	}
+	out, left, waiting = s.standing(book, now)
 	s.plays.mu.Lock()
 	for _, doms := range s.plays.drafts { // a draft already waits for them
 		for _, d := range doms {
@@ -325,13 +338,13 @@ func (s *Server) playAudience(now time.Time) (out []BookCompany, busy map[string
 			busy[k] = true
 		}
 		money := t.Category == "sponsors" || t.MovedTo == "sponsors"
-		if !money || t.MovedTo != "" && t.MovedTo != "sponsors" || t.DeadEnd || t.NoBudget || !t.Loose {
+		if !money || t.MovedTo != "" && t.MovedTo != "sponsors" || t.DeadEnd || t.NoBudget || !t.Loose || seen[k] {
 			continue
 		}
-		add(BookCompany{Name: t.Company, Kind: "lead", Note: clip(t.Label, 120)})
+		seen[k] = true // Claude read this thread already: its card is the check
+		out = append(out, BookCompany{Name: t.Company, Kind: "lead", Note: clip(t.Label, 120)})
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Kind == "sponsor" && out[j].Kind != "sponsor" })
-	return out, busy
+	return out, busy, left, waiting
 }
 
 // playNext: the next batch of a play, and how many are left after it.
@@ -406,12 +419,15 @@ func playBrief(title, why string, events []Lineup, batch []BookCompany, tz *time
 		if c.Note != "" {
 			line += " · " + c.Note
 		}
+		if c.Check != "" {
+			line += " · where it stands, from the mail: " + c.Check
+		}
 		b.WriteString(line + "\n")
 	}
 	b.WriteString(`
 FOR EACH COMPANY, in this order:
 1. Read the whole history first: every thread with their domain and people, Mark's sent mail, call notes. Find who to write to today (the latest person who answered; a bounced address is never used), what they bought or wanted, and why it stopped.
-2. SKIP the company, and say so in your final line, when: Mark or they wrote in the last 21 days; a draft to them already sits in Gmail; a deal for one of these events is agreed or under way; they asked not to be contacted; no working address is left.
+2. SKIP the company, and say so in your final line, when: Mark or they wrote in the last 21 days; a draft to them already sits in Gmail; a deal for one of these events is agreed or under way; they asked not to be contacted; no working address is left; their own words say it is over and nothing later reopened it; the company was acquired, closed or stopped spending on events; it only ever gave a venue and never paid (a host is asked about hosting, by Mark, not sent a paid menu). "Where it stands" on a line above is what an earlier read of the mail found: your own read of the whole history wins when it is newer or says otherwise, and then say so in your final line.
 3. Pick the one to four events from the list that fit what the company sells and where its people are. Never the whole list.
 4. Write it short: the event or call you both remember in one line, the picked events with date and sponsorship page link, and ONE direct question that is easy to answer. When their own words say why it stopped, the offer answers that reason.
 5. A reply in their latest thread when it is under 60 days old, otherwise a new email.
@@ -425,6 +441,8 @@ type PlayRow struct {
 	ID, Title, Why, Events, Until, Progress, Next string
 	N                                             int // companies in the next batch
 	Asked                                         string
+	Out                                           string // who is left out, and why
+	Reading                                       string // how many wait for the mail to be read
 }
 
 func (s *Server) playRows(now time.Time) []PlayRow {
@@ -441,7 +459,11 @@ func (s *Server) playRows(now time.Time) []PlayRow {
 	if len(open) == 0 {
 		return nil
 	}
-	all, busy := s.playAudience(now)
+	all, busy, left, waiting := s.playAudience(now)
+	var outs []string
+	for _, l := range left {
+		outs = append(outs, l.Name+" ("+l.Why+")")
+	}
 	rank := map[string]int{"year-close": 0, "year-plan": 1, "year-open": 2, "quarter": 3, "event": 4}
 	sort.SliceStable(open, func(i, j int) bool { return rank[open[i].Kind] < rank[open[j].Kind] })
 	var out []PlayRow
@@ -468,6 +490,12 @@ func (s *Server) playRows(now time.Time) []PlayRow {
 		}
 		if n := len(x.Asked); n > 0 {
 			r.Asked = "last asked " + x.Asked[n-1].In(s.tz).Format("2 Jan, 15:04")
+		}
+		if len(outs) > 0 {
+			r.Out = clip(fmt.Sprintf("Left out (%d): %s", len(outs), strings.Join(outs, " · ")), 4000)
+		}
+		if waiting > 0 {
+			r.Reading = fmt.Sprintf("%d more wait until Claude has read the mail with them", waiting)
 		}
 		out = append(out, r)
 	}
@@ -511,7 +539,7 @@ func (s *Server) handlePlay(w http.ResponseWriter, r *http.Request) {
 
 	list, _ := s.lineups.Get(now)
 	events := playEvents(play, list, now)
-	all, busy := s.playAudience(now)
+	all, busy, _, _ := s.playAudience(now)
 	batch, _ := playNext(play, all, busy)
 	if len(events) == 0 || len(batch) == 0 {
 		http.Error(w, "Nobody left to write to for this play", http.StatusConflict)

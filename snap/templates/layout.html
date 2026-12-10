@@ -1025,7 +1025,9 @@
                     <span class="res">{{.Why}}</span>
                     <span class="res">{{.Events}}</span>
                     <span class="res">{{.Progress}}{{if .Asked}} · {{.Asked}}{{end}}</span>
-                    {{if .Next}}<span class="res">{{.Next}}</span>{{end}}</div>
+                    {{if .Next}}<span class="res">{{.Next}}</span>{{end}}
+                    {{if .Reading}}<span class="res">{{.Reading}}</span>{{end}}
+                    {{if .Out}}<span class="res">{{.Out}}</span>{{end}}</div>
                     <div class="exbtns">{{if and .N $.CanDraft}}<form method="post" action="{{$.Base}}/admin/play/{{.ID}}/draft"><button class="ghost btn">Draft the next {{.N}}</button></form>{{end}}<form method="post" action="{{$.Base}}/admin/play/{{.ID}}/later"><button class="ghost btn">Later</button></form><form method="post" action="{{$.Base}}/admin/play/{{.ID}}/done"><button class="ghost btn">Done</button></form></div>
                 </div>{{end}}</div>{{else}}<div class="sub">Nothing is due. Snap proposes outreach to past sponsors and open leads when a new event is announced, when a quarter closes and when the year's budgets are planned.</div>{{end}}
             </div>
