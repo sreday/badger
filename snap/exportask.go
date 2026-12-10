@@ -126,7 +126,7 @@ func (s *Server) startExport(t Thread, a int, asked, words string, draft bool) {
 	s.spawn("snap: list", func() {
 		if words != "" { // free words may not name an event: the card does
 			if _, err := s.exportEvents(job.Asked, 1); err != nil && t.Event != "" {
-				s.store.Update(t.ID, func(t *Thread) { t.Export.Asked = t.Event })
+				s.store.Update(t.ID, func(t *Thread) { t.Export.Asked = series(t.Event) })
 			}
 		}
 		if err := s.askExport(t.ID, true); err != nil {

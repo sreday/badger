@@ -37,7 +37,9 @@ var (
 	// An ask for more than the latest edition.
 	exEvery = regexp.MustCompile(`(?i)\b(all|every)\b.{0,40}\b(events?|editions?|conferences?)\b`)
 	exPast  = regexp.MustCompile(`(?i)\b(past|previous)\b.{0,40}\b(events|editions|conferences)\b`)
-	exBrand = []struct{ key, word string }{
+	// An ask for the latest edition only.
+	exLatest = regexp.MustCompile(`(?i)\b(latest|newest|most recent|upcoming|next)\b.{0,20}\b(edition|event|conference)s?\b|\bonly\b.{0,20}\b(latest|newest|last|next|upcoming|this)\b`)
+	exBrand  = []struct{ key, word string }{
 		{"sreday", "sreday"}, {"llmday", "llmday"}, {"platformday", "platformday"},
 		{"pec", "prompt engineering"}, {"pec", "pec"},
 	}
@@ -140,49 +142,23 @@ type exGuestCache struct {
 	at     time.Time
 }
 
-// exportEvents picks the events a list is built from. Round 1 is the event
-// they asked about; a later round adds what the recipe says.
-func (s *Server) exportEvents(asked string, round int) ([]exEvent, error) {
-	rc := s.recipe()
-	if rc == nil {
-		return nil, fmt.Errorf("the lists' recipe is not on the server")
-	}
-	all, err := s.lumaEvents()
-	if err != nil {
-		return nil, err
-	}
-	now := s.now()
-	every, past := exEvery.MatchString(asked), exPast.MatchString(asked)
-	var near []exEvent
-	for _, e := range all {
-		if every || past { // "all SREday London events": every edition on Luma, however old
-			if every || e.Start.Before(now) {
-				near = append(near, e)
-			}
-			continue
-		}
-		if e.Start.After(now.Add(-rc.back())) && e.Start.Before(now.Add(rc.ahead())) {
-			near = append(near, e)
-		}
-	}
-	// The cities are every event city the words name ("Send them the London
-	// audience" is London; "all events in NYC and London" is both), so a
-	// loosely worded ask still finds its events and an ask for two cities
-	// never comes back with one (2026-12-10: a list that
-	// named NYC and London came back with London alone).
-	brands, _, year := exParse(asked)
-	low := " " + strings.ToLower(exSpaces.ReplaceAllString(asked, " ")) + " "
-	low = exPunct.ReplaceAllString(low, " ")
-	for from, to := range cityAlias {
-		low = strings.ReplaceAll(low, " "+from+" ", " "+to+" ")
+// exAsk reads what an ask names: every event city in its words ("Send them
+// the London audience" is London; "all events in NYC and London" is both),
+// the brands and a year. A city inside a longer named one ("francisco" in
+// "san francisco") isn't a city of its own.
+func exAsk(asked string, events []exEvent) (cities, brands []string, year string) {
+	brands, _, year = exParse(asked)
+	low := " " + exPunct.ReplaceAllString(strings.ToLower(asked), " ") + " "
+	low = exSpaces.ReplaceAllString(low, " ")
+	for _, from := range []string{"new york city", "new york", "bay area", "sf", "ny", "tlv"} {
+		low = strings.ReplaceAll(low, " "+from+" ", " "+cityAlias[from]+" ")
 	}
 	named := map[string]bool{}
-	for _, e := range near {
+	for _, e := range events {
 		if e.City != "" && strings.Contains(low, " "+e.City+" ") {
 			named[e.City] = true
 		}
 	}
-	var cities []string // "san francisco" named, "francisco" isn't a city of its own
 	for c := range named {
 		inner := false
 		for o := range named {
@@ -195,12 +171,44 @@ func (s *Server) exportEvents(asked string, round int) ([]exEvent, error) {
 		}
 	}
 	sort.Strings(cities)
+	return cities, brands, year
+}
+
+// exportEvents picks the events a list is built from (Marek 2026-12-10:
+// "always ship as much info as possible"). By default that is every
+// edition on Luma of every conference asked for: each brand named in each
+// city named. Words narrow it, never the code: a year in the words keeps
+// that year, "past" keeps what has happened, "latest" or "only" keeps the
+// latest edition of each (and the one before it when the latest is thin).
+// A later round of a "latest" ask adds what the recipe says.
+//
+// Until 2026-12-10 the default was the latest edition alone and one city
+// per ask, so most lists covered one or two editions and an ask for NYC
+// and London came back with London alone.
+func (s *Server) exportEvents(asked string, round int) ([]exEvent, error) {
+	rc := s.recipe()
+	if rc == nil {
+		return nil, fmt.Errorf("the lists' recipe is not on the server")
+	}
+	all, err := s.lumaEvents()
+	if err != nil {
+		return nil, err
+	}
+	now := s.now()
+	past, latest := exPast.MatchString(asked), exLatest.MatchString(asked) && !exEvery.MatchString(asked)
+	var pool []exEvent
+	for _, e := range all {
+		if !past || e.Start.Before(now) {
+			pool = append(pool, e)
+		}
+	}
+	cities, brands, year := exAsk(asked, pool)
 	if len(cities) == 0 && len(brands) == 0 {
 		return nil, fmt.Errorf("can't tell which event %q means", asked)
 	}
 	pick := func(f func(exEvent) bool) []exEvent {
 		var out []exEvent
-		for _, e := range near {
+		for _, e := range pool {
 			if f(e) {
 				out = append(out, e)
 			}
@@ -220,6 +228,9 @@ func (s *Server) exportEvents(asked string, round int) ([]exEvent, error) {
 	if len(exact) == 0 {
 		exact = pick(func(e exEvent) bool { return inCity(e) && inBrand(e) })
 	}
+	if len(exact) == 0 && len(cities) == 0 {
+		exact = pick(func(e exEvent) bool { return inBrand(e) && (year == "" || e.Year == year) })
+	}
 	if len(exact) == 0 {
 		exact = pick(inCity)
 	}
@@ -229,42 +240,35 @@ func (s *Server) exportEvents(asked string, round int) ([]exEvent, error) {
 	if len(exact) == 0 {
 		return nil, fmt.Errorf("no event on Luma matches %q", asked)
 	}
-	if every || past {
-		return exact, nil // exactly these, in every round
-	}
-	// Round 1: the latest edition of each city and brand asked for (one
-	// when the ask names one), and the one before it when the latest is thin.
-	groupOf := func(e exEvent) string {
-		g := ""
-		if len(cities) > 1 {
-			g = e.City
-		}
-		if len(brands) > 1 {
+	first := exact
+	if latest { // the latest edition of each city and brand asked for
+		groupOf := func(e exEvent) string {
+			g := e.City
 			for _, b := range brands {
 				if sameBrand(e.Brands, []string{b}) {
 					return g + "|" + b
 				}
 			}
+			return g
 		}
-		return g
-	}
-	var first []exEvent
-	latest, seen := map[string]string{}, map[string]int{}
-	for _, e := range exact {
-		g := groupOf(e)
-		seen[g]++
-		switch seen[g] {
-		case 1:
-			first, latest[g] = append(first, e), e.ID
-		case 2:
-			if guests, err := s.eventGuests(latest[g]); err == nil && len(guests) < rc.Thin {
-				first = append(first, e)
+		first = nil
+		head, seen := map[string]string{}, map[string]int{}
+		for _, e := range exact {
+			g := groupOf(e)
+			seen[g]++
+			switch seen[g] {
+			case 1:
+				first, head[g] = append(first, e), e.ID
+			case 2:
+				if guests, err := s.eventGuests(head[g]); err == nil && len(guests) < rc.Thin {
+					first = append(first, e)
+				}
 			}
 		}
 	}
-	// keep them newest first, as Luma lists them
-	sort.SliceStable(first, func(i, j int) bool { return first[i].Start.After(first[j].Start) })
-	if round <= 1 {
+	// Every edition of what was asked is the list in every round: a later
+	// round only widens a "latest" ask, never adds conferences not named.
+	if round <= 1 || !latest {
 		return first, nil
 	}
 	out := append([]exEvent{}, first...)
@@ -272,10 +276,7 @@ func (s *Server) exportEvents(asked string, round int) ([]exEvent, error) {
 	for _, e := range out {
 		have[e.ID] = true
 	}
-	most := rc.Wide
-	if n := len(cities); n > 1 {
-		most *= n // each city asked for gets its own room
-	}
+	most := len(out) + rc.Wide
 	wider := map[string]func(exEvent) bool{"city": inCity, "brand": func(e exEvent) bool { return len(brands) > 0 && sameBrand(e.Brands, brands) }}
 	for _, key := range rc.Wider {
 		f, ok := wider[key]
@@ -289,7 +290,57 @@ func (s *Server) exportEvents(asked string, round int) ([]exEvent, error) {
 			}
 		}
 	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Start.After(out[j].Start) })
 	return out, nil
+}
+
+// exportGaps names the conferences an ask wants that Luma has no event for
+// yet ("PLATFORMday NYC"), so the card says what the list could not cover.
+func (s *Server) exportGaps(asked string, covered []string) []string {
+	all, err := s.lumaEvents()
+	if err != nil {
+		return nil
+	}
+	cities, brands, _ := exAsk(asked, all)
+	if len(cities) == 0 || len(brands) == 0 {
+		return nil
+	}
+	has := map[string]bool{}
+	for _, n := range covered {
+		b, c, _ := exParse(n)
+		for _, x := range b {
+			has[x+"|"+cityOf(c)] = true
+		}
+	}
+	var out []string
+	for _, c := range cities {
+		for _, b := range brands {
+			if !has[b+"|"+c] {
+				out = append(out, brandName[b]+" "+cityName(c))
+			}
+		}
+	}
+	return out
+}
+
+func cityOf(c string) string {
+	if a, ok := cityAlias[c]; ok {
+		return a
+	}
+	return c
+}
+
+var brandName = map[string]string{"sreday": "SREday", "llmday": "LLMday", "platformday": "PLATFORMday", "pec": "Prompt Engineering Conference"}
+
+func cityName(c string) string {
+	if c == "nyc" {
+		return "NYC"
+	}
+	f := strings.Fields(c)
+	for i, w := range f {
+		f[i] = strings.ToUpper(w[:1]) + w[1:]
+	}
+	return strings.Join(f, " ")
 }
 
 // exPerson is one registration, reduced to the two things a list may use.

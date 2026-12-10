@@ -418,11 +418,13 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 		fmt.Sscanf(v, "%d", &a)
 	}
 	asked := strings.TrimSpace(r.FormValue("event"))
+	// A card names an edition ("SREday London 2027 Q1"); the list is for
+	// the conference, every edition of it (2026-12-10).
 	if asked == "" && a >= 0 && a < len(t.Actions) {
-		asked = t.Actions[a].Event
+		asked = series(t.Actions[a].Event)
 	}
 	if asked == "" {
-		asked = t.Event
+		asked = series(t.Event)
 	}
 	if asked == "" && a >= 0 && a < len(t.Actions) { // an option without its event: its words and the subject may name one
 		asked = t.Actions[a].Title + " " + t.Subject
@@ -431,7 +433,7 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Which event? The thread doesn't name one", http.StatusBadRequest)
 		return
 	}
-	s.startExport(t, a, clip(asked, 120), "", r.FormValue("draft") != "0")
+	s.startExport(t, a, clip(asked, 400), "", r.FormValue("draft") != "0")
 	if a >= 0 && a < len(t.Actions) {
 		s.recordPick("option", "", &t, a+1)
 	}
@@ -783,6 +785,9 @@ func (s *Server) finishExport(id string, force bool) error {
 	note := fill(rc.Notes.Ready, vals...)
 	if note == "" {
 		note = "List ready for " + j.Sponsor + "."
+	}
+	if gaps := s.exportGaps(j.Asked, j.Events); len(gaps) > 0 {
+		note += " Nothing on Luma yet for " + strings.Join(gaps, ", ") + "."
 	}
 	s.store.Update(id, func(t *Thread) { t.Export.Status, t.Export.Note, t.Export.Link, t.Export.At = "done", note, l.ID, now })
 	if j.Draft && s.CanDraft() {

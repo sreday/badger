@@ -171,13 +171,17 @@ func TestExportEveryEdition(t *testing.T) {
 	for asked, want := range map[string]string{
 		"anonymized list for Acme from all SREday London events":       "next last old",
 		"anonymized list for Acme from past SREday London conferences": "last old",
-		"SREday London": "next",
+		// Every edition unless the words narrow it (2026-12-10: "always ship as much info as possible")
+		"SREday London":                         "next last old",
+		"SREday London 2026":                    "last",
+		"latest SREday London edition":          "next",
+		"only the latest SREday NYC and London": "next nyc",
 		// Two cities, two brands: every edition of both (2026-12-10: NYC was left out)
 		"Acme thread: create a list for SREday and PLATFORMday, all events in NYC and London": "plat next last nyc nyc25 old",
-		"SREday NYC and London": "next nyc",
+		"SREday NYC and London": "next last nyc nyc25 old",
 	} {
 		for round := 1; round <= 2; round++ {
-			if round == 2 && (asked == "SREday London" || asked == "SREday NYC and London") {
+			if round == 2 && strings.Contains(asked, "latest") {
 				continue
 			}
 			es, err := s.exportEvents(asked, round)
@@ -189,5 +193,17 @@ func TestExportEveryEdition(t *testing.T) {
 				t.Errorf("%q round %d: %v %v, want %s", asked, round, ids, err, want)
 			}
 		}
+	}
+	// What Luma has nothing for yet is named on the card.
+	es, _ := s.exportEvents("SREday and PLATFORMday in NYC and London", 1)
+	var names []string
+	for _, e := range es {
+		names = append(names, e.Name)
+	}
+	if g := strings.Join(s.exportGaps("SREday and PLATFORMday in NYC and London", names), ", "); g != "PLATFORMday NYC" {
+		t.Errorf("gaps: %q", g)
+	}
+	if g := s.exportGaps("SREday London", names); len(g) != 0 {
+		t.Errorf("gaps of a covered ask: %q", g)
 	}
 }
