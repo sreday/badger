@@ -175,7 +175,7 @@ type Server struct {
 	snap   *snap.Server   // Snap at /snap: loose ends in mark@sreday.com's mail
 	snitch *snitch.Server // Snitch at /snitch: the team's weekly tasks and work logs
 	snore  *snore.Server  // Snore at /snore: speaker prospects near our cities, scouted on Saturdays
-	snort  *snort.Server  // Snort at /snort: push the websites' lineups and headshots
+	snort  *snort.Server  // Snort at /snort: lineups and certificates
 
 	sniff *sniff.Server // Sniff: questions and feedback per session, at /q, /sniff and /admin/sniff
 
@@ -302,6 +302,30 @@ func newServer(cfg Config) (*Server, error) {
 	}
 	srv.snap.SetLineups(srv.snort)                           // Snap's fixes reach the websites through Snort's push
 	srv.snort.SetSpeakerTools(srv.snap, srv.snap, srv.snoop) // the Speakers tab: Snap's mail and sheets, Snoop's Drive
+	// The Certificates tab: who was checked in on Luma, and Snap's mail log.
+	srv.snort.SetCertTools(func(lumaID string) ([]snort.CertGuest, error) {
+		if cfg.LumaAPIKey == "" {
+			return nil, fmt.Errorf("no Luma key")
+		}
+		guests, err := luma.GetGuests(lumaID, cfg.LumaAPIKey)
+		if err != nil {
+			return nil, err
+		}
+		var out []snort.CertGuest
+		for _, g := range guests {
+			if !g.CheckedIn {
+				continue
+			}
+			name := strings.TrimSpace(g.FirstName + " " + g.LastName)
+			if name == "" {
+				name = g.Name
+			}
+			out = append(out, snort.CertGuest{Name: name, Email: g.Email})
+		}
+		return out, nil
+	}, func(brand, event, outcome string, recipients int, reason string) {
+		srv.snap.LogMail(snap.MailEntry{Flow: "certificates", Source: "snort", Brand: brand, Event: event, Outcome: outcome, Recipients: recipients, Reason: reason})
+	})
 	return srv, nil
 }
 

@@ -100,7 +100,7 @@ var catalogue = []Mission{
 		How: "A scheduled email to each ambassador: the promo card, a suggested post and the ambassador code."},
 	{ID: "ip-live", Short: "Live posting", Where: "Company LinkedIn", Name: "Post the talks live during the event", Set: "inperson", From: 0, To: 0, Repeat: "daily", Links: []string{"event"},
 		How: "Post each talk as it happens, from the photos the team sends: tag the speaker and the company. No other scheduled posts on that day."},
-	{ID: "ip-certs", Short: "Certificates", Where: "Email", Reach: reachMorning, Name: "Send certificates to attendees and speakers", Set: "inperson", From: 1, To: 7, Links: []string{"event"}},
+	{ID: "ip-certs", Short: "Certificates", Where: "Email", Reach: reachMorning, Name: "Check the certificates run in Snort", Set: "inperson", From: 1, To: 7, Links: []string{"event"}},
 	{ID: "ip-photos", Short: "Event photos post", Where: "Company LinkedIn", Reach: reachPost, Name: "Post about the event with its photos", Set: "inperson", From: 1, To: 10, Links: []string{"event"},
 		How: "A thank-you post with the best photos: tag the speakers, the sponsors and the host."},
 	// Materials the websites already build that no task used yet.
@@ -123,7 +123,7 @@ var catalogue = []Mission{
 		How: "Send each speaker their card from the teasers page with a ready-to-post text, and ask them to post it. Schedule it for a Monday morning, about three weeks before."},
 	{ID: "c42-posts", Reach: reachPost, Short: "Speaker posts", Where: "Company LinkedIn", Per30: 3, Unit: "posts", Name: "Publish speaker announcements and conference posts", Set: "conf42", From: -21, To: -10, Repeat: "daily", Links: []string{"thumbs", "carousel", "event"}, How: howSpeaker},
 	{ID: "c42-factory", Short: "Video factory", Name: "Activate the factory, review uploaded videos", Set: "conf42", From: -7, To: -3, Repeat: "daily", Links: []string{"factory", "record"}},
-	{ID: "c42-certs", Short: "Speaker certificates", Where: "Email", Name: "Issue speaker certificates, handle corrections", Set: "conf42", From: 5, To: 7, Links: []string{"event"}},
+	{ID: "c42-certs", Short: "Speaker certificates", Where: "Email", Name: "Check the certificates run in Snort", Set: "conf42", From: 5, To: 7, Links: []string{"event"}},
 
 	{ID: "c42-attendees", Short: "Attendee outreach", Where: "Personal LinkedIn", Per30: 10, Unit: "people", Reach: reachMorning, Name: "Invite the right people to register", Set: "conf42", From: -30, To: -1, Repeat: "daily", Links: []string{"event"},
 		How: "Message people the topic is made for (see the event's audience notes) with the short invitation and the link."},

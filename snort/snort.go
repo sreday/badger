@@ -1,6 +1,7 @@
-// Package snort is Snort by Badger: push the websites' lineups from the
-// WWW sheets, and drop speaker headshots that sort themselves to the right
-// site by the colour behind the face. Nobody needs the sheets or GitHub.
+// Package snort is Snort by Badger, lineups and certificates: push the
+// websites' lineups from the WWW sheets, drop speaker headshots that sort
+// themselves to the right site by the colour behind the face, and issue the
+// certificates after each event. Nobody needs the sheets or GitHub.
 //
 // What a sheet holds never shows on a Snort page (Marek, 2026-11-25:
 // "users of the app are not allowed to preview anything from spreadsheets,
@@ -102,7 +103,8 @@ type Server struct {
 	logMu sync.Mutex
 	log   []Entry // what happened, oldest first (log.go)
 
-	sp speakers // the Speakers tab (speakers.go)
+	sp speakers  // the Speakers tab (speakers.go)
+	ct certState // the Certificates tab (certs.go)
 
 	circlesMu sync.Mutex
 	redoMu    sync.Mutex
@@ -135,7 +137,7 @@ func New(cfg Config) (*Server, error) {
 			return s
 		},
 	}
-	t, err := template.New("board.html").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/board.html", "templates/speakers.html")
+	t, err := template.New("board.html").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/board.html", "templates/speakers.html", "templates/certificates.html")
 	if err == nil {
 		t, err = ui.Parse(t)
 	}
@@ -155,6 +157,7 @@ func New(cfg Config) (*Server, error) {
 		s.st.Pushes = map[string]*Push{}
 	}
 	s.loadSpeakers()
+	s.loadCerts()
 	return s, nil
 }
 
@@ -169,6 +172,7 @@ func (s *Server) Start() {
 		}
 	}()
 	s.startSpeakers()
+	s.startCerts()
 }
 
 func (s *Server) refreshEvents() {
@@ -256,6 +260,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /admin/headshots/add", s.requireAdmin(s.handleAddShots))
 	mux.HandleFunc("GET /shot/{id}", s.requireAdmin(s.handleShot))
 	s.speakerRoutes(mux)
+	s.certRoutes(mux)
 	return mux
 }
 

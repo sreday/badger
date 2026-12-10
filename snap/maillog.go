@@ -58,6 +58,7 @@ var mailOutcomes = map[string]bool{"sent": true, "test": true, "dry": true, "ski
 
 // mailFlowNames: how a flow is called in the menu; an unknown flow shows its key.
 var mailFlowNames = map[string]string{
+	"certificates":       "Certificates (Snort)",
 	"deckdump-remind":    "Deck dump reminder",
 	"deckdump-receipt":   "Deck dump receipt",
 	"noshow":             "Message after an empty call",

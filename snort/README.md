@@ -1,13 +1,13 @@
 # Snort by Badger
 
-Push a website's lineup, or speaker headshots, without the sheets or GitHub. At `/snort/` on Snout (admin login).
+Lineups and certificates. Push a website's lineup, or speaker headshots, without the sheets or GitHub, and follow the certificates that go out after each event. At `/snort/` on Snout (admin login).
 
 ## Push
 
 - **Tabs**: SRE, LLM, PLATFORM, Conf42 (PEC is left out for now). Each tab lists that brand's upcoming events, soonest first, then the last three past ones. The list is read from the site repos (GitHub's file server, no hourly limit) every 6 hours (**Refresh events** reads it again now).
 - **Push** reads the event's tab of the brand's WWW sheet and commits it as the event's lineup file (`<event>/_db/talks.csv` on the in-person sites, `_db/<TOPIC>_<year>.csv` on Conf42's `src`). The site builds itself; the row shows the commit and whether the website shows the lineup yet.
 - **Live is what the website shows**, never a GitHub run result (`sitelive.go`). The in-person sites serve each event's lineup at `<event page>talks.csv`: live = that file is the pushed one (or what `main` holds now, when someone pushed again). Conf42 serves no file: live = the event's page shows every talk title. Snort keeps looking for 30 minutes; after that the row says "not on the website yet", and every later look asks the site again, so a build that lands late clears it.
-- **Nothing from a sheet is ever shown** on a Snort page: no rows, names, counts, tab names or differences. A push answers one of three things: pushed, already up to date, or why it was refused, in Snort's own words.
+- **Nothing from a sheet is ever shown** on the Push page: no rows, names, counts, tab names or differences. (The Certificates tab is the one exception, agreed 2026-12-10: it lists who gets a certificate, behind the admin login.) A push answers one of three things: pushed, already up to date, or why it was refused, in Snort's own words.
 - **The sheets are read through the Snort feed**, an Apps Script deployed by Marek (`SNORT_FEED`, its address with the key). The feed finds the event's tab itself (in-person: "<City> <year> Q<n>"; Conf42: the lineup file's name, e.g. `DEVOPS_2027`) and cuts the email column inside Google. If an email address or a phone number is still left anywhere, it sends nothing. Snort checks again and refuses too. The sheet ids live only in the script.
 - **Refused when**: the feed isn't set up, the event has no tab (or two), the sheet's columns don't match the website's file, the tab is empty, or an email address or phone number is left.
 - **Byte form**: the same as the sites' files (Google's CSV export): UTF-8, CRLF between rows, LF inside a cell, no newline at the end.
@@ -82,3 +82,16 @@ Set up: `SNORT_ONBOARDING` (`sreday=<passphrase>,llmday=...,platformday=...`) fo
 - Both go in `/opt/badger-scan/env`. Then restart.
 
 The server prints counts only. Tests use invented people.
+
+## Certificates
+
+- **By itself, 24 hours after kick-off.** Kick-off is `start_time` of the event's `metadata.yml` in person, 17:00 UTC of the event's day for Conf42. The run repeats daily for a week (late check-ins), then stops. Only events that start after 2026-12-10; older ones can be tried, nothing is issued for them.
+- **Who.** Speakers: the event's tab of the lineup sheet (through Snap, which has the emails), no-shows and rows without a title left out, one certificate per talk. In person also everyone checked in on Luma (`luma_evt` of the event's `metadata.yml`) or with a printed badge (the printer's log). A speaker gets the speaker certificate only.
+- **The name** (`certs_name.go`) is what was typed, completed from the email address when the address is built like a name and agrees with it. A name that is plainly not one (a single letter, digits, a thing, a placeholder) gets no certificate; a one-letter family name next to a full first name is fine. Nothing is looked up anywhere.
+- **Issuing** is certified.fyi's (`certs_api.go`): one issuing key per brand, pasted at the bottom of the tab (certified.fyi says which organisation a key is for; it is kept on the server and never shown). Batches are safe to repeat: the same person and talk never get a second certificate or email. certified.fyi sends the emails at its own pace; Snort reads back which went out.
+- **Amending** is the holder's own, once, on certified.fyi. Snort only lists what was changed and what was refused.
+- **Without a brand's issuing key** nothing goes out by itself; the event's card says it waits for one.
+- **When a run stops** the card says at which step and why, in plain words. It tries again every 30 minutes for a day, then daily. **Finish what's left** issues whoever is waiting, **Run again** collects first (finished people stay finished), **Try without issuing** collects and settles the names only.
+- **Fix the name** replaces a certificate that exists (certified.fyi emails the new one), or sets the name for one that does not yet. Someone without an email address gets a box to type it.
+- **Privacy**: people's details are in `DATA_DIR/snort/certs/` on the server only; logs and the mail log get counts. The page shows names and masked addresses.
+- Every run reports to Snap's mail log as the flow `certificates`.

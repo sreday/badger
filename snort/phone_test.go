@@ -38,8 +38,9 @@ func TestPagesAreBuiltForAPhone(t *testing.T) {
 		t.Fatal(err)
 	}
 	for path, own := range map[string][]string{
-		"/":         {`.log tr { display: grid;`, `.seg.brands { display: flex; width: 100%; }`},
-		"/speakers": {`id="viewer"`, `id="vuse"`, `id="redolist"`, `.needs .pics { display: flex;`, `class="phoneonly"`},
+		"/":             {`.log tr { display: grid;`, `.seg.brands { display: flex; width: 100%; }`},
+		"/certificates": {`.seg.brands { display: flex; width: 100%; }`, `id="keys"`, `.who form, .keyrow form { flex: 1 1 100%; }`},
+		"/speakers":     {`id="viewer"`, `id="vuse"`, `id="redolist"`, `.needs .pics { display: flex;`, `class="phoneonly"`},
 	} {
 		page := phonePage(t, s, path)
 		if !strings.Contains(page, `<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">`) {

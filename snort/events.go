@@ -29,10 +29,12 @@ type Event struct {
 	Year    int
 	Quarter int
 	Tab     string
-	Tracks  int    // in-person: tracks in the event's metadata.yml (0: not said)
-	Days    int    // in-person: days in the event's metadata.yml (0: not said)
-	Suffix  string // Conf42: the headshot sky of the event, e.g. obs
-	Color   string // Conf42: the event's own colour, #rrggbb ("" for the others)
+	Tracks  int       // in-person: tracks in the event's metadata.yml (0: not said)
+	Days    int       // in-person: days in the event's metadata.yml (0: not said)
+	Suffix  string    // Conf42: the headshot sky of the event, e.g. obs
+	Luma    string    `json:",omitempty"` // in-person: the Luma event id of the event's metadata.yml (certificates)
+	Start   time.Time `json:",omitempty"` // kick-off: start_time in-person, 17:00 UTC of the day for Conf42 (certificates)
+	Color   string    // Conf42: the event's own colour, #rrggbb ("" for the others)
 }
 
 // Brands, in the order of the board's tabs.
@@ -145,6 +147,10 @@ func parseSiteEvent(brand, prefix, folder string, year, quarter int, yml string)
 			ev.City = v
 		case "start_time":
 			start, _ = time.Parse(time.RFC3339, v)
+		case "luma_evt":
+			if strings.HasPrefix(v, "evt-") {
+				ev.Luma = v
+			}
 		case "tracks":
 			ev.Tracks, _ = strconv.Atoi(v)
 		case "days":
@@ -158,7 +164,7 @@ func parseSiteEvent(brand, prefix, folder string, year, quarter int, yml string)
 	if start.IsZero() || ev.City == "" {
 		return Event{}, false
 	}
-	ev.Day = start.Format(dayFmt)
+	ev.Day, ev.Start = start.Format(dayFmt), start
 	ev.Name = brandNames[brand] + " " + ev.City + " " + strconv.Itoa(year) + " Q" + strconv.Itoa(quarter)
 	ev.URL = base + folder + "/"
 	return ev, true
@@ -227,8 +233,8 @@ func parseConf42(yml string) []Event {
 		v = unquote(strings.TrimSpace(stripComment(v)))
 		switch k {
 		case "date":
-			if _, err := time.Parse(dayFmt, v); err == nil {
-				cur.Day = v
+			if d, err := time.Parse(dayFmt, v); err == nil {
+				cur.Day, cur.Start = v, d.Add(17*time.Hour)
 			}
 		case "short_url":
 			if v != "" && v != "~" {
@@ -315,8 +321,14 @@ func pick(list []Event, now time.Time) []Event {
 	}
 	sort.SliceStable(up, func(i, j int) bool { return up[i].Day < up[j].Day })
 	sort.SliceStable(past, func(i, j int) bool { return past[i].Day > past[j].Day })
-	if len(past) > pastShown {
-		past = past[:pastShown]
+	// A few past events for late fixes, and every event of the last days:
+	// its certificates are still topped up (certs.go).
+	keep := pastShown
+	for keep < len(past) && past[keep].Day >= now.UTC().AddDate(0, 0, -certsKeepDays).Format(dayFmt) {
+		keep++
+	}
+	if len(past) > keep {
+		past = past[:keep]
 	}
 	return append(up, past...)
 }

@@ -361,6 +361,9 @@ func routeCases() map[string]routeCase {
 
 func TestEveryPostRouteIsWalked(t *testing.T) {
 	cases := routeCases()
+	for r, c := range certRouteCases() { // the Certificates tab's buttons (certs_test.go)
+		cases[r] = c
+	}
 	routes := postRoutes(t)
 	if len(routes) < 10 {
 		t.Fatalf("only %d POST routes found in the source: the pattern no longer matches", len(routes))

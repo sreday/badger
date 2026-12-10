@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+{{template "head"}}
+<title>Certificates · Snort by Badger</title>
+<style>
+    {{template "css"}}
+    .lead { color: var(--muted); font-weight: 500; font-size: .92rem; margin-top: 2px; }
+    .tabsrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+    .seg.brands a { padding: 9px 20px; font-size: .9rem; --fill: var(--bs); }
+    .seg.brands a:hover { color: var(--bs); }
+    .seg.brands a.on, .seg.brands a.on:hover { color: #fff; }
+    .evhead { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .evhead h2 { margin: 0 8px 0 0; display: inline; }
+    .evacts { display: flex; gap: 8px; flex-wrap: wrap; }
+    .counts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+    .count { padding: 8px 14px; border-radius: 14px; background: rgba(255,255,255,.7); border: 1px solid rgba(20,28,37,.07); font-weight: 600; font-size: .8rem; color: var(--muted); }
+    .count b { display: block; font-size: 1.15rem; font-weight: 800; color: var(--ink); line-height: 1.2; }
+    .why { margin-top: 12px; padding: 12px 16px; border-radius: 14px; background: #fee2e2; color: #991b1b; font-weight: 700; font-size: .86rem; }
+    details.fold { margin-top: 10px; border-radius: 14px; background: rgba(255,255,255,.55); border: 1px solid rgba(20,28,37,.07); }
+    details.fold > summary { cursor: pointer; padding: 12px 16px; font-weight: 800; font-size: .9rem; list-style: none; display: flex; align-items: center; gap: 8px; }
+    details.fold > summary::-webkit-details-marker { display: none; }
+    details.fold > summary::after { content: ""; margin-left: auto; width: 8px; height: 8px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); transition: transform .2s; }
+    details.fold[open] > summary::after { transform: rotate(-135deg); }
+    details.fold > summary:hover { background: rgba(255,255,255,.6); border-radius: 14px; }
+    .who { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 16px; border-top: 1px solid rgba(20,28,37,.06); font-size: .86rem; }
+    .who .n { font-weight: 700; }
+    .who .m { color: var(--muted); font-weight: 500; overflow-wrap: anywhere; }
+    .who .grow { flex: 1 1 220px; min-width: 0; }
+    .who form { display: flex; gap: 8px; flex: 1 1 260px; min-width: 0; }
+    .who form[hidden] { display: none; }
+    .who .ghost { white-space: nowrap; }
+    .runlog { padding: 4px 16px 12px; font-size: .82rem; color: var(--muted); font-weight: 500; }
+    .runlog div { padding: 5px 0; border-top: 1px solid rgba(20,28,37,.06); }
+    .runlog time { font-weight: 700; color: var(--ink); margin-right: 8px; white-space: nowrap; }
+    .keyrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid rgba(20,28,37,.06); }
+    .keyrow .d { font-weight: 800; min-width: 150px; }
+    .keyrow form { display: flex; gap: 8px; flex: 1 1 280px; min-width: 0; }
+    .keyrow input { -webkit-text-security: disc; }
+    @media (max-width: 700px) {
+        .seg.brands { display: flex; width: 100%; }
+        .seg.brands a { flex: 1; text-align: center; padding: 11px 4px; min-height: 44px; }
+        .evacts { width: 100%; }
+        .evacts button { flex: 1 1 auto; }
+        .count { flex: 1 1 28%; padding: 8px 10px; }
+        .who { padding: 10px 12px; }
+        .who .n, .who .grow { flex: 1 1 100%; }
+        .who .ghost { flex: 1 1 auto; text-align: center; display: flex; align-items: center; justify-content: center; }
+        .who form, .keyrow form { flex: 1 1 100%; }
+        details.fold > summary { min-height: 46px; }
+        .keyrow .d { min-width: 0; }
+    }
+</style>
+</head>
+<body>
+<div class="sweep"></div>
+{{template "nav" "certificates"}}
+<main>
+    <section class="panel glass">
+        <div class="tabsrow">
+            <nav class="seg brands">{{range .Tabs}}<a class="b-{{.ID}}{{if .On}} on{{end}}" href="certificates?b={{.ID}}">{{.Name}}</a>{{end}}</nav>
+        </div>
+        <p class="lead fold">Certificates go out by themselves 24 hours after kick-off: to the speakers and, in person, to everyone who was checked in on Luma or had a badge printed. The name is as typed, completed from the email address when it holds one; a name that is plainly not a name gets no certificate. Each event repeats daily for a week to pick up late check-ins. Holders can correct their own name once, on certified.fyi.</p>
+    </section>
+
+    {{range .Tabs}}{{if .On}}
+    {{$brand := .ID}}
+    {{if not .Cards}}<section class="panel glass"><div class="blank">No events on the list yet.</div></section>{{end}}
+    {{range .Cards}}
+    <section class="panel glass b-{{$brand}}" data-event="{{.ID}}">
+        <div class="evhead">
+            <div><h2>{{.Name}}</h2><span class="phase {{.PillCls}}">{{.Pill}}</span>
+                <div class="sub">{{date .Day}}</div></div>
+            <div class="evacts">
+                {{if .Real}}<button type="button" class="open" data-run="finish"{{if .Busy}} disabled{{end}}>Finish what's left</button>
+                <button type="button" class="ghost" data-run="again"{{if .Busy}} disabled{{end}}>Run again</button>{{end}}
+                <button type="button" class="ghost" data-run="dry"{{if .Busy}} disabled{{end}}>Try without issuing</button>
+            </div>
+        </div>
+        {{with .Why}}<div class="why">{{.}}</div>{{end}}
+        {{if .Total}}
+        <div class="counts">
+            <div class="count"><b>{{.Issued}}</b>issued</div>
+            <div class="count"><b>{{.Emailed}}</b>emailed</div>
+            <div class="count"><b>{{len .Waiting}}</b>waiting</div>
+            <div class="count"><b>{{len .Failed}}</b>not issued</div>
+            <div class="count"><b>{{len .NoEmail}}</b>need an email</div>
+            <div class="count"><b>{{len .NameOut}}</b>name not usable</div>
+        </div>
+        {{end}}
+        {{if or .Failed .NoEmail}}
+        <details class="fold" open><summary>Not issued <span class="sub">{{len .Failed}} refused, {{len .NoEmail}} without an email</span></summary>
+            {{range .Failed}}<div class="who"><span class="n">{{.Name}}</span><span class="m">{{.Role}} · {{.Mail}}</span><span class="m grow">{{.Note}}</span>
+                <button type="button" class="ghost" data-fix>Fix the name</button>
+                <form data-post="admin/certs/name" data-key="{{.Key}}" hidden><input type="text" name="name" value="{{.Name}}" autocomplete="off"><button class="open">Save</button></form></div>{{end}}
+            {{range .NoEmail}}<div class="who"><span class="n">{{.Name}}</span><span class="m">{{.Role}}{{with .Talk}} · {{.}}{{end}}</span>
+                <form data-post="admin/certs/email" data-key="{{.Key}}"><input type="text" name="email" inputmode="email" placeholder="Their email address" autocomplete="off"><button class="open">Save</button></form></div>{{end}}
+        </details>{{end}}
+        {{if or .Amended .Refused}}
+        <details class="fold"><summary>Amended and refused <span class="sub">{{len .Amended}} changed by the holder, {{len .Refused}} refused tries</span></summary>
+            {{range .Amended}}<div class="who"><span class="n">{{.Amended}}</span><span class="m grow">by the holder</span>{{with .Link}}<a class="ghost" href="{{.}}" target="_blank" rel="noopener">Open certificate</a>{{end}}</div>{{end}}
+            {{range .Refused}}<div class="who"><span class="n">{{.From}} → {{.To}}</span><span class="m grow">refused · {{when .At}}</span></div>{{end}}
+        </details>{{end}}
+        {{if .NameOut}}
+        <details class="fold"><summary>Name not usable <span class="sub">{{len .NameOut}}, no certificate</span></summary>
+            {{range .NameOut}}<div class="who"><span class="n">{{.Typed}}</span><span class="m grow">{{.Role}} · {{.Mail}}</span>
+                <button type="button" class="ghost" data-fix>Fix the name</button>
+                <form data-post="admin/certs/name" data-key="{{.Key}}" hidden><input type="text" name="name" placeholder="Their real name" autocomplete="off"><button class="open">Save</button></form></div>{{end}}
+        </details>{{end}}
+        {{if .Waiting}}
+        <details class="fold"><summary>Waiting <span class="sub">{{len .Waiting}}, issued with the next run</span></summary>
+            {{range .Waiting}}<div class="who"><span class="n">{{.Name}}</span><span class="m grow">{{.Role}} · {{.Mail}}{{if .Completed}} · completed from the email address (typed: {{.Typed}}){{end}}</span></div>{{end}}
+        </details>{{end}}
+        {{if .Done}}
+        <details class="fold"><summary>Issued <span class="sub">{{.Issued}}, {{.Emailed}} emailed</span></summary>
+            {{range .Done}}<div class="who"><span class="n">{{.Name}}</span><span class="m grow">{{.Role}} · {{.Mail}}{{if not .Emailed}} · email on its way{{end}}{{if .Completed}} · completed from the email address{{end}}</span>
+                {{with .Link}}<a class="ghost" href="{{.}}" target="_blank" rel="noopener">Open certificate</a>{{end}}
+                <button type="button" class="ghost" data-fix>Fix the name</button>
+                <form data-post="admin/certs/name" data-key="{{.Key}}" hidden><input type="text" name="name" value="{{.Name}}" autocomplete="off"><button class="open">Save</button></form></div>{{end}}
+        </details>{{end}}
+        {{if .Log}}
+        <details class="fold"><summary>Run log</summary>
+            <div class="runlog">{{range .Log}}<div><time>{{when .At}}</time>{{.Text}}</div>{{end}}</div>
+        </details>{{end}}
+    </section>
+    {{end}}{{end}}{{end}}
+
+    <section class="panel glass" id="keys">
+        <h2>Issuing keys</h2>
+        <p class="lead fold">One key per organisation, made on certified.fyi (the organisation's page, "Issuing key") and pasted here once. Snort keeps it on the server and never shows it again.</p>
+        {{range .Keys}}<div class="keyrow"><span class="d">{{.Want}}</span>
+            {{if .Set}}<span class="phase ok">key saved</span>{{else}}<span class="phase off">no key yet</span>{{end}}
+            <form data-post="admin/certs/key" data-brand="{{.Brand}}"><input type="text" name="key" placeholder="{{if .Set}}Paste a new key to replace it{{else}}Paste the key{{end}}" autocomplete="off" spellcheck="false"><button class="ghost">Save</button></form></div>{{end}}
+    </section>
+</main>
+<div id="toast"></div>
+<script>
+(function () {
+    function toast(t) { var el = document.getElementById('toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(function () { el.classList.remove('on'); }, 5200); }
+    function post(url, data) {
+        var f = new FormData(); Object.keys(data).forEach(function (k) { f.append(k, data[k]); });
+        return fetch(url, { method: 'POST', body: f, credentials: 'same-origin' }).then(function (r) {
+            return r.json().catch(function () { return {}; }).then(function (j) {
+                if (!r.ok) { var e = new Error(j.error || ''); e.reason = j.error; throw e; }
+                return j;
+            });
+        });
+    }
+    function failed(e) { toast(e && e.reason || 'That did not work, try again'); }
+    function eventOf(el) { var s = el.closest('[data-event]'); return s ? s.dataset.event : ''; }
+    document.addEventListener('click', function (e) {
+        var run = e.target.closest('[data-run]');
+        if (run) {
+            run.disabled = true;
+            post('admin/certs/run', { event: eventOf(run), mode: run.dataset.run }).then(function () {
+                toast('Started. The page shows the result in a moment.');
+                setTimeout(function () { location.reload(); }, 4000);
+            }).catch(function (err) { run.disabled = false; failed(err); });
+            return;
+        }
+        var fix = e.target.closest('[data-fix]');
+        if (fix) { var f = fix.parentNode.querySelector('form'); f.hidden = !f.hidden; if (!f.hidden) f.querySelector('input').focus(); }
+    });
+    document.addEventListener('submit', function (e) {
+        var f = e.target.closest('form[data-post]');
+        if (!f) return;
+        e.preventDefault();
+        var input = f.querySelector('input'), data = {};
+        data[input.name] = input.value;
+        if (f.dataset.key) { data.key = f.dataset.key; data.event = eventOf(f); }
+        if (f.dataset.brand) data.brand = f.dataset.brand;
+        var b = f.querySelector('button'); b.disabled = true;
+        post(f.dataset.post, data).then(function () { location.reload(); }).catch(function (err) { b.disabled = false; failed(err); });
+    });
+    // A run that is going: look again until it is done.
+    if (document.querySelector('.phase.live')) setTimeout(function () { location.reload(); }, 6000);
+})();
+</script>
+</body>
+</html>
