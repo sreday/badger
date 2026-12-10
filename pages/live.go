@@ -12,7 +12,8 @@ package pages
 // Changes are merged key by key on the server, so two people moving different
 // things at the same moment both keep their move. The notes live next to the
 // page's files in .live.json; every change is also added to .live.log, which
-// is the way back after a mistake. Both names start with a dot, so the file
+// is the way back after a mistake, and .visits.log says which browser made
+// each one (visits.go). The names start with a dot, so the file
 // handler never serves them.
 
 import (
@@ -189,6 +190,7 @@ func (l *Live) Post(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		logLive(folder, st.V, body)
+		logVisit(folder, r, visitor(w, r, secret), "change", st.V) // who made it (visits.go)
 		for ch := range l.subs[secret] {
 			select { // a stream that is behind skips to the newest notes
 			case <-ch:

@@ -192,3 +192,55 @@ func TestLiveEvents(t *testing.T) {
 	}
 	io.Copy(io.Discard, res.Body)
 }
+
+// every page load and every change is noted with a browser tag that stays the
+// same for one browser, and the visits log is never served
+func TestVisitsLog(t *testing.T) {
+	_, url, dir, _ := liveServer(t)
+	res, err := http.Get(url + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	var tag string
+	for _, c := range res.Cookies() {
+		if c.Name == visitCookie {
+			tag = c.Value
+			if c.Path != "/p/abc123xyz0/" || !c.HttpOnly {
+				t.Errorf("cookie: %+v", c)
+			}
+		}
+	}
+	if !validTag(tag) {
+		t.Fatalf("no browser tag: %q", tag)
+	}
+	req, _ := http.NewRequest("POST", url+"/live", strings.NewReader(`{"set":{"a":1}}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(&http.Cookie{Name: visitCookie, Value: tag})
+	res, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	// files other than the page itself are not visits
+	res, _ = http.Get(url + "/live")
+	res.Body.Close()
+
+	b, _ := os.ReadFile(filepath.Join(dir, "abc123xyz0", visitsLog))
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("visits log has %d lines, want 2:\n%s", len(lines), b)
+	}
+	for i, want := range []string{"open", "change"} {
+		var l struct{ What, Who, IP string }
+		json.Unmarshal([]byte(lines[i]), &l)
+		if l.What != want || l.Who != tag || l.IP == "" {
+			t.Errorf("line %d: %s", i, lines[i])
+		}
+	}
+	res, _ = http.Get(url + "/" + visitsLog)
+	res.Body.Close()
+	if res.StatusCode != 404 {
+		t.Errorf("visits log is served: %d", res.StatusCode)
+	}
+}

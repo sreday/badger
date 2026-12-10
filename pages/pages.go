@@ -75,6 +75,9 @@ func Handler(dir string) http.HandlerFunc {
 			http.NotFound(w, r)
 			return
 		}
+		if file == "index.html" { // a page load: noted in the page's .visits.log (visits.go)
+			logVisit(filepath.Join(dir, secret), r, visitor(w, r, secret), "open", 0)
+		}
 		w.Header().Set("Content-Type", ct)
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
