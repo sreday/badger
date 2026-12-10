@@ -390,6 +390,10 @@ func (s *Server) cutsDone(tid string, i, n, short int) int {
 	s.sp.mu.Lock()
 	if t := s.talkByID(tid); t != nil && i < len(t.Shots) {
 		j := &t.Shots[i]
+		if j.State == "raw" || j.State == "picked" {
+			s.sp.mu.Unlock()
+			return n // settled meanwhile (another card's cut-out of the same person)
+		}
 		j.State, j.Creations, j.Cutting, j.Backdrops, j.Fallback = jobChecking, n, time.Time{}, 0, nil
 		s.saveSpeakersLocked()
 	}
@@ -448,6 +452,9 @@ func (s *Server) shotFailed(talkID string, i int, why string) {
 		return
 	}
 	j := &t.Shots[i]
+	if j.State == "raw" || j.State == "picked" {
+		return // settled meanwhile (another card's cut-out of the same person)
+	}
 	j.Tries++
 	j.Reasons = why
 	if j.Tries >= maxTries {
@@ -520,6 +527,12 @@ func (s *Server) handleShotVerdict(w http.ResponseWriter, r *http.Request) {
 // usePick makes creation n the person's raw cut-out, saves it (and the
 // other one) to the private Drive store and lets the talk go on.
 func (s *Server) usePick(talkID string, i, n int, name, brand string) error {
+	s.sp.mu.Lock()
+	if t := s.talkByID(talkID); t != nil && i < len(t.Shots) && t.Shots[i].State == "raw" {
+		s.sp.mu.Unlock()
+		return nil // settled meanwhile (another card's cut-out of the same person)
+	}
+	s.sp.mu.Unlock()
 	dir := s.talkDir(talkID)
 	data, err := os.ReadFile(filepath.Join(dir, fmt.Sprintf("c-%d-%d.png", i, n)))
 	if err != nil {

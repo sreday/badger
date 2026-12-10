@@ -998,3 +998,33 @@ func TestNamesAreWrittenInSimpleLetters(t *testing.T) {
 		t.Errorf("the fast-track form kept the accents: %+v", people)
 	}
 }
+
+// A job already handed to the routine steps over to another card's finished
+// cut-out of the same person, and a late answer of the routine changes nothing.
+func TestJobInTheEditTakesTheOtherCardsCutout(t *testing.T) {
+	s, gh, _, _, _, _ := speakerWorld(t)
+	cut := pngBytes(t, testPerson(900, 1100))
+	s.sp.mu.Lock()
+	for k, st := range []string{"picked", jobEditing} {
+		id := fmt.Sprintf("two%d", k)
+		os.MkdirAll(s.talkDir(id), 0o700)
+		os.WriteFile(filepath.Join(s.talkDir(id), "original-0"), []byte("original photo bytes"), 0o600)
+		if st == "picked" {
+			os.WriteFile(filepath.Join(s.talkDir(id), "raw-0.png"), cut, 0o600)
+		}
+		s.sp.st.Talks = append(s.sp.st.Talks, &talk{ID: id, Source: "fasttrack", EventID: "sreday/2027-testville-q1", Brand: "sreday",
+			Title: "Talk", People: []person{{Name: "Cy Placeholder"}}, State: tWaiting, Auto: true, NamesDone: true, At: s.now(), Updated: s.now(),
+			Shots: []shotJob{{State: st, Pick: -1, Fired: s.now()}}})
+	}
+	s.sp.mu.Unlock()
+	s.runSteps()
+	s.shotFailed("two1", 0, "late answer")
+	s.sp.mu.Lock()
+	defer s.sp.mu.Unlock()
+	if tk := s.talkByID("two1"); tk.Shots[0].State != "raw" || !tk.HeadReady {
+		t.Fatalf("the second card: job %q ready %v note %q", tk.Shots[0].State, tk.HeadReady, tk.Note)
+	}
+	if gh.files["sreday/sreday"]["speakers/Cy Placeholder.png"] == nil {
+		t.Fatal("the headshot is not on the site")
+	}
+}

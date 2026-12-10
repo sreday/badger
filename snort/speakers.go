@@ -177,9 +177,12 @@ func (s *Server) loadSpeakers() {
 	// Cards whose headshot is not out yet get their names in simple letters
 	// (cards made before plainName was part of the intake).
 	for _, t := range s.sp.st.Talks {
-		if (t.State == tWaiting || t.State == tNeeds) && !t.HeadReady && t.SheetRow == 0 && !t.Redo {
+		if (t.State == tWaiting || t.State == tNeeds) && t.SheetRow == 0 && !t.Redo && !t.Test && (!t.HeadReady || t.Shots != nil) {
 			for i := range t.People {
-				t.People[i].Name = plainName(t.People[i].Name)
+				if n := plainName(t.People[i].Name); n != t.People[i].Name {
+					t.People[i].Name = n
+					t.HeadReady = false // made under the old name: its cut-outs go out again under the plain one
+				}
 			}
 		}
 	}
@@ -1016,13 +1019,16 @@ func (s *Server) stepHeadshot(t *talk) (next, note string, stuck bool) {
 		// One job per person: the same person on another card (a second
 		// fast track, a cfp.ninja talk, five of them at once) uses that
 		// card's cut-out, or waits for it, instead of a second paid edit.
-		if (j.State == "" || j.State == jobQueued) && !t.Redo && !t.Test {
+		// A job already in the edit or the check takes a finished cut-out
+		// too: one person never ends up with two different headshots.
+		fresh := j.State == "" || j.State == jobQueued
+		if (fresh || j.State == jobEditing || j.State == jobChecking) && !t.Redo && !t.Test {
 			if raw, busy := s.sameShot(t.ID, t.People[i].Name, j.State == jobQueued); raw != nil {
 				os.MkdirAll(dir, 0o700)
 				os.WriteFile(filepath.Join(dir, fmt.Sprintf("raw-%d.png", i)), raw, 0o600)
-				j.State = "raw"
+				j.State, j.Cutting, j.Fallback, j.Backdrops = "raw", time.Time{}, nil, 0
 				continue
-			} else if busy {
+			} else if busy && fresh {
 				j.State = "" // looked at again when the other card's job ends
 				continue
 			}
