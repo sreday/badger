@@ -151,6 +151,9 @@ type ExportJob struct {
 	Draft    bool      `json:"draft,omitempty"` // Claude drafts the reply with the link once it's built
 	Note     string    `json:"note,omitempty"`
 	Link     string    `json:"link,omitempty"`
+	// Fix: the list this job reworks (the Exports menu's "Fix the list"):
+	// its page is replaced in place, same address, whatever it covers.
+	Fix string `json:"fix,omitempty"`
 	// The marks Claude sent with the lists (named by the recipe), kept so the
 	// list can be published as it is without a second ask.
 	Marks map[string][]string `json:"marks,omitempty"`
@@ -771,6 +774,12 @@ func (s *Server) finishExport(id string, force bool) error {
 	// and more, is an update: the page that went out keeps its address and
 	// shows the new lists.
 	fresh := true
+	for i := len(s.exports) - 1; i >= 0 && fresh && j.Fix != ""; i-- {
+		if o := s.exports[i]; o.ID == j.Fix && o.Live(now) {
+			l.ID, l.Secret, l.Updated, l.Created = o.ID, o.Secret, now, o.Created
+			s.exports[i], fresh = l, false
+		}
+	}
 	for i := len(s.exports) - 1; i >= 0 && fresh; i-- {
 		if o := s.exports[i]; o.Live(now) && (o.Thread == id || companyKey(o.Sponsor) == companyKey(l.Sponsor)) && widerSeries(o.Events, l.Events) {
 			l.ID, l.Secret, l.Updated, l.Created = o.ID, o.Secret, now, o.Created

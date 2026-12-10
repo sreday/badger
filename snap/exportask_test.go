@@ -207,3 +207,71 @@ func TestExportEveryEdition(t *testing.T) {
 		t.Errorf("gaps of a covered ask: %q", g)
 	}
 }
+
+// Fix the list (2026-12-10): a live list is reworked in place, same
+// address, with the events the fix adds, and the words reach Claude.
+func TestFixTheList(t *testing.T) {
+	r := newJobRig(t)
+	r.cfg.LumaAPIKey, r.cfg.PublicURL = "luma", "https://scan.example"
+	texts := make(chan string, 20)
+	fire := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		texts <- "fired"
+		w.Write([]byte(`{}`))
+	}))
+	defer fire.Close()
+	s := r.server()
+	s.fireBase = fire.URL + "/%s"
+	if err := os.WriteFile(filepath.Join(s.dir, recipeFile), []byte(testRecipe), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writeJSON(s.dir, "qq.json", qqConfig{Token: "sk-ant-oat01-qqqqqqqqqqqqqqqqqqqq"})
+	s.listEvents = func(string) ([]luma.Event, error) {
+		return []luma.Event{
+			{APIId: "lon", Name: "SREday London 2026 Q3", StartAt: "2026-09-18T09:00:00Z"},
+			{APIId: "nyc", Name: "SREday NYC 2026 Q2", StartAt: "2026-05-20T09:00:00Z"},
+		}, nil
+	}
+	s.getGuests = func(string, string) ([]luma.Guest, error) {
+		var g []luma.Guest
+		for i := 0; i < 20; i++ {
+			g = append(g, luma.Guest{ID: string(rune('a' + i)), Title: "SRE", Company: "Bank"})
+		}
+		return g, nil
+	}
+	r.card(s, "one")
+	s.store.Update("one", func(x *Thread) { x.Company = "Initech" })
+	now := s.now()
+	s.mu.Lock()
+	s.exports = append(s.exports, ExportLink{ID: "xold", Secret: "abcdefghij", Sponsor: "Initech", Thread: "one", Created: now.Add(-time.Hour), Expires: now.AddDate(0, 6, 0),
+		Events: []string{"SREday London 2026 Q3"}, Asked: "SREday London", Titles: []string{"SRE"}, Companies: []string{"Bank"}})
+	s.mu.Unlock()
+	h := s.Handler()
+	if c := call(t, h, "POST", "/admin/export/ask", "pw", "fix=xgone&words=add+NYC").Code; c != http.StatusConflict {
+		t.Fatalf("fixing a list that isn't there: %d", c)
+	}
+	if c := call(t, h, "POST", "/admin/export/ask", "pw", "fix=xold&words=add+every+SREday+NYC").Code; c >= 400 {
+		t.Fatalf("fix: %d", c)
+	}
+	select {
+	case <-texts:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the list routine was not started")
+	}
+	th, _ := s.store.Get("one")
+	if th.Export.Fix != "xold" || strings.Join(th.Export.Events, "|") != "SREday London 2026 Q3|SREday NYC 2026 Q2" || !strings.Contains(th.Export.Words, "add every SREday NYC") {
+		t.Fatalf("fix job: %+v", th.Export)
+	}
+	var queue struct {
+		Questions []qaItem `json:"questions"`
+	}
+	json.Unmarshal(call(t, h, "GET", "/api/qa", "Bearer "+s.token, "").Body.Bytes(), &queue)
+	if len(queue.Questions) != 1 || !strings.Contains(queue.Questions[0].Question, "add every SREday NYC") {
+		t.Fatalf("queue: %+v", queue.Questions)
+	}
+	call(t, h, "POST", "/api/qa", "Bearer "+s.token, `{"answers":[{"id":"`+queue.Questions[0].ID+`","answer":"Done.","titles":{"sre":"Site Reliability Engineer"},"companies":{"bank":"Bank"},"good":["Site Reliability Engineer"]}]}`)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.exports) != 1 || s.exports[0].ID != "xold" || s.exports[0].Secret != "abcdefghij" || len(s.exports[0].Events) != 2 || s.exports[0].Updated.IsZero() {
+		t.Fatalf("the list was not reworked in place: %+v", s.exports)
+	}
+}

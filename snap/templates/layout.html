@@ -722,6 +722,15 @@
     .exlist .exbtns .btn { margin: 0; padding: 5px 12px; font-size: .78rem; }
     .exlist .exbtns form { margin: 0 0 0 auto; }
     .exlist .exkill { color: #a8322d; }
+    /* Fix the list: the menu turns orange while a list is being reworked */
+    .drop.exports .menu.fixing { background: linear-gradient(160deg, rgba(255,237,213,.96), rgba(254,215,170,.9)); box-shadow: 0 0 0 2px #f59e0b, 0 12px 32px -8px rgba(194,65,12,.35); }
+    .drop.exports .menu.fixing h2, .menu form.exask .exfixing b { color: #c2410c; }
+    .menu form.exask .exfixing { flex-basis: 100%; font-size: .82rem; color: #7c2d12; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .menu form.exask .exfixing[hidden] { display: none; }
+    .menu form.exask .exfixing .btn { margin: 0; padding: 3px 10px; font-size: .75rem; }
+    .drop.exports .menu.fixing form.exask input[name=words] { border-color: #f59e0b; outline-color: #f59e0b; box-shadow: 0 0 0 3px rgba(245,158,11,.25); }
+    .exlist .ex.fixing { background: rgba(255,255,255,.8); box-shadow: inset 0 0 0 2px #f59e0b; }
+    .exlist .exfix.on { background: #f59e0b; color: #fff; border-color: #f59e0b; }
     .exnote { margin: 12px 0 0; padding: 10px 14px; border-radius: 14px; background: rgba(38,152,106,.12); color: #17603f; font-size: .88rem; font-weight: 600; }
     .exnote.miss { background: rgba(226,151,29,.16); color: #7a4d05; }
     .exnote a { color: inherit; margin-left: 6px; }
@@ -1025,14 +1034,14 @@
             <summary class="pillbtn">Exports{{with .Exports}}<span class="n">{{len .}}</span>{{end}}</summary>
             <div class="menu glass">
                 <h2>Anonymized lists</h2>
-                {{if .CanExport}}<form class="tok exask" method="post" action="{{.Base}}/admin/export/ask"><input name="words" maxlength="1000" autocomplete="off" enterkeyhint="send" aria-label="Ask Snap for a custom list" placeholder="A custom list, e.g. Nimbus Labs, every SREday London, managers and up" required><button class="ghost btn">Create</button><span class="exmsg sub" role="status" hidden></span></form>{{end}}
+                {{if .CanExport}}<form class="tok exask" method="post" action="{{.Base}}/admin/export/ask"><span class="exfixing" hidden>Fixing the <b></b> list. Same link, the page is rebuilt. <button type="button" class="ghost btn exfixoff">Cancel</button></span><input type="hidden" name="fix" value=""><input name="words" maxlength="1000" autocomplete="off" enterkeyhint="send" aria-label="Ask Snap for a custom list" placeholder="A custom list, e.g. Nimbus Labs, every SREday London, managers and up" required><button class="ghost btn exgo">Create</button><span class="exmsg sub" role="status" hidden></span></form>{{end}}
                 {{range .ExportAsks}}<div class="exlist"><div class="ex"><div class="ext"><b>{{.Label}}</b> · {{if .Working}}in the making{{else}}not built{{end}}
                     <span class="res">{{.Words}}</span>{{if and .Why (not .Working)}}<span class="res err-text">{{.Why}}</span>{{end}}</div></div></div>{{end}}
                 {{if .Exports}}<div class="exlist">{{range .Exports}}
                 <div class="ex{{if not .Live}} dead{{end}}">
                     <div class="ext"><b>{{.Label}}</b> · {{.Date}}
                     <span class="res">{{.Events}} · {{.Fit}}% fit · {{.Left}}</span></div>
-                    {{if .Live}}<div class="exbtns"><button type="button" class="ghost btn excopy" data-url="{{.URL}}">Copy link</button><a class="ghost btn" href="{{.URL}}" target="_blank" rel="noopener">Open</a><form method="post" action="{{$.Base}}/admin/export/{{.ID}}/kill" onsubmit="return confirm('Kill this link now? The page will say the data is no longer available.')"><button class="ghost btn exkill">Kill now</button></form></div>{{end}}
+                    {{if .Live}}<div class="exbtns"><button type="button" class="ghost btn excopy" data-url="{{.URL}}">Copy link</button><a class="ghost btn" href="{{.URL}}" target="_blank" rel="noopener">Open</a>{{if $.CanExport}}<button type="button" class="ghost btn exfix" data-id="{{.ID}}" data-label="{{.Label}}">Fix the list</button>{{end}}<form method="post" action="{{$.Base}}/admin/export/{{.ID}}/kill" onsubmit="return confirm('Kill this link now? The page will say the data is no longer available.')"><button class="ghost btn exkill">Kill now</button></form></div>{{end}}
                 </div>{{end}}</div>{{else}}<div class="sub">No lists yet. When a sponsor asks who attends, Claude offers "Send them the anonymized list" on the thread.</div>{{end}}
             </div>
         </details>
@@ -1065,7 +1074,22 @@ logView();
 (function () {
     var f = document.querySelector('form.exask');
     if (!f) return;
-    var msg = f.querySelector('.exmsg'), input = f.querySelector('input');
+    var msg = f.querySelector('.exmsg'), input = f.querySelector('input[name=words]'), fix = f.querySelector('input[name=fix]'),
+        menu = f.closest('.menu'), bar = f.querySelector('.exfixing'), go = f.querySelector('.exgo'), hint = input.placeholder;
+    // Fix the list: the menu turns orange and the line reworks that list instead of making a new one.
+    function fixing(b) {
+        document.querySelectorAll('.exfix.on').forEach(function (x) { x.classList.remove('on'); x.closest('.ex').classList.remove('fixing'); });
+        fix.value = b ? b.dataset.id : '';
+        menu.classList.toggle('fixing', !!b); bar.hidden = !b;
+        go.textContent = b ? 'Fix' : 'Create';
+        input.placeholder = b ? 'What is wrong with it, e.g. add every SREday NYC' : hint;
+        if (b) { b.classList.add('on'); b.closest('.ex').classList.add('fixing'); bar.querySelector('b').textContent = b.dataset.label; input.focus(); }
+    }
+    document.addEventListener('click', function (e) {
+        var b = e.target.closest && e.target.closest('.exfix');
+        if (b) { fixing(b.classList.contains('on') ? null : b); return; }
+        if (e.target.closest && e.target.closest('.exfixoff')) fixing(null);
+    });
     function say(t, bad) { msg.textContent = t; msg.classList.toggle('bad', !!bad); msg.hidden = false; }
     f.addEventListener('submit', function (e) {
         e.preventDefault();
@@ -1075,7 +1099,8 @@ logView();
             .then(function (r) { if (!r.ok) return r.text().then(function (t) { throw new Error(t || 'Not sent, try again'); }); })
             .then(function () {
                 input.value = '';
-                say('On it. The link shows up here in a few minutes.');
+                say(fix.value ? 'On it. The list is being reworked: same link, new page in a few minutes.' : 'On it. The link shows up here in a few minutes.');
+                fixing(null);
                 if (window.snapActivity) window.snapActivity();
             })
             .catch(function (x) { say(x.message, true); })

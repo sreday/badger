@@ -121,7 +121,11 @@ func (s *Server) listFirst(t Thread, ai int, note string) bool {
 // startExport puts a list on record and starts Claude on it. asked names
 // the event; words are Mark's own, if he typed any.
 func (s *Server) startExport(t Thread, a int, asked, words string, draft bool) {
-	job := ExportJob{ID: "x" + newJobID(), Status: "asking", At: s.now(), A: a, Asked: clip(asked, 400), Words: words, Sponsor: s.exportSponsor(t), Round: 1, Draft: draft}
+	s.startExportJob(t, ExportJob{ID: "x" + newJobID(), Status: "asking", At: s.now(), A: a, Asked: clip(asked, 400), Words: words, Sponsor: s.exportSponsor(t), Round: 1, Draft: draft})
+}
+
+func (s *Server) startExportJob(t Thread, job ExportJob) {
+	words := job.Words
 	s.store.Update(t.ID, func(t *Thread) { t.Export = job })
 	s.spawn("snap: list", func() {
 		if words != "" { // free words may not name an event: the card does
@@ -169,6 +173,15 @@ func (s *Server) handleExportAsk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	words = clip(words, 1000)
+	if id := strings.TrimSpace(r.FormValue("fix")); id != "" {
+		if err := s.fixExport(id, words); err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		s.recordBrief("compose", words, nil)
+		back(w, r)
+		return
+	}
 	t, ok := s.briefThread(words)
 	if !ok {
 		http.Error(w, "Who is the list for? Name the company or person as on their card.", http.StatusConflict)
@@ -205,4 +218,47 @@ func (s *Server) exportAsks(now time.Time) []ExportAsk {
 		out = append(out, a)
 	}
 	return out
+}
+
+// exNarrow: words that take something out of a list rather than add to it.
+var exNarrow = regexp.MustCompile(`(?i)\b(only|just|drop|remove|without|instead|leave out|take out)\b`)
+
+// fixExport reworks a live list in place (the Exports menu's "Fix the
+// list", Marek 2026-12-10): the same thread, the same address, built again
+// from what was asked plus what is wrong with it. Words that name events
+// and take some out decide the events alone; otherwise they add to the ask.
+func (s *Server) fixExport(id, words string) error {
+	now := s.now()
+	s.mu.Lock()
+	var l ExportLink
+	found := false
+	for _, o := range s.exports {
+		if o.ID == id && o.Live(now) {
+			l, found = o, true
+		}
+	}
+	s.mu.Unlock()
+	if !found {
+		return fmt.Errorf("That list is gone or killed. Ask for a new one instead.")
+	}
+	t, ok := s.store.Get(l.Thread)
+	if !ok {
+		return fmt.Errorf("The conversation of the %s list is gone. Ask for a new one instead.", l.Sponsor)
+	}
+	if t.Export.Working(now) {
+		return fmt.Errorf("The list for %s is already in the making.", l.Sponsor)
+	}
+	asked := l.Asked + ". " + words
+	if all, err := s.lumaEvents(); err == nil && exNarrow.MatchString(words) {
+		if c, b, _ := exAsk(words, all); len(c) > 0 || len(b) > 0 {
+			asked = words
+		}
+	}
+	before := l.Asked
+	if t.Export.Link == l.ID && t.Export.Words != "" {
+		before = t.Export.Words
+	}
+	s.startExportJob(t, ExportJob{ID: "x" + newJobID(), Status: "asking", At: now, A: -1, Asked: clip(asked, 1000), Sponsor: l.Sponsor, Round: 1, Fix: l.ID,
+		Words: clip("The list as first asked: "+before+" What to fix now: "+words, 1500)})
+	return nil
 }

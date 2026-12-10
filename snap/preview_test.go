@@ -3,6 +3,7 @@ package snap
 import (
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -41,6 +42,13 @@ func TestPreview(t *testing.T) {
 		People: []Person{{"Ann Lee", "ann@corp.io"}}, Messages: 1, FirstAt: now.AddDate(0, 0, -3), LastAt: now.AddDate(0, 0, -3), LastFrom: "Ann Lee", Waiting: "you", HistoryID: "1", AnalyzedHistory: "1"})
 	if os.Getenv("SNAP_DRAFT") != "" { // the first card with a draft ready, for the Preview panel
 		s.store.Update("a1", func(t *Thread) { t.HasDraft, t.DraftAsked = true, now.Add(-time.Hour) })
+	}
+	if os.Getenv("SNAP_EXPORTS") != "" { // a live list in the Exports menu
+		s.cfg.LumaAPIKey = "x"
+		os.WriteFile(filepath.Join(s.dir, recipeFile), []byte(testRecipe), 0o600)
+		writeJSON(s.dir, "qq.json", qqConfig{Routine: "trig_q", Token: "sk-ant-oat01-qqqqqqqqqqqqqqqqqqqq"})
+		s.exports = append(s.exports, ExportLink{ID: "xa", Secret: "abcdefghij", Sponsor: "Acme", Thread: "a1", Created: now, Expires: now.AddDate(0, 6, 0), Fit: 67,
+			Events: []string{"SREday London 2027 Q1", "SREday London 2026 Q3"}, Titles: []string{"SRE"}, Companies: []string{"Bank"}})
 	}
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest("GET", "/?view="+os.Getenv("SNAP_VIEW"), nil)
