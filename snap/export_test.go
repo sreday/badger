@@ -302,4 +302,10 @@ func TestExportLabel(t *testing.T) {
 	if sameSeries([]string{"LLMday Austin 2026 Q4"}, []string{"LLMday Austin 2026 Q4", "SREday Austin 2026 Q2"}) || sameSeries(nil, nil) {
 		t.Error("another conference in the set makes it another list")
 	}
+	if !widerSeries([]string{l + "2026 Q3", "PLATFORMday London 2027 Q2"}, []string{l + "2024", "SREday NYC 2026 Q4", "PLATFORMday London 2027 Q2"}) {
+		t.Error("a list grown by a city updates the page that went out")
+	}
+	if widerSeries([]string{l + "2026 Q3", "SREday NYC 2026 Q4"}, []string{l + "2024"}) || widerSeries(nil, []string{l + "2024"}) {
+		t.Error("a narrower list is another list")
+	}
 }

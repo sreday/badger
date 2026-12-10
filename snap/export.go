@@ -113,15 +113,22 @@ func eventsLine(events []string) string {
 // sameSeries: two sets of events from the same conferences, whatever the
 // editions.
 func sameSeries(a, b []string) bool {
+	return len(seriesOf(a)) == len(seriesOf(b)) && widerSeries(a, b)
+}
+
+// widerSeries: b's events come from every conference a's do, maybe more. A
+// list that grows to cover more conferences (2026-12-10: a city left out,
+// then added) updates the page that went out rather than adding a second.
+func widerSeries(a, b []string) bool {
 	x, y := seriesOf(a), seriesOf(b)
-	if len(x) == 0 || len(x) != len(y) {
+	if len(x) == 0 || len(y) < len(x) {
 		return false
 	}
 	in := map[string]bool{}
-	for _, n := range x {
+	for _, n := range y {
 		in[strings.ToLower(n)] = true
 	}
-	for _, n := range y {
+	for _, n := range x {
 		if !in[strings.ToLower(n)] {
 			return false
 		}
@@ -758,11 +765,12 @@ func (s *Server) finishExport(id string, force bool) error {
 	l := ExportLink{ID: j.ID, Secret: newSecret(), Sponsor: j.Sponsor, Created: now, Expires: now.Add(exportLife), Titles: res.titles, Companies: res.companies,
 		Thread: id, Events: j.Events, Fit: res.score, Covers: covers(j.Events), Asked: j.Asked, LeftOut: res.leftOut}
 	s.mu.Lock()
-	// A list for the same company from the same conferences is an update:
-	// the page that went out keeps its address and shows the new lists.
+	// A list for the same company from the same conferences, or from those
+	// and more, is an update: the page that went out keeps its address and
+	// shows the new lists.
 	fresh := true
 	for i := len(s.exports) - 1; i >= 0 && fresh; i-- {
-		if o := s.exports[i]; o.Live(now) && (o.Thread == id || companyKey(o.Sponsor) == companyKey(l.Sponsor)) && sameSeries(o.Events, l.Events) {
+		if o := s.exports[i]; o.Live(now) && (o.Thread == id || companyKey(o.Sponsor) == companyKey(l.Sponsor)) && widerSeries(o.Events, l.Events) {
 			l.ID, l.Secret, l.Updated, l.Created = o.ID, o.Secret, now, o.Created
 			s.exports[i], fresh = l, false
 		}
