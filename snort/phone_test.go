@@ -77,7 +77,7 @@ func TestPagesAreBuiltForAPhone(t *testing.T) {
 
 // Finished headshots are added from a computer: a phone does not show the panel.
 func TestAddHeadshotsIsNotOnAPhone(t *testing.T) {
-	b, err := os.ReadFile("templates/board.html")
+	b, err := os.ReadFile("templates/speakers.html")
 	if err != nil {
 		t.Fatal(err)
 	}

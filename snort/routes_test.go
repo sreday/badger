@@ -388,15 +388,15 @@ func TestPagesPostTheShapesTheRouteWalkSends(t *testing.T) {
 	speakers, _ := templateFS.ReadFile("templates/speakers.html")
 	board, _ := templateFS.ReadFile("templates/board.html")
 	for what, ok := range map[string]bool{
-		"speakers.html post() sends FormData":            bytes.Contains(speakers, []byte("var f = new FormData(); Object.keys(data)")) && bytes.Contains(speakers, []byte("method: 'POST', body: f,")),
-		"speakers.html photo drop sends FormData":        bytes.Contains(speakers, []byte("fetch('admin/speakers/photo', { method: 'POST', body: fd,")),
-		"speakers.html redo sends FormData":              bytes.Contains(speakers, []byte("fetch('admin/speakers/redo', { method: 'POST', body: fd,")),
-		"speakers.html shows the reason of a 422":        bytes.Contains(speakers, []byte("toast(e && e.reason || 'That did not work, try again')")),
-		"board.html push sends URLSearchParams":          bytes.Contains(board, []byte("var body = new URLSearchParams({ event:")),
-		"board.html upload sends FormData":               bytes.Contains(board, []byte("fetch('admin/headshots', { method: 'POST', body: fd,")),
-		"board.html add headshots sends JSON":            bytes.Contains(board, []byte("fetch('admin/headshots/add', { method: 'POST', body: JSON.stringify(")),
-		"board.html refresh is a plain form":             bytes.Contains(board, []byte(`<form method="post" action="admin/refresh">`)),
-		"board.html shows the reason when nothing added": bytes.Contains(board, []byte("if (j.error) { toast(j.error); return; }")),
+		"speakers.html post() sends FormData":           bytes.Contains(speakers, []byte("var f = new FormData(); Object.keys(data)")) && bytes.Contains(speakers, []byte("method: 'POST', body: f,")),
+		"speakers.html photo drop sends FormData":       bytes.Contains(speakers, []byte("fetch('admin/speakers/photo', { method: 'POST', body: fd,")),
+		"speakers.html redo sends FormData":             bytes.Contains(speakers, []byte("fetch('admin/speakers/redo', { method: 'POST', body: fd,")),
+		"speakers.html shows the reason of a 422":       bytes.Contains(speakers, []byte("toast(e && e.reason || 'That did not work, try again')")),
+		"board.html push sends URLSearchParams":         bytes.Contains(board, []byte("var body = new URLSearchParams({ event:")),
+		"speakers.html headshots upload sends FormData": bytes.Contains(speakers, []byte("fetch('admin/headshots', { method: 'POST', body: fd,")),
+		"speakers.html add headshots sends JSON":        bytes.Contains(speakers, []byte("fetch('admin/headshots/add', { method: 'POST', body: JSON.stringify(")),
+		"board.html refresh is a plain form":            bytes.Contains(board, []byte(`<form method="post" action="admin/refresh">`)),
+		"speakers.html shows why nothing was added":     bytes.Contains(speakers, []byte("if (j.error) { toast(j.error); return; }")),
 	} {
 		if !ok {
 			t.Errorf("%s: no longer true, update the route walk to what the page sends now", what)

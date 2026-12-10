@@ -258,7 +258,7 @@ func TestSnortMounted(t *testing.T) {
 	req.SetBasicAuth("admin", "pw")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Add headshots") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "What happened in Snort") { // the Push page (Add headshots moved to Speakers 2026-12-10)
 		t.Errorf("GET /snort/ logged in: %d", rec.Code)
 	}
 }
