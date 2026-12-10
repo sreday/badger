@@ -1723,6 +1723,10 @@ Disallow: /
 	mux.HandleFunc("GET /{$}", web.Private(s.handleHub))
 	mux.HandleFunc("GET /p/{secret}/{file...}", web.Private(pages.Handler(filepath.Join(s.cfg.DataDir, "pages")))) // hand-made private pages, files on the server only (pages/)
 	mux.HandleFunc("GET /p/{secret}", web.Private(pages.Redirect))
+	live := pages.NewLive(web.Context(), filepath.Join(s.cfg.DataDir, "pages")) // notes everybody on one page shares, sent to open browsers as they change (pages/live.go)
+	mux.HandleFunc("GET /p/{secret}/live", web.Private(live.Get))
+	mux.HandleFunc("POST /p/{secret}/live", web.Private(live.Post))
+	mux.HandleFunc("GET /p/{secret}/live/events", web.Private(live.Events))
 	mux.HandleFunc("GET /{secret}", web.Private(s.snap.OldLink)) // the first anonymized lists' links, sent before they moved under /snap
 	mux.HandleFunc("GET /assets/badger-logo.webp", assetHandler("image/webp", badgerLogo))
 	mux.HandleFunc("GET /assets/badger-logo-body.webp", assetHandler("image/webp", badgerLogoBody))
