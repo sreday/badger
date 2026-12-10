@@ -174,6 +174,15 @@ func (s *Server) loadSpeakers() {
 	if s.sp.pend.Mail == nil {
 		s.sp.pend.Mail = map[string]time.Time{}
 	}
+	// Cards whose headshot is not out yet get their names in simple letters
+	// (cards made before plainName was part of the intake).
+	for _, t := range s.sp.st.Talks {
+		if (t.State == tWaiting || t.State == tNeeds) && !t.HeadReady && t.SheetRow == 0 && !t.Redo {
+			for i := range t.People {
+				t.People[i].Name = plainName(t.People[i].Name)
+			}
+		}
+	}
 	s.started = s.now()
 	s.sp.last, _, _ = statesOf(s.sp.st.Talks) // what is on disk is known: a restart writes no lines
 	// SNORT_ROUTINE="trig_...:<token>" sets the headshot routine up from the env.

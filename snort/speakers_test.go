@@ -979,3 +979,22 @@ func TestTwoQueuedJobsOfOnePersonBecomeOne(t *testing.T) {
 		t.Fatalf("jobs are %q and %q, want one queued and one waiting for it", a, b)
 	}
 }
+
+// Names go on the card, the sheet and the file name in simple letters.
+func TestNamesAreWrittenInSimpleLetters(t *testing.T) {
+	for in, want := range map[string]string{
+		"Zoë  Łącka-Święch": "Zoe Lacka-Swiech",
+		"Jørgen Straße":                    "Jorgen Strasse",
+		"Åsa O’Neil":                       "Asa O'Neil",
+		"Imeń Nazwiński":                   "Imen Nazwinski",
+		"Plain Name":                                 "Plain Name",
+	} {
+		if got := plainName(in); got != want {
+			t.Errorf("plainName(%q) = %q, want %q", in, got, want)
+		}
+	}
+	_, _, people := parseBody("Name: Zoë Łącka\nEmail: z@example.com\nTalk Title: A talk\n")
+	if len(people) != 1 || people[0].Name != "Zoe Lacka" {
+		t.Errorf("the fast-track form kept the accents: %+v", people)
+	}
+}

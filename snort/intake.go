@@ -123,7 +123,7 @@ func parseBody(text string) (title, abstract string, people []person) {
 	people = append(people, *cur)
 	var out []person
 	for _, p := range people {
-		p.Name = strings.TrimSpace(p.Name)
+		p.Name = plainName(p.Name)
 		p.Email = strings.ToLower(strings.TrimSpace(strings.TrimPrefix(p.Email, "mailto:")))
 		if p.Name != "" {
 			out = append(out, p)
@@ -187,6 +187,32 @@ func normName(s string) string {
 		}
 	}
 	return strings.Join(strings.Fields(b.String()), " ")
+}
+
+// plainName writes a name in simple letters, as it goes on the card, the
+// sheet and the headshot's file name: accents come off and letters with no
+// plain twin get the closest one (a Polish l with a stroke is "l"). Other
+// scripts stay as they are.
+func plainName(s string) string {
+	var b strings.Builder
+	for _, r := range norm.NFD.String(s) {
+		if unicode.Is(unicode.Mn, r) {
+			continue
+		}
+		if to, ok := plainLetters[r]; ok {
+			b.WriteString(to)
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return strings.Join(strings.Fields(b.String()), " ")
+}
+
+var plainLetters = map[rune]string{
+	'\u0142': "l", '\u0141': "L", '\u00f8': "o", '\u00d8': "O", '\u0111': "d", '\u0110': "D", '\u00f0': "d", '\u00d0': "D",
+	'\u00df': "ss", '\u1e9e': "SS", '\u00e6': "ae", '\u00c6': "AE", '\u0153': "oe", '\u0152': "OE", '\u00fe': "th", '\u00de': "Th",
+	'\u0131': "i", '\u0127': "h", '\u0126': "H", '\u0167': "t", '\u0166': "T", '\u0138': "k",
+	'\u2018': "'", '\u2019': "'", '\u02bc': "'", '\u201c': "\"", '\u201d': "\"", '\u2010': "-", '\u2011': "-", '\u2013': "-", '\u2014': "-", '\u00a0': " ",
 }
 
 func sameName(a, b string) bool {

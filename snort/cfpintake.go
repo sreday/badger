@@ -467,7 +467,7 @@ func (s *Server) cfpCard(c cfpConfirmed) (*talk, string) {
 		if strings.TrimSpace(sp.Name) == "" {
 			continue
 		}
-		people = append(people, person{Name: strings.TrimSpace(sp.Name), Email: sp.Email, Company: sp.Company, LinkedIn: sp.LinkedIn, Bio: sp.Bio})
+		people = append(people, person{Name: plainName(sp.Name), Email: sp.Email, Company: sp.Company, LinkedIn: sp.LinkedIn, Bio: sp.Bio})
 	}
 	if len(people) == 0 {
 		return nil, whyNoPeople
