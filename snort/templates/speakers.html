@@ -72,6 +72,11 @@
     .shot select { margin-top: 6px; width: 100%; font: inherit; padding: 6px 8px; border-radius: 10px; border: 1px solid rgba(20,28,37,.2); background: #fff; }
     .shot a { text-decoration: underline; }
     .shotbar { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+    /* Speakers, Redo a headshot and Add headshots: one row on a wide screen. */
+    .toprow { display: contents; }
+    @media (min-width: 1100px) {
+        .toprow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 16px; align-items: stretch; }
+    }
 
     @media (max-width: 700px) {
         main { display: flex; flex-direction: column; }
@@ -166,6 +171,7 @@
 {{template "nav" "speakers"}}
 <main>
     <div id="problems"></div>
+    <div class="toprow">
     <section class="panel glass" id="intro">
         <div class="evhead">
             <div><h2>Speakers</h2><span class="sub" id="count"></span></div>
@@ -192,6 +198,7 @@
         <div class="shots" id="shots"></div>
         <div class="shotbar" id="shotbar" hidden><button type="button" class="ghost" id="clear">Clear</button><button type="button" class="open" id="add">Add headshots</button></div>
     </section>
+    </div>
 
     <div id="events"></div>
     <section class="panel glass" id="addedbox" hidden>

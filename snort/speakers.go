@@ -1004,6 +1004,20 @@ func (s *Server) stepHeadshot(t *talk) (next, note string, stuck bool) {
 		if j.State == "raw" || j.State == "picked" {
 			continue
 		}
+		// One job per person: the same person on another card (a second
+		// fast track, a cfp.ninja talk, five of them at once) uses that
+		// card's cut-out, or waits for it, instead of a second paid edit.
+		if (j.State == "" || j.State == jobQueued) && !t.Redo && !t.Test {
+			if raw, busy := s.sameShot(t.ID, t.People[i].Name, j.State == jobQueued); raw != nil {
+				os.MkdirAll(dir, 0o700)
+				os.WriteFile(filepath.Join(dir, fmt.Sprintf("raw-%d.png", i)), raw, 0o600)
+				j.State = "raw"
+				continue
+			} else if busy {
+				j.State = "" // looked at again when the other card's job ends
+				continue
+			}
+		}
 		if j.State == "" {
 			if !t.Redo && !t.Test && s.sp.raw != nil && s.sp.raw.RawReady() == "" {
 				if data, ok, err := s.sp.raw.FindRaw(strings.TrimSpace(t.People[i].Name)); err == nil && ok {
@@ -1086,6 +1100,46 @@ func (s *Server) stepHeadshot(t *talk) (next, note string, stuck bool) {
 		return s.retry(t, err)
 	}
 	return "sheet", "", false
+}
+
+// sameShot looks for the same person's headshot job on another card. raw:
+// that card's finished cut-out (the newest, when several have one). busy:
+// another card's job for the person is on its way, so this one waits. A job
+// handed out, checked or waiting for Marek always goes first; of two jobs
+// still queued, the card higher on the list does. Dry tests are left out.
+func (s *Server) sameShot(id, name string, queued bool) (raw []byte, busy bool) {
+	s.sp.mu.Lock()
+	defer s.sp.mu.Unlock()
+	var newest time.Time
+	first := true // no queued card above this one yet
+	for _, o := range s.sp.st.Talks {
+		if o.ID == id {
+			first = false
+			continue
+		}
+		if o.Test || o.State == tSkipped {
+			continue
+		}
+		for k := range o.Shots {
+			if k >= len(o.People) || !sameName(o.People[k].Name, name) {
+				continue
+			}
+			switch o.Shots[k].State {
+			case "raw", "picked":
+				if raw == nil || o.Updated.After(newest) {
+					if d, err := os.ReadFile(filepath.Join(s.talkDir(o.ID), fmt.Sprintf("raw-%d.png", k))); err == nil && len(d) > 0 {
+						raw, newest = d, o.Updated
+					}
+				}
+			case jobQueued:
+				// this card not queued yet: the queued one leads
+				busy = busy || (inHeadshot(o) && (first || !queued))
+			case jobEditing, jobChecking, "needs":
+				busy = busy || inHeadshot(o) || o.State == tNeeds && o.Step == "headshot"
+			}
+		}
+	}
+	return raw, busy
 }
 
 // composeStopped: what the headshot step answers when the picture worker

@@ -896,3 +896,86 @@ func TestWaitingCardShowsTheReadyHeadshot(t *testing.T) {
 		t.Fatal("a done card still shows the ready headshot")
 	}
 }
+
+// The same person on five cards at once (a second fast track, an agent
+// sending five): one headshot job, and every card gets its cut-out.
+func TestSamePersonOnManyCardsIsOneHeadshotJob(t *testing.T) {
+	s, gh, _, _, _, _ := speakerWorld(t)
+	s.sp.mu.Lock()
+	for k := 0; k < 5; k++ {
+		id := fmt.Sprintf("dup%d", k)
+		os.MkdirAll(s.talkDir(id), 0o700)
+		os.WriteFile(filepath.Join(s.talkDir(id), "original-0"), []byte("original photo bytes"), 0o600)
+		s.sp.st.Talks = append(s.sp.st.Talks, &talk{ID: id, Source: "fasttrack", EventID: "sreday/2027-testville-q1", Brand: "sreday",
+			Title: fmt.Sprintf("Talk %d", k), People: []person{{Name: "Cy Placeholder"}}, State: tWaiting, NamesDone: true, At: s.now()})
+	}
+	s.sp.mu.Unlock()
+	s.runSteps()
+	s.runSteps()
+
+	tok := s.routineToken()
+	call := func(method, path string, body any) map[string]any {
+		b, _ := json.Marshal(body)
+		req := httptest.NewRequest(method, path, bytes.NewReader(b))
+		req.Header.Set("Authorization", "Bearer "+tok)
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, req)
+		var out map[string]any
+		json.Unmarshal(rec.Body.Bytes(), &out)
+		return out
+	}
+	jobs, _ := call("GET", "/api/shots/queue", nil)["jobs"].([]any)
+	if len(jobs) != 1 {
+		t.Fatalf("five cards of one person made %d headshot jobs, want 1", len(jobs))
+	}
+	s.runSteps() // the others still wait while the one is edited
+	if more, _ := call("GET", "/api/shots/queue", nil)["jobs"].([]any); len(more) != 0 {
+		t.Fatalf("%d more job(s) handed out while the first is edited", len(more))
+	}
+	job := jobs[0].(map[string]any)["job"].(string)
+	cut := pngBytes(t, testPerson(900, 1100))
+	files := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(cut) }))
+	defer files.Close()
+	picClient = files.Client()
+	defer func() { picClient = &http.Client{Timeout: 90 * time.Second} }()
+	call("POST", "/api/shots/"+job+"/edit", map[string]any{"urls": []string{files.URL + "/1.png", files.URL + "/2.png"}})
+	call("POST", "/api/shots/"+job+"/verdict", map[string]any{"pick": 0, "reasons": "fine"})
+	s.runSteps()
+	s.runSteps()
+
+	if gh.files["sreday/sreday"]["speakers/Cy Placeholder.png"] == nil {
+		t.Fatal("the headshot is not on the site")
+	}
+	if more, _ := call("GET", "/api/shots/queue", nil)["jobs"].([]any); len(more) != 0 {
+		t.Fatalf("%d job(s) after the headshot was made", len(more))
+	}
+	s.sp.mu.Lock()
+	defer s.sp.mu.Unlock()
+	for k := 0; k < 5; k++ {
+		if tk := s.talkByID(fmt.Sprintf("dup%d", k)); tk.State != tWaiting || !tk.HeadReady {
+			t.Errorf("card %d: state %s ready %v note %q", k, tk.State, tk.HeadReady, tk.Note)
+		}
+	}
+}
+
+// Two cards of one person that were both queued before this rule: the
+// lower one steps back.
+func TestTwoQueuedJobsOfOnePersonBecomeOne(t *testing.T) {
+	s, _, _, _, _, _ := speakerWorld(t)
+	s.sp.mu.Lock()
+	for k := 0; k < 2; k++ {
+		id := fmt.Sprintf("old%d", k)
+		os.MkdirAll(s.talkDir(id), 0o700)
+		os.WriteFile(filepath.Join(s.talkDir(id), "original-0"), []byte("original photo bytes"), 0o600)
+		s.sp.st.Talks = append(s.sp.st.Talks, &talk{ID: id, Source: "fasttrack", EventID: "sreday/2027-testville-q1", Brand: "sreday",
+			Title: "Talk", People: []person{{Name: "Cy Placeholder"}}, State: tWaiting, Auto: true, NamesDone: true, At: s.now(),
+			Shots: []shotJob{{State: jobQueued, Pick: -1}}})
+	}
+	s.sp.mu.Unlock()
+	s.runSteps()
+	s.sp.mu.Lock()
+	defer s.sp.mu.Unlock()
+	if a, b := s.talkByID("old0").Shots[0].State, s.talkByID("old1").Shots[0].State; a != jobQueued || b != "" {
+		t.Fatalf("jobs are %q and %q, want one queued and one waiting for it", a, b)
+	}
+}
