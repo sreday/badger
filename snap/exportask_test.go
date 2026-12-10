@@ -163,6 +163,8 @@ func TestExportEveryEdition(t *testing.T) {
 			{APIId: "old", Name: "SREday London 2023", StartAt: "2023-09-14T09:00:00Z"},
 			{APIId: "llm", Name: "LLMday London 2026 Q2", StartAt: "2026-05-14T09:00:00Z"},
 			{APIId: "nyc", Name: "SREday NYC 2026 Q2", StartAt: "2026-05-20T09:00:00Z"},
+			{APIId: "plat", Name: "PLATFORMday London 2027 Q2", StartAt: "2027-05-13T09:00:00Z"},
+			{APIId: "nyc25", Name: "SREday New York City 2025 Q1", StartAt: "2025-02-28T09:00:00Z"},
 		}, nil
 	}
 	s.getGuests = func(string, string) ([]luma.Guest, error) { return make([]luma.Guest, 9), nil }
@@ -170,9 +172,12 @@ func TestExportEveryEdition(t *testing.T) {
 		"anonymized list for Acme from all SREday London events":       "next last old",
 		"anonymized list for Acme from past SREday London conferences": "last old",
 		"SREday London": "next",
+		// Two cities, two brands: every edition of both (2026-12-10: NYC was left out)
+		"Acme thread: create a list for SREday and PLATFORMday, all events in NYC and London": "plat next last nyc nyc25 old",
+		"SREday NYC and London": "next nyc",
 	} {
 		for round := 1; round <= 2; round++ {
-			if round == 2 && asked == "SREday London" {
+			if round == 2 && (asked == "SREday London" || asked == "SREday NYC and London") {
 				continue
 			}
 			es, err := s.exportEvents(asked, round)

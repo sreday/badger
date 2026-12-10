@@ -41,6 +41,7 @@ var (
 		{"sreday", "sreday"}, {"llmday", "llmday"}, {"platformday", "platformday"},
 		{"pec", "prompt engineering"}, {"pec", "pec"},
 	}
+	exPunct   = regexp.MustCompile(`[,;:.!?()/&+]`)
 	exNoise   = regexp.MustCompile(`(?i)\b(sre ?day|llm ?day|platform ?day|prompt engineering conference|pec|conference|q[1-4]|the|edition)\b|[+\-–—:,|()]`)
 	cityAlias = map[string]string{"new york": "nyc", "new york city": "nyc", "ny": "nyc", "sf": "san francisco", "bay area": "san francisco", "tlv": "tel aviv"}
 )
@@ -164,20 +165,37 @@ func (s *Server) exportEvents(asked string, round int) ([]exEvent, error) {
 			near = append(near, e)
 		}
 	}
-	// The city is whichever event city the words name ("Send them the London
-	// audience" is London), so a loosely worded ask still finds its event.
+	// The cities are every event city the words name ("Send them the London
+	// audience" is London; "all events in NYC and London" is both), so a
+	// loosely worded ask still finds its events and an ask for two cities
+	// never comes back with one (2026-12-10: a list that
+	// named NYC and London came back with London alone).
 	brands, _, year := exParse(asked)
 	low := " " + strings.ToLower(exSpaces.ReplaceAllString(asked, " ")) + " "
+	low = exPunct.ReplaceAllString(low, " ")
 	for from, to := range cityAlias {
 		low = strings.ReplaceAll(low, " "+from+" ", " "+to+" ")
 	}
-	city := ""
+	named := map[string]bool{}
 	for _, e := range near {
-		if len(e.City) > len(city) && strings.Contains(low, e.City) {
-			city = e.City
+		if e.City != "" && strings.Contains(low, " "+e.City+" ") {
+			named[e.City] = true
 		}
 	}
-	if city == "" && len(brands) == 0 {
+	var cities []string // "san francisco" named, "francisco" isn't a city of its own
+	for c := range named {
+		inner := false
+		for o := range named {
+			if o != c && strings.Contains(" "+o+" ", " "+c+" ") {
+				inner = true
+			}
+		}
+		if !inner {
+			cities = append(cities, c)
+		}
+	}
+	sort.Strings(cities)
+	if len(cities) == 0 && len(brands) == 0 {
 		return nil, fmt.Errorf("can't tell which event %q means", asked)
 	}
 	pick := func(f func(exEvent) bool) []exEvent {
@@ -189,7 +207,14 @@ func (s *Server) exportEvents(asked string, round int) ([]exEvent, error) {
 		}
 		return out
 	}
-	inCity := func(e exEvent) bool { return city != "" && e.City == city }
+	inCity := func(e exEvent) bool {
+		for _, c := range cities {
+			if e.City == c {
+				return true
+			}
+		}
+		return false
+	}
 	inBrand := func(e exEvent) bool { return len(brands) == 0 || sameBrand(e.Brands, brands) }
 	exact := pick(func(e exEvent) bool { return inCity(e) && inBrand(e) && (year == "" || e.Year == year) })
 	if len(exact) == 0 {
@@ -207,10 +232,38 @@ func (s *Server) exportEvents(asked string, round int) ([]exEvent, error) {
 	if every || past {
 		return exact, nil // exactly these, in every round
 	}
-	first := exact[:1]
-	if g, err := s.eventGuests(exact[0].ID); err == nil && len(g) < rc.Thin && len(exact) > 1 {
-		first = exact[:2]
+	// Round 1: the latest edition of each city and brand asked for (one
+	// when the ask names one), and the one before it when the latest is thin.
+	groupOf := func(e exEvent) string {
+		g := ""
+		if len(cities) > 1 {
+			g = e.City
+		}
+		if len(brands) > 1 {
+			for _, b := range brands {
+				if sameBrand(e.Brands, []string{b}) {
+					return g + "|" + b
+				}
+			}
+		}
+		return g
 	}
+	var first []exEvent
+	latest, seen := map[string]string{}, map[string]int{}
+	for _, e := range exact {
+		g := groupOf(e)
+		seen[g]++
+		switch seen[g] {
+		case 1:
+			first, latest[g] = append(first, e), e.ID
+		case 2:
+			if guests, err := s.eventGuests(latest[g]); err == nil && len(guests) < rc.Thin {
+				first = append(first, e)
+			}
+		}
+	}
+	// keep them newest first, as Luma lists them
+	sort.SliceStable(first, func(i, j int) bool { return first[i].Start.After(first[j].Start) })
 	if round <= 1 {
 		return first, nil
 	}
@@ -219,6 +272,10 @@ func (s *Server) exportEvents(asked string, round int) ([]exEvent, error) {
 	for _, e := range out {
 		have[e.ID] = true
 	}
+	most := rc.Wide
+	if n := len(cities); n > 1 {
+		most *= n // each city asked for gets its own room
+	}
 	wider := map[string]func(exEvent) bool{"city": inCity, "brand": func(e exEvent) bool { return len(brands) > 0 && sameBrand(e.Brands, brands) }}
 	for _, key := range rc.Wider {
 		f, ok := wider[key]
@@ -226,7 +283,7 @@ func (s *Server) exportEvents(asked string, round int) ([]exEvent, error) {
 			continue
 		}
 		for _, e := range pick(f) {
-			if !have[e.ID] && len(out) < rc.Wide {
+			if !have[e.ID] && len(out) < most {
 				have[e.ID] = true
 				out = append(out, e)
 			}
