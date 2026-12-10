@@ -708,6 +708,7 @@
     /* Exports: the private links to the anonymized lists (export.go) */
     .drop.exports summary .n { margin-left: 7px; font-size: .72rem; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: rgba(var(--accent-rgb),.14); color: var(--accent); }
     .drop.exports .menu { width: min(520px, 92vw); }
+    .drop.plays .exbtns form { margin: 0; }
     .menu form.exask { margin-bottom: 4px; }
     .menu form.exask.sending button { opacity: .6; pointer-events: none; }
     .menu form.exask .exmsg { flex-basis: 100%; }
@@ -1003,6 +1004,21 @@
                     <span class="res">{{when .At}} · {{.Steps}}{{if .SiteURL}} · <a href="{{.SiteURL}}" target="_blank" rel="noopener">The change</a>{{end}} · <a href="{{.Gmail}}" target="_blank" rel="noopener">Open in Gmail</a></span>
                     {{if .Note}}<span class="res">{{.Note}}</span>{{end}}</div>
                 </div>{{end}}</div>{{else}}<div class="sub">Nothing yet. What Snap fixes by itself is listed here, with what it changed.</div>{{end}}
+            </div>
+        </details>
+        <details class="drop exports plays">
+            <summary class="pillbtn">Plays{{with .Plays}}<span class="n">{{len .}}</span>{{end}}</summary>
+            <div class="menu glass">
+                <h2>Plays: outreach the calendar calls for</h2>
+                {{if .Plays}}<div class="exlist">{{range .Plays}}
+                <div class="ex">
+                    <div class="ext"><b>{{.Title}}</b> · until {{.Until}}
+                    <span class="res">{{.Why}}</span>
+                    <span class="res">{{.Events}}</span>
+                    <span class="res">{{.Progress}}{{if .Asked}} · {{.Asked}}{{end}}</span>
+                    {{if .Next}}<span class="res">{{.Next}}</span>{{end}}</div>
+                    <div class="exbtns">{{if and .N $.CanDraft}}<form method="post" action="{{$.Base}}/admin/play/{{.ID}}/draft"><button class="ghost btn">Draft the next {{.N}}</button></form>{{end}}<form method="post" action="{{$.Base}}/admin/play/{{.ID}}/later"><button class="ghost btn">Later</button></form><form method="post" action="{{$.Base}}/admin/play/{{.ID}}/done"><button class="ghost btn">Done</button></form></div>
+                </div>{{end}}</div>{{else}}<div class="sub">Nothing is due. Snap proposes outreach to past sponsors and open leads when a new event is announced, when a quarter closes and when the year's budgets are planned.</div>{{end}}
             </div>
         </details>
         <details class="drop exports">

@@ -211,6 +211,7 @@ type Server struct {
 	outbox       outbox                                                  // the gate for mail Snap sends by itself (outbox.go)
 	mail         mailLog                                                 // every automated mail, whoever sent it (maillog.go)
 	listSponsors func(repos []string) (map[string][]sites.Sponsor, error) // tests replace the event pages
+	plays        plays                                                    // outreach the calendar calls for (plays.go)
 }
 
 func New(cfg Config) (*Server, error) {
@@ -314,6 +315,7 @@ func New(cfg Config) (*Server, error) {
 	s.loadTuning()
 	s.loadTook()
 	s.loadExports()
+	s.loadPlays()
 	s.rereadFlagged("2026-11-13-hot") // three tabs, fresh mail flagged at once
 	setMine(cfg.Account, cfg.TeamDomains)
 	s.recheckRecent("2026-11-13-forms") // form leads and Mark's other addresses
@@ -479,6 +481,7 @@ func (s *Server) Sync(ctx context.Context) RunInfo {
 	s.mu.Unlock()
 	os.WriteFile(filepath.Join(s.dir, "runs.json"), data, 0o600)
 	s.spawn("snap: fixes", s.retryFixes) // fixes that wait for the website
+	s.playsTick(s.now())                 // what the calendar calls for (plays.go)
 	return run
 }
 
@@ -1017,6 +1020,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /admin/thread/{id}/export", s.requireAdmin(s.handleExport))
 	mux.HandleFunc("POST /admin/export/ask", s.requireAdmin(s.handleExportAsk)) // the Exports menu's line (exportask.go)
 	mux.HandleFunc("POST /admin/export/{id}/kill", s.requireAdmin(s.handleExportKill))
+	mux.HandleFunc("POST /admin/play/{id}/{what}", s.requireAdmin(s.handlePlay)) // the Plays menu (plays.go)
 	mux.HandleFunc("POST /admin/fixes", s.requireAdmin(s.handleFixToggle))
 	mux.HandleFunc("POST /admin/outbox", s.requireAdmin(s.handleOutboxToggle))
 	mux.HandleFunc("GET /linkhealth", s.handleLinkHealth) // counts only, for the uptime check (export.go)
@@ -1325,6 +1329,7 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		"CanExport":  s.CanExport(),
 		"Exports":    s.exportRows(now),
 		"ExportAsks": s.exportAsks(now),
+		"Plays":      s.playRows(now),
 		"Full":       s.activeDrafts(now) >= maxDrafts, // three drafts in the making: every wheel spins, no options (draft.go)
 		"Tune":       s.tuneView(),
 		"Promises":   s.callPromises(all, now),

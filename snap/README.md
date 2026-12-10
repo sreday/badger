@@ -93,6 +93,24 @@ A hold is final: the draft stays in Gmail for Mark. Every send, hold and refusal
 
 `GET /snap/linkhealth` answers "n of n live links answer" (503 when they differ), in counts only, for the uptime check; a list page carries `data-rows` so the deploy's link check can tell a list from an empty page.
 
+## Plays: outreach the calendar calls for (`plays.go`)
+
+Everything above starts with a mail that arrived. A play starts with the calendar (Marek 2026-12-09: "propose to send the conferences to past sponsors when new ones are announced, when a quarter comes to an end and especially when a year is closing and people plan budget for the next year"). The **Plays** menu in the header lists what is due, with a count on its pill:
+
+| Play | Opens | Closes | Offers |
+|---|---|---|---|
+| A new event is announced | when an event folder Snap has not seen appears on a site | 30 days later | that event |
+| The quarter is closing | 21 days before the next quarter starts (the first quarter's: 1 January) | 14 days into it | that quarter's events |
+| Budgets are being written | 1 October | 1 December | next year's events |
+| The year is closing | 1 December | 1 January | next year's events |
+| New budgets are live | 5 January | 1 February | this year's events |
+
+Snap only proposes. **Draft the next 10** hands ten companies to Claude as one many-drafts job (one draft per company, never sent); **Later** hides the play for a week; **Done** closes it. A play with no upcoming event to offer is not shown.
+
+Who is written to, past sponsors first: the book (`DATA_DIR/snap/book.json`: `{"companies": [{"name", "domain", "kind": "sponsor" or "lead", "events", "note", "skip"}]}`, companies that sponsored or that talked and never bought), then Snap's own sponsor cards that are still open. A company waits when mail went either way with its people in the last three weeks, and the drafter skips one that already has a draft, a deal under way or no working address. The book is private and lives on the server only, like `sales.md`: never commit it. `plays.json` keeps the plays, who was handed out and the event folders already seen (the first look after a deploy proposes nothing for events already on the sites).
+
+**Hot is for winning.** A low-priority thread is never on the Hot plate, however fresh; Claude is told that mail which only needs an answer (an invoice status, expenses, paperwork) is low.
+
 ## Setup
 
 1. **Gmail API** on the Google Cloud project `sreday-badger-scan`. Enabled on 2026-11-11.
@@ -117,6 +135,7 @@ A hold is final: the draft stays in Gmail for Mark. Every send, hold and refusal
 - `runs.json` holds the last 20 Gmail reads, and `claude.json` the routine's last visit.
 - `jobs.json` is the draft-job ledger; `outbox.json`, `outbox.jsonl` and `sponsors.json` belong to the gate for automatic sends (see above).
 - `mail.jsonl`, `mailflows.json` and `mailkey` are the mail log; `dueledger.json`, `checkins.jsonl`, `triggers.json` and `mailacks.json` are what was due, the check-ins, Snap's job starts and handled alerts (see above).
+- `plays.json` and `book.json` belong to the Plays menu (see above); the book is private.
 - `token` is the routine's bearer token; `google.json` and `secret` are Snap's Google connection.
 
 ## Learning from Marek's picks (`tuning.go`)
