@@ -34,6 +34,8 @@ type exportRecipe struct {
 		Ready string `json:"ready"` // on the card: the page is made
 		Short string `json:"short"` // no page: under the bar
 		Few   string `json:"few"`   // no page: too few people
+		Above string `json:"above"` // after "ready": the score reaches the offer mark
+		Below string `json:"below"` // after "ready": it does not
 	} `json:"notes"`
 	// Marks: the names of the sets of labels the routine sends back.
 	Marks struct {
@@ -41,7 +43,8 @@ type exportRecipe struct {
 		Drop  string `json:"drop"`  // titles that may be left out
 		Hide  string `json:"hide"`  // companies that are never shown
 	} `json:"marks"`
-	Bar    int `json:"bar"`    // the score a list needs, percent
+	Bar    int `json:"bar"`    // the score people are left out for, percent
+	Offer  int `json:"offer"`  // the score from which a list is worth offering unasked, percent
 	People int `json:"people"` // the people a list needs
 	Rounds int `json:"rounds"` // how many times events are picked
 	Thin   int `json:"thin"`   // under this many registrations an event gets company
@@ -126,6 +129,28 @@ func (s *Server) recipe() *exportRecipe {
 	}
 	recipes.byPath[path] = recipeEntry{at: st.ModTime(), recipe: r}
 	return r
+}
+
+// verdict is the fit check in words, for Mark: how the score stands against
+// the mark from which a list is worth offering. "" without such a mark.
+func (r *exportRecipe) verdict(vals ...any) string {
+	if r.Offer <= 0 {
+		return ""
+	}
+	score := 0
+	for i := 0; i+1 < len(vals); i += 2 {
+		if vals[i] == "score" {
+			score, _ = vals[i+1].(int)
+		}
+	}
+	text, def := r.Notes.Above, "Fit check: at or above the mark for offering a list."
+	if score < r.Offer {
+		text, def = r.Notes.Below, "Fit check: below the mark for offering a list. It was asked for, so it is there: read it before you send."
+	}
+	if text == "" {
+		text = def
+	}
+	return " " + fill(text, append(vals, "offer", r.Offer)...)
 }
 
 // fill puts values into a recipe text: fill("for {sponsor}", "sponsor", "Acme").

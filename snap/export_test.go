@@ -36,9 +36,9 @@ const testRecipe = `{
 	"instructions": "\nTEST RECIPE: clean the lists and mark them.",
 	"ask": "List for {sponsor} about {subject} ({thread}).",
 	"drafter": "PAGE for {sponsor}: {link}\n",
-	"notes": {"ready": "List ready for {sponsor}: {titles} titles, {companies} companies, {score} of 100.", "short": "No list for {sponsor}: {score} under {bar}.", "few": "No list: {people} people."},
+	"notes": {"ready": "List ready for {sponsor}: {titles} titles, {companies} companies, {score} of 100.", "short": "No list for {sponsor}: {score} under {bar}.", "few": "No list: {people} people.", "above": "Check: {score} reaches {offer}.", "below": "Check: {score} is under {offer}."},
 	"marks": {"count": "good", "drop": "spare", "hide": "never"},
-	"bar": 50, "people": 10, "rounds": 2, "thin": 5, "wide": 3, "back_months": 24, "ahead_months": 24,
+	"bar": 50, "offer": 70, "people": 10, "rounds": 2, "thin": 5, "wide": 3, "back_months": 24, "ahead_months": 24,
 	"wider": ["city", "brand"],
 	"drop_titles": "(?i)^pupil$",
 	"drop_companies": "(?i)^none$"
@@ -198,7 +198,7 @@ func TestExportFlow(t *testing.T) {
 	if rec := call(t, h, "GET", "/abcdefghjk", "", ""); rec.Code != 404 {
 		t.Fatalf("a wrong secret: %d", rec.Code)
 	}
-	if body := call(t, h, "GET", "/?view=sponsors&t=acme", "pw", "").Body.String(); !strings.Contains(body, "List ready for Acme: 2 titles, 1 companies, 60 of 100.") || !strings.Contains(body, "Kill now") {
+	if body := call(t, h, "GET", "/?view=sponsors&t=acme", "pw", "").Body.String(); !strings.Contains(body, "List ready for Acme: 2 titles, 1 companies, 60 of 100. Check: 60 is under 70.") || !strings.Contains(body, "Kill now") {
 		t.Fatalf("the card or the Exports menu doesn't show the list: note=%v kill=%v acme=%v", strings.Contains(body, "List ready"), strings.Contains(body, "Kill now"), strings.Contains(body, "Acme x SREday"))
 	}
 	// Asked for again from the same conferences: the same page, updated.

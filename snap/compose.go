@@ -203,7 +203,14 @@ func (s *Server) handleCompose(w http.ResponseWriter, r *http.Request) {
 	if len(brief) > 4000 {
 		brief = brief[:4000]
 	}
-	if asksForList(brief) && s.CanExport() { // the list first, then the reply with its link (exportask.go)
+	// "Include a list" next to the button (2026-12-10): the same as asking
+	// for the list in words.
+	tick := r.FormValue("list") == "1"
+	if tick && !s.CanExport() {
+		http.Error(w, "Anonymized lists need the Luma key, the quick-question routine and the recipe on the server", http.StatusServiceUnavailable)
+		return
+	}
+	if (tick || asksForList(brief)) && s.CanExport() { // the list first, then the reply with its link (exportask.go)
 		if err := s.composeList(brief); err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
@@ -359,6 +366,7 @@ type LogRow struct {
 	Why              string // why there is no draft, when Snap knows
 	Result           string // the draft's subject and recipient
 	Link             string
+	Note             string     // the list built for this draft and its fit check
 	Drafts           []LogDraft // a request that came back as several drafts: each one
 	More             bool       // ...and more may still come
 }
@@ -409,8 +417,12 @@ func (s *Server) logRows(now time.Time) []LogRow {
 		if what == "" {
 			what = t.Subject
 		}
-		out = append(out, LogRow{At: t.DraftAsked, Brief: "Reply: " + what, Working: t.Drafting(now), Missing: !t.HasDraft && !t.Drafting(now),
-			Result: t.Subject, Link: "https://mail.google.com/mail/u/?authuser=" + s.cfg.Account + "#all/" + t.ID})
+		row := LogRow{At: t.DraftAsked, Brief: "Reply: " + what, Working: t.Drafting(now), Missing: !t.HasDraft && !t.Drafting(now),
+			Result: t.Subject, Link: "https://mail.google.com/mail/u/?authuser=" + s.cfg.Account + "#all/" + t.ID}
+		if j := t.Export; j.Status == "done" && !t.DraftAsked.Before(j.At) && t.DraftAsked.Sub(j.At) < time.Hour {
+			row.Note = j.Note // the reply carries this list
+		}
+		out = append(out, row)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].At.After(out[j].At) })
 	return out

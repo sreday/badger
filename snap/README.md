@@ -162,10 +162,12 @@ When a sponsor or prospect asks who attends, Claude offers "Send them the anonym
 
 1. reads the registrations of the event they asked about from Luma (`LUMA_API_KEY`, Snout's), keeping only each person's job title and company;
 2. has the quick-question routine clean them up (`GET /snap/api/qa`, the item with `"mode": "export"`): generalized titles and proper company names. Claude only ever gets two unrelated lists, never who holds which title;
-3. decides by the recipe whether there is a list to show, and says so on the card when there is not;
+3. checks by the recipe how well that audience fits them and says so on the card. A list that was asked for always goes out, whatever the check says (Marek 2026-12-10: the check is there to inform him, not to hold a list back); only an audience too small to be anonymous gets no page;
 4. puts the two A to Z lists on a private page, `scan.sreday.com/snap/<10 characters>`, with CSV downloads, and has Claude draft the reply with the link.
 
 The Exports menu lists the links: copy, open, kill. A link works for six months; a killed or expired page says the list is no longer available and its lists are deleted from the server. Everything is on the server (`exports.json`, and the clean-up Claude already did in `export-titles.json` and `export-companies.json`), so nothing depends on the machine that deployed it.
+
+**Include a list.** The box next to "Draft with Claude" asks for the list without the words: Snap finds the conversation the request is about, builds the list, and the draft carries its link. The fit check is on the card and under the draft's line in the Log.
 
 The same list starts when Marek asks for it in his own words (`exportask.go`): in "Draft with Claude" ("send Acme the anonymized list for SREday London"), in a card's Other, or with a reply option that promises the list. Snap finds the conversation by the company or person named, builds the list first and then drafts the reply with the link; his words also reach the routine that cleans the list. When the words fit no conversation, or two companies, it asks who the list is for. The drafter itself never builds or attaches a list.
 

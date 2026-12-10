@@ -753,15 +753,21 @@ func (s *Server) finishExport(id string, force bool) error {
 				return nil
 			}
 		}
-		note := fill(rc.Notes.Short, vals...)
+		// A list is only ever built because somebody asked for it (the
+		// sponsor, or Mark with the box or in words), so the score no
+		// longer holds it back (Marek 2026-12-10: "I want to provide the
+		// list ... perform checks for fitness, so I feel empowered by the
+		// tool, rather than sabotaged"). It goes out and the note says
+		// how it fits. Too few people is different: such a list is not
+		// anonymous, and stays unbuilt.
 		if res.people < rc.People {
-			note = fill(rc.Notes.Few, vals...)
+			note := fill(rc.Notes.Few, vals...)
+			if note == "" {
+				note = "No list yet for " + j.Sponsor + "."
+			}
+			s.store.Update(id, func(t *Thread) { t.Export.Status, t.Export.Note = "nofit", note })
+			return nil
 		}
-		if note == "" {
-			note = "No list yet for " + j.Sponsor + "."
-		}
-		s.store.Update(id, func(t *Thread) { t.Export.Status, t.Export.Note = "nofit", note })
-		return nil
 	}
 	if len(res.titles) == 0 {
 		return fmt.Errorf("nothing left to show")
@@ -795,6 +801,7 @@ func (s *Server) finishExport(id string, force bool) error {
 	if note == "" {
 		note = "List ready for " + j.Sponsor + "."
 	}
+	note += rc.verdict(vals...)
 	if gaps := s.exportGaps(j.Asked, j.Events); len(gaps) > 0 {
 		note += " Nothing on Luma yet for " + strings.Join(gaps, ", ") + "."
 	}

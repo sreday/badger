@@ -148,6 +148,34 @@ func TestComposeBuildsTheList(t *testing.T) {
 	if len(liveJobs(s, "reply")) != 1 || len(liveJobs(s, "compose")) != 0 || len(fired) != 2 {
 		t.Fatalf("jobs: %+v", s.allJobs())
 	}
+
+	// The "Include a list" box: words that never mention a list start one
+	// all the same, and a list that fits badly still goes out, with the
+	// fit check on the card.
+	if page := call(t, h, "GET", "/", "pw", "").Body.String(); !strings.Contains(page, `name="list" value="1"`) || !strings.Contains(page, "Include a list") {
+		t.Fatal("the box is not next to Draft with Claude")
+	}
+	if c := call(t, h, "POST", "/admin/compose", "pw", "list=1&brief=follow+up+with+Initech").Code; c >= 400 {
+		t.Fatalf("compose with the box ticked: %d", c)
+	}
+	if v := next(); !strings.Contains(v, exportMarker) || strings.Contains(v, composeMarker) {
+		t.Fatalf("the box did not start the list: %q", v)
+	}
+	json.Unmarshal(call(t, h, "GET", "/api/qa", bearer, "").Body.Bytes(), &queue)
+	if len(queue.Questions) != 1 {
+		t.Fatalf("queue: %+v", queue.Questions)
+	}
+	call(t, h, "POST", "/api/qa", bearer, `{"answers":[{"id":"`+queue.Questions[0].ID+`","answer":"Done.","good":[]}]}`)
+	two, _ := s.store.Get("two")
+	if l, ok := s.threadExport(two); !ok || l.Fit != 0 || !strings.Contains(two.Export.Note, "Check: 0 is under 70.") {
+		t.Fatalf("a list that was asked for and fits badly: %+v", two.Export)
+	}
+	if v := next(); !strings.Contains(v, "https://scan.example/snap/") || !strings.Contains(v, "follow up with Initech") {
+		t.Fatalf("the reply's brief: %q", v)
+	}
+	if c := call(t, h, "POST", "/admin/compose", "pw", "list=1&brief=write+to+everybody+we+met+in+Lisbon").Code; c != http.StatusConflict {
+		t.Fatalf("the box with nobody Snap knows: %d", c)
+	}
 }
 
 func TestExportEveryEdition(t *testing.T) {

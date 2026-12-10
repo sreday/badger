@@ -4,6 +4,7 @@
 {{if .CanDraft}}<form class="compose glass" method="post" action="{{.Base}}/admin/compose">
     <span class="inwrap"><input id="brief" name="brief" maxlength="4000" aria-label="Draft something new with Claude" autocomplete="off" enterkeyhint="send" required><span class="hint" aria-hidden="true">Draft something new, e.g. <span class="ex">find the ClickHouse sponsorship thread and follow up with them</span></span></span>
     <button class="claudebtn">Draft with Claude</button>
+    {{if .CanExport}}<label class="listtick" title="Their anonymized audience list is built first and the draft carries its link. The fit check shows on the card and in the Log."><input type="checkbox" name="list" value="1"><span>Include a list</span></label>{{end}}
     <span class="cerr" role="alert" hidden></span>
 </form>{{end}}
 <form method="get" action="{{.Base}}/" class="bar{{if and (eq .View "hot") (not .Q)}} hotview{{end}}">

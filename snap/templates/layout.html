@@ -127,6 +127,12 @@
                  color: #fff; background: #d97757; border: 1px solid #d97757; transition: background .2s, border-color .2s; }
     .claudebtn:hover { background: #e3906f; border-color: #e3906f; }
     .compose.sending .claudebtn { opacity: .6; pointer-events: none; }
+    /* "Include a list": the card's tick box, next to the button. */
+    .compose .listtick { flex: none; display: flex; align-items: center; gap: 8px; padding: 0 16px 0 2px; font-size: .82rem; font-weight: 700; color: var(--muted); cursor: pointer; white-space: nowrap; text-transform: none; letter-spacing: 0; user-select: none; -webkit-user-select: none; }
+    .compose .listtick:has(input:checked) { color: var(--ink); }
+    .compose .listtick input { appearance: none; -webkit-appearance: none; flex: none; min-width: 0; width: 20px; height: 20px; padding: 0; border-radius: 6px; border: 2px solid rgba(20,28,37,.25); background: #fff; cursor: pointer; position: relative; }
+    .compose .listtick input:checked { background: #16a34a; border-color: #16a34a; }
+    .compose .listtick input:checked::after { content: "✓"; position: absolute; inset: 0; color: #fff; font-size: 13px; font-weight: 800; line-height: 16px; text-align: center; }
     .compose .cerr { flex-basis: 100%; color: #b42318; font-size: .85rem; font-weight: 600; padding: 0 0 6px 0; }
     /* The navbar's Log: Claude's drafts of the last 7 days. */
     .drop.log .menu, .drop.fixed .menu { width: 520px; max-height: min(70vh, 560px); overflow-y: auto; }
@@ -824,7 +830,10 @@
         .compose .inwrap { min-width: 0; flex-basis: 100%; }
         .compose .hint { font-size: 16px; }
         .compose .claudebtn { min-height: 44px; margin: 0 0 2px auto; }
-        .compose:not(.typed):not(:focus-within) .claudebtn { display: none; }
+        .compose:not(.typed):not(:focus-within) .claudebtn, .compose:not(.typed):not(:focus-within) .listtick { display: none; }
+        .compose .listtick { order: 1; min-height: 44px; padding: 0 8px 0 0; margin: 0 0 2px; }
+        .compose .claudebtn { order: 2; }
+        .compose .cerr { order: 3; }
         .stickybar .bar { gap: 10px; margin-bottom: 14px; }
         .bar .viewseg { display: flex; width: 100%; }
         .bar .viewseg a { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 6px; font-size: .875rem; }
@@ -976,6 +985,7 @@
                     <span class="dot"></span>
                     <div class="cjt"><span class="brief">{{.Brief}}</span>
                     <span class="res">{{when .At}} · {{if .Working}}Claude is on it…{{else if .Missing}}{{if .Why}}{{.Why}}{{else}}No draft came back, check the run on claude.ai/code{{end}}{{else if .Drafts}}{{len .Drafts}} drafts ready{{if .More}}, more may follow{{end}}{{else}}Draft ready{{if .Result}}: {{.Result}}{{end}}{{if .More}}, more may follow{{end}} · <a href="{{.Link}}" target="_blank" rel="noopener">Open in Gmail</a>{{end}}</span>
+                    {{if .Note}}<span class="res">{{.Note}}</span>{{end}}
                     {{range .Drafts}}<span class="res">{{.Result}} · <a href="{{.Link}}" target="_blank" rel="noopener">Open in Gmail</a></span>{{end}}</div>
                 </div>{{end}}</div>{{else}}<div class="sub">Nothing yet. Drafts you ask Claude for show up here for a week.</div>{{end}}
                 </div>
@@ -1692,6 +1702,7 @@ setInterval(function () { document.querySelectorAll('.wheel .o3.other').forEach(
             .then(function (r) { if (!r.ok) return r.text().then(function (t) { throw new Error(t || 'Not sent, try again'); }); })
             .then(function () {
                 input.value = ''; f.classList.remove('typed');
+                var tick = f.querySelector('.listtick input'); if (tick) tick.checked = false;
                 if (window.snapActivity) window.snapActivity();
                 if (typeof load === 'function' && document.getElementById('results')) load(location.pathname + location.search, false);
             })
