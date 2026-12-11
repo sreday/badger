@@ -499,8 +499,14 @@ func (s *Server) finishCutFiles(tid string, i int, files []string, smooth bool) 
 		return s.cutsDone(tid, i, 0, 0)
 	}
 	circle, _ := s.circleFile("sreday")
+	front := false
+	s.sp.mu.Lock()
+	if t := s.talkByID(tid); t != nil {
+		front = i == 0 && len(t.People) == 2
+	}
+	s.sp.mu.Unlock()
 	var out cutsOut
-	err := s.pic(tid, "snort.cuts", cutsArgs{Dir: s.talkDir(tid), I: i, Srcs: files, Circle: circle, Smooth: smooth}, &out)
+	err := s.pic(tid, "snort.cuts", cutsArgs{Dir: s.talkDir(tid), I: i, Srcs: files, Circle: circle, Smooth: smooth, Front: front}, &out)
 	var crash *picjob.Crash
 	switch {
 	case errors.As(err, &crash):

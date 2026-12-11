@@ -1114,6 +1114,20 @@ func (s *Server) stepHeadshot(t *talk) (next, note string, stuck bool) {
 		if next, note, stuck, stop := composeStopped(err); stop {
 			return next, note, stuck
 		}
+		if err.Error() == errDuoCut {
+			// Never ship it (Marek 2026-12-11): both people get a new pair.
+			// Tries goes up, so the job keeps its image budget (freshJobLocked)
+			// and a third bad round ends in Needs you as usual.
+			for i := range t.Shots {
+				os.Remove(filepath.Join(dir, fmt.Sprintf("raw-%d.png", i)))
+				t.Shots[i].State, t.Shots[i].Pick = jobQueued, -1
+				t.Shots[i].Tries++
+				if t.Shots[i].Tries >= maxTries {
+					t.Shots[i].State, t.Shots[i].Reasons = "needs", errDuoCut
+				}
+			}
+			return "", errDuoCut, false
+		}
 		return s.retry(t, err)
 	}
 	return "sheet", "", false

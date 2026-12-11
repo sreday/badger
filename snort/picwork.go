@@ -117,6 +117,7 @@ type cutsArgs struct {
 	Srcs   []string `json:"srcs"`   // the cut-outs, in order
 	Circle string   `json:"circle"` // the SREday circle ("" = none: no headshots, only cut-outs)
 	Smooth bool     `json:"smooth"`
+	Front  bool     `json:"front,omitempty"` // the first-named person of a duo: must also fit the duo's front place
 }
 
 type cutsOut struct {
@@ -146,7 +147,7 @@ func makeCuts(a cutsArgs) cutsOut {
 		writePNG(filepath.Join(a.Dir, fmt.Sprintf("c-%d-%d.png", a.I, out.N)), cut.toNRGBA())
 		if c != nil {
 			hs, ok := composeHeadshot(c, []*fimg{cut})
-			if ok && lastShort {
+			if ok && (lastShort || a.Front && !duoFrontFits(c, cut)) {
 				out.Short++
 				continue // the torso ends above the circle's bottom: not usable
 			}
@@ -180,6 +181,10 @@ var errRawMissing = errors.New("A raw cut-out is missing.")
 
 const errOutline = "Snort could not read the outline of a cut-out."
 
+// errDuoCut: the duo put together shows where a picture ends (a torso cut
+// flat above the circle, a shoulder cut straight): new creations are made.
+const errDuoCut = "In the duo a cut torso or shoulder shows inside the circle: new pictures are being made."
+
 func makeComposed(a composeArgs) (composeOut, error) {
 	var cuts []*fimg
 	for _, p := range a.Raws {
@@ -199,6 +204,10 @@ func makeComposed(a composeArgs) (composeOut, error) {
 		img, ok := composeHeadshot(c, cuts)
 		if !ok {
 			out.Errs[k] = errOutline
+			continue
+		}
+		if len(cuts) == 2 && lastShort {
+			out.Errs[k] = errDuoCut
 			continue
 		}
 		if err := writePNG(b.Out, img); err != nil {

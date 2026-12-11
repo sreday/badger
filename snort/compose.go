@@ -579,8 +579,12 @@ func medianOf(v []float64, k curve) float64 {
 // composeHeadshot puts one or more cut-outs (in name order) on the circle.
 // It returns false when a silhouette can't be read.
 func composeHeadshot(c *circle, people []*fimg) (*image.NRGBA, bool) {
-	slots := slotsFor(len(people))
-	if slots == nil {
+	return composeOn(c, people, slotsFor(len(people)), len(people) == 1)
+}
+
+// composeOn is composeHeadshot on the given slots; fit runs fitHair (solos).
+func composeOn(c *circle, people []*fimg, slots []slot, fit bool) (*image.NRGBA, bool) {
+	if slots == nil || len(slots) != len(people) {
 		return nil, false
 	}
 	P := newF(hsSize, hsSize) // all people, placed
@@ -621,7 +625,7 @@ func composeHeadshot(c *circle, people []*fimg) (*image.NRGBA, bool) {
 			k, dx, dy = duo[i].k, duo[i].dx, duo[i].dy
 		}
 		pl[i] = placement{k, dx, dy}
-		if len(people) == 1 { // duos keep their measured layout (heads sit near the circle's edges)
+		if fit { // duos keep their measured layout (heads sit near the circle's edges)
 			pl[i] = fitHair(cut, c, pl[i])
 		}
 	}
@@ -630,6 +634,7 @@ func composeHeadshot(c *circle, people []*fimg) (*image.NRGBA, bool) {
 	if duoOK && pl[1].k > duo[1].k*pl[0].k/duo[0].k {
 		pl[1] = scaleAround(people[1], pl[1], duo[1].k*pl[0].k/duo[0].k/pl[1].k)
 	}
+	var layers []layer
 	for _, i := range order {
 		cut := people[i]
 		k, dx, dy := pl[i].k, pl[i].dx, pl[i].dy
@@ -648,8 +653,10 @@ func composeHeadshot(c *circle, people []*fimg) (*image.NRGBA, bool) {
 			placed = extendBottom(placed, gap)
 		}
 		over(P, placed, int(math.Round(dx)), int(math.Round(dy)))
+		layers = append(layers, layer{placed, int(math.Round(dx)), int(math.Round(dy))})
 	}
-	lastShort = torsoShort(P, c)
+	lastShort = torsoShort(P, c) || edgeShows(layers, c, true)
+	lastLayers = layers
 	// Mask the people: the circle's alpha, plus everything above the cut line.
 	out := newF(hsSize, hsSize)
 	for y := 0; y < hsSize; y++ {
@@ -894,4 +901,81 @@ func scaleAround(cut *fimg, p placement, f float64) placement {
 	cx, cy := p.dx+ax*p.k, p.dy+ay*p.k
 	k := p.k * f
 	return placement{k: k, dx: cx - ax*k, dy: cy - ay*k}
+}
+
+// --- Cut edges (Marek 2026-12-11: the duo's front suit ended in a straight
+// line well above the circle's bottom, the back one's jacket and the circle
+// showing under it: "breaking the cohesion entirely") -----------------------
+
+// layer is one placed person, in draw order.
+type layer struct {
+	f    *fimg
+	x, y int
+}
+
+// lastLayers are the last composeHeadshot's placed people (read right
+// after the call, like lastShort).
+var lastLayers []layer
+
+// edgeSlack is how many px of a cut-out's own border may show on the card
+// (stray anti-aliasing); a real cut torso, shoulder or arm is hundreds.
+const edgeSlack = 40
+
+// edgeIn: how far inside a cut-out's border the check looks.
+const edgeIn = 2
+
+// edgeShows: a person's cut-out border (where the AI picture or the original
+// photo ended: a torso cut flat, a shoulder or an arm cut straight) shows
+// on the card: solid on the border, inside what the card shows (the circle,
+// or anything above its cut line), and not covered by a person in front.
+// torsoShort only looks at all people together around the circle's bottom
+// centre, so in a duo the one behind hid the front one's cut torso.
+func edgeShows(layers []layer, c *circle, sides bool) bool {
+	n := 0
+	look := func(li, px, py int) {
+		L := layers[li]
+		if L.f.at(px, py)[3] < 0.5 {
+			return
+		}
+		X, Y := L.x+px, L.y+py
+		if X < 0 || Y < 0 || X >= hsSize || Y >= hsSize {
+			return
+		}
+		if float64(Y) >= c.cutLine && c.img.Pix[(Y*hsSize+X)*4+3] < 0.5 {
+			return
+		}
+		for _, q := range layers[li+1:] {
+			qx, qy := X-q.x, Y-q.y
+			if qx >= 0 && qy >= 0 && qx < q.f.W && qy < q.f.H && q.f.at(qx, qy)[3] >= 0.5 {
+				return
+			}
+		}
+		n++
+	}
+	// edgeIn px inside the border: a scaled picture's outer row is half
+	// see-through (the /headshots page draws small working copies).
+	e := edgeIn
+	for li, L := range layers {
+		for px := e; px < L.f.W-e; px++ {
+			look(li, px, e)
+			look(li, px, L.f.H-1-e)
+		}
+		for py := e + 1; py < L.f.H-1-e && sides; py++ {
+			look(li, e, py)
+			look(li, L.f.W-1-e, py)
+		}
+	}
+	return n > edgeSlack
+}
+
+// duoFrontFits: a creation for the first-named person of a duo also works
+// at the duo's front size and place (smaller than a solo, lower on the
+// card), with its torso reaching the circle's edge. A chest-up picture can
+// pass as a solo and still end above the circle in the duo.
+func duoFrontFits(c *circle, cut *fimg) bool {
+	// Placed exactly as in a duo (duoPlacement), with itself as the partner;
+	// only the front one's bottom edge counts (its right side is behind the
+	// real partner).
+	_, ok := composeHeadshot(c, []*fimg{cut, cut})
+	return ok && len(lastLayers) == 2 && !edgeShows(lastLayers[1:], c, false)
 }
