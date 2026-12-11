@@ -173,6 +173,7 @@ func (s *Server) Start() {
 	}()
 	s.startSpeakers()
 	s.startCerts()
+	s.startPublishWatch() // publishwatch.go
 }
 
 func (s *Server) refreshEvents() {
