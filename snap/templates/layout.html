@@ -727,7 +727,14 @@
     .exlist .exbtns { display: flex; gap: 8px; margin-top: 8px; align-items: center; }
     .exlist .exbtns .btn { margin: 0; padding: 5px 12px; font-size: .78rem; }
     .exlist .exbtns form { margin: 0 0 0 auto; }
-    .exlist .exkill { color: #a8322d; }
+    .exlist .exkill { background: #c8322b; color: #fff; border-radius: 999px; font-weight: 700; }
+    .exlist .exkill:hover { background: #a82822; }
+    .exlist .exhead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: .95rem; line-height: 1.3; }
+    .exlist .exhead b { flex-basis: 100%; }
+    .exlist .exhead .pill { padding: 3px 10px; font-size: .74rem; font-weight: 600; white-space: nowrap; }
+    .exlist .exconf { border: 0; font-family: inherit; cursor: help; }
+    .exlist .exconf:hover, .exlist .exconf[aria-expanded=true] { background: rgba(20,28,37,.12); }
+    .exlist .exevents { color: var(--muted); font-size: .78rem; line-height: 1.4; margin-top: 6px; font-weight: 500; }
     /* Fix the list: the menu turns orange while a list is being reworked */
     .drop.exports .menu.fixing { background: linear-gradient(160deg, rgba(255,237,213,.96), rgba(254,215,170,.9)); box-shadow: 0 0 0 2px #f59e0b, 0 12px 32px -8px rgba(194,65,12,.35); }
     .drop.exports .menu.fixing h2, .menu form.exask .exfixing b { color: #c2410c; }
@@ -824,6 +831,9 @@
         .fixsw .switch { flex: none; min-height: 44px; padding: 0 2px 0 6px; }
         .fixsw .btn { flex: none; }
         .exlist .exbtns .btn { min-height: 44px; padding: 0 14px; font-size: .85rem; }
+        .exlist .exhead { gap: 7px; } .exlist .exhead b { font-size: 1rem; }
+        .exlist .exhead .pill { font-size: .8rem; padding: 5px 11px; } .exlist .exevents { font-size: .85rem; }
+        .exlist .exbtns { flex-wrap: wrap; }
         /* The list: the Draft line is one row until it is used. */
         .compose { margin-bottom: 10px; padding: 4px 6px 4px 16px; }
         .compose input { padding: 11px 0; }
@@ -1051,9 +1061,9 @@
                     <span class="res">{{.Words}}</span>{{if and .Why (not .Working)}}<span class="res err-text">{{.Why}}</span>{{end}}</div></div></div>{{end}}
                 {{if .Exports}}<div class="exlist">{{range .Exports}}
                 <div class="ex{{if not .Live}} dead{{end}}">
-                    <div class="ext"><b>{{.Label}}</b> · {{.Date}}
-                    <span class="res">{{.Events}} · {{.Fit}}% fit · {{.Left}}</span></div>
-                    {{if .Live}}<div class="exbtns"><button type="button" class="ghost btn excopy" data-url="{{.URL}}">Copy link</button><a class="ghost btn" href="{{.URL}}" target="_blank" rel="noopener">Open</a>{{if $.CanExport}}<button type="button" class="ghost btn exfix" data-id="{{.ID}}" data-label="{{.Label}}">Fix the list</button>{{end}}<form method="post" action="{{$.Base}}/admin/export/{{.ID}}/kill" onsubmit="return confirm('Kill this link now? The page will say the data is no longer available.')"><button class="ghost btn exkill">Kill now</button></form></div>{{end}}
+                    <div class="exhead"><b>{{.Label}}</b><span class="pill">{{.Date}}</span><span class="pill">{{.Fit}}% fit</span><button type="button" class="pill exconf" title="{{.Events}}" aria-expanded="false">{{.Confs}}</button><span class="pill">{{.Left}}</span></div>
+                    <div class="exevents" hidden>{{.Events}}</div>
+                    {{if .Live}}<div class="exbtns"><button type="button" class="ghost btn excopy" data-url="{{.URL}}">Copy link</button><a class="ghost btn" href="{{.URL}}" target="_blank" rel="noopener">Open</a>{{if $.CanExport}}<button type="button" class="ghost btn exfix" data-id="{{.ID}}" data-label="{{.Label}}">Fix the list</button>{{end}}<form method="post" action="{{$.Base}}/admin/export/{{.ID}}/kill" onsubmit="return confirm('Remove this list? Its link will say the data is no longer available.')"><button class="btn exkill">Remove</button></form></div>{{end}}
                 </div>{{end}}</div>{{else}}<div class="sub">No lists yet. When a sponsor asks who attends, Claude offers "Send them the anonymized list" on the thread.</div>{{end}}
             </div>
         </details>
@@ -1120,6 +1130,12 @@ logView();
     });
 })();
 // Exports: Copy link.
+document.addEventListener('click', function (e) {
+    var c = e.target.closest && e.target.closest('.exconf');
+    if (!c) return;
+    var line = c.closest('.ex').querySelector('.exevents'), open = line.hidden;
+    line.hidden = !open; c.setAttribute('aria-expanded', open ? 'true' : 'false');
+});
 document.addEventListener('click', function (e) {
     var b = e.target.closest && e.target.closest('.excopy');
     if (!b) return;

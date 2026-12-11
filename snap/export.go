@@ -259,7 +259,7 @@ func (s *Server) OldLink(w http.ResponseWriter, r *http.Request) {
 
 // ExportRow is a link in the Exports menu.
 type ExportRow struct {
-	ID, Label, Date, Events, Left, URL string
+	ID, Label, Date, Events, Confs, Left, URL string
 	Fit                                int
 	Live                               bool
 }
@@ -276,9 +276,13 @@ func (s *Server) exportRows(now time.Time) []ExportRow {
 			date = "updated " + l.Updated.In(s.tz).Format("2 Jan 2006")
 		}
 		r := ExportRow{ID: l.ID, Label: l.Sponsor, Date: date, Events: strings.Join(l.Events, ", "), Fit: l.Fit, Live: l.Live(now), URL: s.exportURL(l)}
+		r.Confs = fmt.Sprintf("%d conferences", len(l.Events))
+		if len(l.Events) == 1 {
+			r.Confs = "1 conference"
+		}
 		switch {
 		case !l.Killed.IsZero():
-			r.Left = "killed"
+			r.Left = "removed"
 		case !l.Live(now):
 			r.Left = "expired"
 		default:
