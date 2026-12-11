@@ -53,7 +53,7 @@
         .sp { grid-template-columns: 72px 1fr; } .acts { grid-column: 1 / -1; justify-content: flex-start; } details.setup form { grid-template-columns: 1fr; } }
     .needs .pics { display: contents; }
 
-    /* On a phone the cards come first (Redo a headshot moves under them),
+    /* The cards come first, on every screen (the three panels follow the lists). On a phone
        each card's actions are one full-width row, and the pictures to pick
        from sit side by side in a row that swipes; a tap on one opens it as
        wide as the screen (the viewer below). */
@@ -80,7 +80,6 @@
 
     @media (max-width: 700px) {
         main { display: flex; flex-direction: column; }
-        #events { order: 2; } #redobox { order: 3; } #addedbox { order: 4; }
         /* Finished headshots are added from a computer; a phone does not show the panel. */
         #addshots { display: none; }
         .drop { padding: 18px 12px; font-size: .95rem; }
@@ -171,6 +170,13 @@
 {{template "nav" "speakers"}}
 <main>
     <div id="problems"></div>
+    <div id="events"></div>
+    <section class="panel glass" id="addedbox" hidden>
+        <h2>Added</h2>
+        <table class="added" id="added"></table>
+    </section>
+
+    {{/* The three panels sit under the lists (Marek 2026-12-11): the speakers to add are the first thing on the page. */}}
     <div class="toprow">
     <section class="panel glass" id="intro">
         <div class="evhead">
@@ -199,12 +205,6 @@
         <div class="shotbar" id="shotbar" hidden><button type="button" class="ghost" id="clear">Clear</button><button type="button" class="open" id="add">Add headshots</button></div>
     </section>
     </div>
-
-    <div id="events"></div>
-    <section class="panel glass" id="addedbox" hidden>
-        <h2>Added</h2>
-        <table class="added" id="added"></table>
-    </section>
 </main>
 <input type="file" id="photopick" accept="image/*" hidden>
 {{/* On a phone: a tapped picture, as wide as the screen. */}}
