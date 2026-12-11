@@ -1751,6 +1751,7 @@ Disallow: /
 	mux.HandleFunc("GET /p/{secret}/live", web.Private(live.Get))
 	mux.HandleFunc("POST /p/{secret}/live", web.Private(live.Post))
 	mux.HandleFunc("GET /p/{secret}/live/events", web.Private(live.Events))
+	mux.HandleFunc("GET /p/{secret}/live/log", web.Private(live.Log)) // who changed what, browsers as numbers only (pages/who.go)
 	mux.HandleFunc("GET /{secret}", web.Private(s.snap.OldLink)) // the first anonymized lists' links, sent before they moved under /snap
 	mux.HandleFunc("GET /assets/badger-logo.webp", assetHandler("image/webp", badgerLogo))
 	mux.HandleFunc("GET /assets/badger-logo-body.webp", assetHandler("image/webp", badgerLogoBody))

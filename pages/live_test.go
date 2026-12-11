@@ -26,6 +26,7 @@ func liveServer(t *testing.T) (*httptest.Server, string, string, context.CancelF
 	mux.HandleFunc("GET /p/{secret}/live", l.Get)
 	mux.HandleFunc("POST /p/{secret}/live", l.Post)
 	mux.HandleFunc("GET /p/{secret}/live/events", l.Events)
+	mux.HandleFunc("GET /p/{secret}/live/log", l.Log)
 	mux.HandleFunc("GET /p/{secret}/{file...}", Handler(dir))
 	mux.HandleFunc("GET /p/{secret}", Redirect)
 	srv := httptest.NewServer(mux)
@@ -242,5 +243,74 @@ func TestVisitsLog(t *testing.T) {
 	res.Body.Close()
 	if res.StatusCode != 404 {
 		t.Errorf("visits log is served: %d", res.StatusCode)
+	}
+}
+
+// The story of the notes: changes in order, each with a browser number and
+// nothing else about the browser.
+func TestLiveWho(t *testing.T) {
+	srv, url, dir, _ := liveServer(t)
+	_ = srv
+	post := func(tag, body string) {
+		t.Helper()
+		req, _ := http.NewRequest("POST", url+"/live", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		if tag != "" {
+			req.AddCookie(&http.Cookie{Name: "pv", Value: tag})
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+	}
+	post("aaaaaaaaaaaa", `{"set":{"a":1}}`)
+	post("bbbbbbbbbbbb", `{"set":{"b":2}}`)
+	post("aaaaaaaaaaaa", `{"set":{"c":3}}`)
+
+	req, _ := http.NewRequest("GET", url+"/live/log", nil)
+	req.AddCookie(&http.Cookie{Name: "pv", Value: "bbbbbbbbbbbb"})
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	var got struct {
+		You int `json:"you"`
+		Log []struct {
+			T      string          `json:"t"`
+			V      int64           `json:"v"`
+			User   int             `json:"user"`
+			Change json.RawMessage `json:"change"`
+		} `json:"log"`
+	}
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatalf("%v: %s", err, raw)
+	}
+	if got.You != 2 || len(got.Log) != 3 {
+		t.Fatalf("you %d, %d lines: %s", got.You, len(got.Log), raw)
+	}
+	for i, want := range []int{1, 2, 1} {
+		if got.Log[i].User != want || got.Log[i].V != int64(i+1) || got.Log[i].T == "" {
+			t.Fatalf("line %d: %+v", i, got.Log[i])
+		}
+	}
+	if !strings.Contains(string(got.Log[1].Change), `"b":2`) {
+		t.Fatalf("change: %s", got.Log[1].Change)
+	}
+	for _, private := range []string{"aaaaaaaaaaaa", "bbbbbbbbbbbb", "127.0.0.1", "Go-http-client"} {
+		if strings.Contains(string(raw), private) {
+			t.Fatalf("the log gives away %q: %s", private, raw)
+		}
+	}
+	// a change from before visits were logged has no number
+	os.Remove(filepath.Join(dir, "abc123xyz0", ".visits.log"))
+	res, _ = http.Get(url + "/live/log")
+	raw, _ = io.ReadAll(res.Body)
+	res.Body.Close()
+	json.Unmarshal(raw, &got)
+	if got.You != 0 || len(got.Log) != 3 || got.Log[0].User != 0 {
+		t.Fatalf("without visits: %s", raw)
 	}
 }

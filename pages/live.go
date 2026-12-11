@@ -8,6 +8,7 @@ package pages
 //	GET  /p/<secret>/live          the notes now: {"v":7,"data":{...}}
 //	POST /p/<secret>/live          a change: {"set":{..},"del":[..],"clear":true,"keep":true}
 //	GET  /p/<secret>/live/events   a stream that sends the notes after every change
+//	GET  /p/<secret>/live/log      who changed what, browsers as numbers (who.go)
 //
 // Changes are merged key by key on the server, so two people moving different
 // things at the same moment both keep their move. The notes live next to the
