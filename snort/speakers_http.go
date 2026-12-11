@@ -467,10 +467,27 @@ func readyBrand(t *talk) string {
 	return headshotSites[0]
 }
 
-// keepReady saves the headshot that went to the card's own site.
+// keepReady saves the headshot that went to the card's own site. Other
+// cards waiting with the same headshot (a redo replaced it, Marek
+// 2026-12-11: the waiting cards still showed the old pictures) drop their
+// kept copy, so they read the new one from GitHub once.
 func (s *Server) keepReady(t *talk, files map[string][]byte) {
 	if data := files[readyBrand(t)]; len(data) > 0 {
 		os.WriteFile(filepath.Join(s.talkDir(t.ID), readyFile), data, 0o600)
+	}
+	name := t.Photo
+	if name == "" {
+		name = t.headshotName()
+	}
+	s.sp.mu.Lock()
+	defer s.sp.mu.Unlock()
+	for _, o := range s.sp.st.Talks {
+		if o.ID == t.ID || !o.HeadReady {
+			continue
+		}
+		if on := o.Photo; on == name || on == "" && o.headshotName() == name {
+			os.Remove(filepath.Join(s.talkDir(o.ID), readyFile))
+		}
 	}
 }
 
