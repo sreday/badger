@@ -748,6 +748,10 @@ type placement struct{ k, dx, dy float64 }
 // front, in face width and in face length alike.
 const backShare = 0.88
 
+// shapeSlack: how much two faces' length-to-width may differ before the
+// length is taken as misread and only the width sizes the duo.
+const shapeSlack = 0.1
+
 // faceSize is a face's width (ear to ear) and length (hairline to neck) in
 // the cut-out's pixels.
 func faceSize(f *fimg) (face, float64, float64, bool) {
@@ -781,7 +785,14 @@ func duoPlacement(front, back *fimg, slots []slot) ([2]placement, bool) {
 	kf := slots[0].FaceW / fw
 	out[0] = placement{k: kf, dx: slots[0].X - ff.cx*kf, dy: slots[0].FaceTop - ff.top*kf}
 	FW, FL := fw*kf, fl*kf
-	kb := math.Min(backShare*FW/bw, backShare*FL/bl)
+	kb := backShare * FW / bw
+	// Face length counts too, unless one of the two was misread: a
+	// hairline found at the top of the hair makes a face look far longer
+	// than wide (Marek 2026-12-11: the back one came out at 78%, "way too
+	// small"). Faces differ less than shapeSlack in length to width.
+	if math.Abs(fl/fw-bl/bw) <= shapeSlack {
+		kb = math.Min(kb, backShare*FL/bl)
+	}
 	eye := slots[0].FaceTop + 0.45*FL
 	out[1] = placement{k: kb, dx: slots[1].X - bf.cx*kb, dy: eye - 0.45*bl*kb - bf.top*kb}
 	return out, true
