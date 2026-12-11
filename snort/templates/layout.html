@@ -117,10 +117,11 @@
     .seg:not(.ready) a.on { background: var(--fill, #3b424d); }
     @media (prefers-reduced-motion: reduce) { .seg .slide, .seg a { transition: none; } }
 
-    /* The three big tabs of the navbar: a second row of the header, as wide
-       as the page, in the tool's one accent. Names only. */
-    .top.ext { row-gap: 10px; padding-bottom: 12px; }
-    .seg.big { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr 1fr; width: min(1240px, 100%); margin: 0 auto; padding: 5px; gap: 0; border-radius: 22px; }
+    /* The three big tabs of the navbar: in the logo's row, filling the rest
+       of it (Marek 2026-12-11), in the tool's one accent. Names only. */
+    .top.ext { grid-template-columns: auto minmax(0, 1fr); gap: 28px; }
+    .top.ext .grow { display: none; }
+    .seg.big { display: grid; grid-template-columns: 1fr 1fr 1fr; width: 100%; margin: 0; padding: 5px; gap: 0; border-radius: 22px; }
     .seg.big a { text-align: center; padding: 13px 18px; border-radius: 17px; font-family: 'Fredoka', sans-serif; font-weight: 700; font-size: 1.3rem; }
     .seg.big .slide { top: 5px; bottom: 5px; border-radius: 17px; background: linear-gradient(135deg, #7a4fb0, var(--accent)); box-shadow: 0 8px 18px -8px rgba(var(--accent-rgb), .95); }
     .seg.big:not(.ready) a.on { background: linear-gradient(135deg, #7a4fb0, var(--accent)); }
