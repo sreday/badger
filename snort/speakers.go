@@ -36,8 +36,10 @@ import (
 //  2. sheet: a row under the last row of its track in the event's tab of
 //     the WWW sheet (one track: the first; more: the one with fewest talks).
 //  3. push: the event's lineup goes to the website through Snort's own push
-//     (one push per event for Add all), but only when the website matched
-//     the sheet before the new rows: otherwise someone is typing.
+//     (one push per event for Add all). Always (Marek 2026-12-11: "when I
+//     add the speaker, the sheet should be pushed without me having to do it
+//     in Snort"): until then a website that differed from the sheet before
+//     the new row made the card wait for him to push by hand.
 //  4. live: the site build is live.
 //  5. onboarding: the site's onboarding email, scheduled an hour ahead (a
 //     Gmail draft: deleting it cancels it).
@@ -93,7 +95,7 @@ type talk struct {
 	OnFile     []string  `json:"on_file,omitempty"`   // brands that had it already
 	Shipped    []string  `json:"shipped,omitempty"`   // brands it was added to
 	Proposal   bool      `json:"proposal,omitempty"`  // 3+ people: the composite waits for Marek
-	Synced     *bool     `json:"synced,omitempty"`    // the website matched the sheet before the row
+	Synced     *bool     `json:"synced,omitempty"`    // the website matched the sheet before the row (kept for the record; the push no longer waits for it)
 	SheetRow   int       `json:"sheet_row,omitempty"` // 0 = not yet
 	Commit     string    `json:"commit,omitempty"`
 	LiveSince  time.Time `json:"live_since,omitempty"` // Snort started looking for the speaker on the website then
@@ -1501,8 +1503,8 @@ func cleanLinkedIn(u string) string {
 	return u
 }
 
-// stepPush pushes the event once every talk of the batch is on the sheet,
-// when the website matched the sheet before the new rows.
+// stepPush pushes the event once every talk of the batch is on the sheet.
+// Whatever else is on the tab goes out with it: the tab is the lineup.
 func (s *Server) stepPush(t *talk) (string, string, bool) {
 	ev, ok := s.event(t.EventID)
 	if !ok {
@@ -1540,9 +1542,6 @@ func (s *Server) stepPush(t *talk) (string, string, bool) {
 		}
 	}
 	s.sp.mu.Unlock()
-	if t.Synced == nil || !*t.Synced {
-		return "", "On the sheet. The website differed from the sheet before: check the tab, then Push in Snort.", false
-	}
 	a := s.PushLineup(t.EventID)
 	switch a.Result {
 	case "pushed":
