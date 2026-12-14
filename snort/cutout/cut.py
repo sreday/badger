@@ -12,6 +12,9 @@ and hair) and then cleans the edge against that known backdrop:
     edge pixels take the colour of the hair next to them (never the face);
   * loose specks are dropped.
 
+A person cut by the creation's bottom or side edge then gets more room past
+that edge (see extend): tight creations no longer fail at the circle's rim.
+
 The pictures come from Snort and go straight back to it; nothing is written
 to the run's files or logs. This repo is public: print counts only.
 """
@@ -139,6 +142,109 @@ def cutout(img, session):
     return img
 
 
+# --- More room around a tight creation (2026-12-14) ---------------------------
+#
+# Seedream keeps the crop of the photo it is given: from a tight portrait it
+# makes a tight creation, whatever the prompt asks. Hung by the eyes at the
+# sites' head size, such a person ends a few dozen pixels above the circle's
+# bottom, or the sleeves meet the picture's side edge inside the circle, and
+# every new pair fails the same way. Where the person touches the bottom or a
+# side edge, the picture is continued past that edge by LaMa (open-source
+# inpainting, Apache-2.0): once for the clothes, once for the outline. The
+# person's own pixels are never changed; only the new strips are painted, and
+# they land at the rim of the circle or outside it.
+
+LAMA_URL = "https://huggingface.co/Carve/LaMa-ONNX/resolve/main/lama_fp32.onnx"
+LAMA_SHA = "1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6"
+PAD_BOTTOM, PAD_SIDE, SEAM = 0.12, 0.10, 4
+
+
+def lama_session():
+    """The LaMa model, downloaded once (the run caches the folder) and checked
+    against its known hash before it is loaded."""
+    import hashlib
+
+    import onnxruntime
+
+    d = os.path.expanduser(os.environ.get("LAMA_DIR", "~/.lama"))
+    path = os.path.join(d, "lama.onnx")
+    if not os.path.exists(path):
+        os.makedirs(d, exist_ok=True)
+        urllib.request.urlretrieve(LAMA_URL, path + ".part")
+        os.replace(path + ".part", path)
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    if h.hexdigest() != LAMA_SHA:
+        os.remove(path)
+        raise RuntimeError("the fill model is not the known file")
+    net = onnxruntime.InferenceSession(path, providers=["CPUExecutionProvider"])
+
+    def paint(rgb, mask):
+        """rgb HxWx3 uint8, mask HxW bool: the masked part painted from the rest."""
+        h_, w_ = mask.shape
+        x = np.asarray(Image.fromarray(rgb).resize((512, 512), Image.LANCZOS)).astype(np.float32) / 255
+        m = (np.asarray(Image.fromarray((mask * 255).astype(np.uint8)).resize((512, 512), Image.NEAREST)) > 127).astype(np.float32)
+        x = x * (1 - m[..., None])
+        out = net.run(None, {"image": x.transpose(2, 0, 1)[None], "mask": m[None, None]})[0][0]
+        out = np.clip(out.transpose(1, 2, 0), 0, 255).astype(np.uint8)
+        return np.asarray(Image.fromarray(out).resize((w_, h_), Image.LANCZOS))
+
+    return paint
+
+
+def touches(alpha):
+    """Which edges the person is cut by: (bottom, left, right). The sides count
+    only under the head (hair at a side edge is never continued)."""
+    H = alpha.shape[0]
+    low = alpha[int(H * 0.45):]
+    return (alpha[-1] > 0.5).mean() >= 0.10, (low[:, 0] > 0.5).sum() >= 8, (low[:, -1] > 0.5).sum() >= 8
+
+
+def extend(img, paint):
+    """img: the cut-out (RGBA). Returns it with room added past every edge the
+    person is cut by, and how many edges that was."""
+    a = np.asarray(img.convert("RGBA")).astype(np.float32)
+    alpha = a[..., 3] / 255
+    H, W = alpha.shape
+    tb, tl, tr = touches(alpha)
+    if not (tb or tl or tr):
+        return img, 0
+    pb, pl, pr = round(H * PAD_BOTTOM) * tb, round(W * PAD_SIDE) * tl, round(W * PAD_SIDE) * tr
+    Ht, Wt = H + pb, W + pl + pr
+    mean = (a[..., :3] * alpha[..., None]).sum((0, 1)) / max(1.0, alpha.sum())
+    rgb = np.empty((Ht, Wt, 3), np.float32)
+    rgb[:] = mean  # LaMa needs a full picture: the person over their own mean colour
+    rgb[:H, pl:pl + W] = a[..., :3] * alpha[..., None] + mean * (1 - alpha[..., None])
+    mask = np.ones((Ht, Wt), bool)  # what is painted: the new strips and a thin seam inside the cut edges
+    mask[:H - SEAM * tb, pl + SEAM * tl:pl + W - SEAM * tr] = False
+    # the window LaMa sees: the bottom square of the wider picture (shoulders and torso; the strips beside the head stay empty)
+    S = min(Ht, Wt)
+    y0, x0 = Ht - S, (Wt - S) // 2
+    win = (slice(y0, Ht), slice(x0, x0 + S))
+    mw = mask[win]
+    painted = paint(np.clip(rgb[win], 0, 255).astype(np.uint8), mw)
+    rgb[win][mw] = painted[mw]
+    matte = np.zeros((Ht, Wt, 3), np.uint8)
+    matte[:H, pl:pl + W] = (alpha[..., None] * 255).astype(np.uint8)
+    body = paint(matte[win], mw).mean(2) > 127
+    body = nd.gaussian_filter(body.astype(np.float32), 3) > 0.5  # one clean outline
+    body = nd.gaussian_filter(body.astype(np.float32), 1.2)
+    newa = np.zeros((Ht, Wt), np.float32)
+    newa[:H, pl:pl + W] = alpha
+    newa[win][mw] = body[mw]
+    seen = np.zeros((Ht, Wt), bool)
+    seen[win] = True
+    newa[mask & ~seen] = 0
+    out = np.zeros((Ht, Wt, 4), np.uint8)
+    out[..., :3] = np.clip(rgb, 0, 255).astype(np.uint8)
+    keep = ~mask[:H, pl:pl + W]
+    out[:H, pl:pl + W, :3][keep] = a[..., :3].astype(np.uint8)[keep]  # the person's own pixels, unchanged
+    out[..., 3] = (np.clip(newa, 0, 1) * 255 + 0.5).astype(np.uint8)
+    return Image.fromarray(out, "RGBA"), int(tb) + int(tl) + int(tr)
+
+
 def call(method, url, key, data=None, ctype=None):
     import time
     for attempt in range(3):  # a slow moment on Snort's small server must not sink the run
@@ -171,11 +277,24 @@ def main():
     info = json.loads(call("GET", f"{base}/api/cutouts/{job}", key))
     n = int(info.get("count", 0))
     session = new_session("birefnet-portrait")
+    paint = None
+    try:
+        paint = lama_session()
+    except Exception as e:  # without the fill model the cut-outs go back as they are
+        print(f"no fill model ({type(e).__name__}): cut-outs are not extended", flush=True)
     done = 0
     for i in range(n):
         img = Image.open(io.BytesIO(call("GET", f"{base}/api/cutouts/{job}/{i}", key)))
         buf = io.BytesIO()
-        cutout(img, session).save(buf, "PNG")
+        cut = cutout(img, session)
+        if paint:
+            try:
+                cut, edges = extend(cut, paint)
+                if edges:
+                    print(f"continued the person past {edges} cut edge(s)", flush=True)
+            except Exception as e:
+                print(f"the fill failed ({type(e).__name__}): this cut-out is not extended", flush=True)
+        cut.save(buf, "PNG")
         call("POST", f"{base}/api/cutouts/{job}/{i}", key, buf.getvalue(), "image/png")
         done += 1
         print(f"cut {done} of {n}", flush=True)

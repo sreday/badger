@@ -153,8 +153,9 @@ func (s *Server) startCutout(tid string, i int, backdrops, fallback []string) bo
 
 // cleanVersion counts the fixes to the cut-out's clean-up (cutout/cut.py)
 // that are worth cutting saved creations again for. 2 (2026-12-08): a grey
-// shirt on the grey backdrop stays whole.
-const cleanVersion = 2
+// shirt on the grey backdrop stays whole. 3 (2026-12-14): a person cut by the
+// creation's bottom or side edge gets more room past it.
+const cleanVersion = 3
 
 // recutWaiting runs once after a start: a job that waits for Marek with its
 // grey-backdrop creations still on disk, cut by an older clean-up, is cut

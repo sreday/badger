@@ -7,6 +7,7 @@ import os
 import sys
 
 import numpy as np
+from scipy import ndimage as nd
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cut  # noqa: E402
@@ -51,6 +52,41 @@ def main():
     back, n = cut.mend(C, a, holed)
     assert n == 1 and back[700:900, 600:760, 3].min() > 0.9, "a wide hole was not put back"
     print("cut-out clean-up: ok")
+    more_room()
+
+
+def more_room():
+    """A person cut by the bottom and the left edge gets room past both, keeps
+    every pixel of their own, and gets nothing past the edge they do not touch.
+    The fill model is stood in for by one that paints the strips in the
+    nearest known colour (the real one is 200 MB)."""
+    from PIL import Image
+
+    H, W = 700, 500
+    px = np.zeros((H, W, 4), np.uint8)
+    yy, xx = np.mgrid[:H, :W]
+    body = (yy >= 350) & (xx < 380)  # a torso that runs out of the bottom and the left side
+    head = (xx - 220) ** 2 + (yy - 200) ** 2 < 110 ** 2
+    px[body] = (40, 40, 60, 255)
+    px[head] = (200, 160, 140, 255)
+
+    def paint(rgb, mask):
+        out = rgb.copy()
+        idx = nd.distance_transform_edt(mask, return_distances=False, return_indices=True)
+        return out[idx[0], idx[1]]
+
+    out, edges = cut.extend(Image.fromarray(px, "RGBA"), paint)
+    o = np.asarray(out)
+    pb, ps, seam = round(H * cut.PAD_BOTTOM), round(W * cut.PAD_SIDE), cut.SEAM
+    assert edges == 2 and o.shape[:2] == (H + pb, W + ps), f"size {o.shape}, edges {edges}"
+    same = o[:H - seam, ps + seam:ps + W] == px[:H - seam, seam:]
+    assert same.all(), "the person's own pixels changed"
+    assert (o[H + pb - 1, ps:ps + 300, 3] > 200).all(), "the torso does not reach the new bottom edge"
+    assert (o[500, :ps, 3] > 200).all(), "the body does not continue past the left edge"
+    assert (o[:300, :ps, 3] == 0).all(), "something was painted beside the head"
+    whole, none = cut.extend(Image.fromarray(np.where(head[..., None], px, 0).astype(np.uint8), "RGBA"), paint)
+    assert none == 0 and whole.size == (W, H), "a person who touches no edge must come back as they are"
+    print("more room past cut edges: ok")
 
 
 if __name__ == "__main__":
