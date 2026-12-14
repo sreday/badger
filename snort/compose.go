@@ -109,10 +109,43 @@ func isSkin(p []float32) bool {
 var faceLumShare = 0.40
 
 func findFace(f *fimg) face {
+	fc := findFaceFrom(f, 0)
+	if !fc.ok {
+		return fc
+	}
+	// The eyes settle where the face is (eyes.go, 2026-12-14). Far under the
+	// top that was found, that top is the top of the head: hair the colour
+	// of skin, or a bald head. The face's width is then read again around
+	// the eyes (hair rows are narrower than the cheeks: the head came out
+	// 15% too big). Either way the hairline is set from the eyes, so a
+	// fringe, a high forehead and a bald head all get the same eye line.
+	ey := findEyesBelow(f, fc.top+0.1*fc.width)
+	if !ey.ok {
+		return fc
+	}
+	gap := (ey.y - fc.top) / fc.width
+	if gap < eyeGapMin || gap > eyeGapMax {
+		return fc // not this face's eyes
+	}
+	if gap > eyeGapHead {
+		if g := findFaceFrom(f, int(ey.y-0.6*fc.width)); g.ok {
+			fc.width, fc.cx = g.width, g.cx
+		}
+	}
+	fc.top = ey.y - eyeDrop*fc.width
+	return fc
+}
+
+// findFaceFrom is the face by skin colour alone, looked for from row start
+// down (0: from the top of the head).
+func findFaceFrom(f *fimg, start int) face {
 	W, H := f.W, f.H
 	sil := readSilhouette(f)
 	if !sil.ok {
 		return face{}
+	}
+	if start > sil.top {
+		sil.top = min(start, H-1)
 	}
 	need := int(math.Max(3, float64(W)*0.02))
 	// Skin-coloured hair is much darker than the face it frames (dark curls
@@ -620,6 +653,10 @@ func composeOn(c *circle, people []*fimg, slots []slot, fit bool) (*image.NRGBA,
 			k = s.FaceW / fc.width
 			dx = s.X - fc.cx*k
 			dy = s.FaceTop - fc.top*k
+		} else if ey := findEyes(cut); ey.ok {
+			// No face by colour (a black and white picture): the outline
+			// sizes the head, the eyes hang it on the same eye line.
+			dy = s.FaceTop + eyeDrop*s.FaceW - ey.y*k
 		}
 		if duoOK {
 			k, dx, dy = duo[i].k, duo[i].dx, duo[i].dy
@@ -907,7 +944,9 @@ func fitHair(cut *fimg, c *circle, p placement) placement {
 func scaleAround(cut *fimg, p placement, f float64) placement {
 	ax, ay := float64(cut.W)/2, float64(cut.H)*0.3
 	if fc := findFace(cut); fc.ok {
-		ax, ay = fc.cx, fc.top+0.45*fc.width
+		ax, ay = fc.cx, fc.top+eyeDrop*fc.width
+	} else if ey := findEyes(cut); ey.ok {
+		ax, ay = ey.cx, ey.y
 	}
 	cx, cy := p.dx+ax*p.k, p.dy+ay*p.k
 	k := p.k * f

@@ -105,13 +105,17 @@ func (s *Server) startCutout(tid string, i int, backdrops, fallback []string) bo
 		}
 		// Saved as it came, then stored as a PNG by the picture worker.
 		src := backdropFile(dir, i, n) + ".src"
-		if download(u, src, 40<<20) != nil {
+		// Why a picture was not fetched is written down (never its address):
+		// on 2026-12-14 a third try lost both pictures at once, unexplained.
+		if err := download(u, src, 40<<20); err != nil {
+			log.Printf("snort: cut-out: a creation was not downloaded: %s", shortText(strings.ReplaceAll(err.Error(), u, "<address>"), 120))
 			continue
 		}
 		os.Remove(cutFile(dir, i, n))
 		err := s.pic("", "snort.topng", fileArgs{Src: src, Out: backdropFile(dir, i, n)}, nil)
 		os.Remove(src)
 		if err != nil {
+			log.Printf("snort: cut-out: a creation was not a readable picture: %s", shortText(err.Error(), 120))
 			continue
 		}
 		n++
