@@ -655,7 +655,13 @@ func composeOn(c *circle, people []*fimg, slots []slot, fit bool) (*image.NRGBA,
 			dy = s.FaceTop - fc.top*k
 		} else if ey := findEyes(cut); ey.ok {
 			// No face by colour (a black and white picture): the outline
-			// sizes the head, the eyes hang it on the same eye line.
+			// sizes the head, the eyes hang it on the same eye line. Tall
+			// hair makes the outline's head long and the face small, so
+			// the width across the ears may make the person bigger.
+			if w := earSpan(cut, ey.y, float64(sil.neck-sil.top)); w > 0 {
+				k = math.Min(math.Max(k, s.FaceW*earShare/w), k*earGrowMax)
+				dx = s.X - sil.cx*k
+			}
 			dy = s.FaceTop + eyeDrop*s.FaceW - ey.y*k
 		}
 		if duoOK {
@@ -776,6 +782,40 @@ func earWidth(f *fimg, fc face) float64 {
 		}
 	}
 	return best
+}
+
+// earShare: the head's outline at the eyes, ear to ear, against the face
+// width found by colour: 1.04-1.05 on short-haired colour cut-outs
+// (2026-12-14, 37 measured). Longer hair makes it wider, so it only ever
+// makes a person bigger than the outline did, at most by earGrowMax.
+const (
+	earShare   = 1.045
+	earGrowMax = 1.2
+)
+
+// earSpan is the outline's width around the eye row (the median row from
+// just above the eyes to the nose), L being the head's length. 0: none.
+func earSpan(f *fimg, eyeY, L float64) float64 {
+	var ws []float64
+	for y := max(0, int(eyeY-0.02*L)); y <= int(eyeY+0.12*L) && y < f.H; y++ {
+		l, r := -1, -1
+		for x := 0; x < f.W; x++ {
+			if f.Pix[(y*f.W+x)*4+3] > 0.5 {
+				if l < 0 {
+					l = x
+				}
+				r = x
+			}
+		}
+		if l >= 0 {
+			ws = append(ws, float64(r-l+1))
+		}
+	}
+	if len(ws) == 0 {
+		return 0
+	}
+	sort.Float64s(ws)
+	return ws[len(ws)/2]
 }
 
 // placement is one person's scale and offset on the card.

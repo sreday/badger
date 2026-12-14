@@ -92,3 +92,40 @@ func TestSoloHangsByTheEyes(t *testing.T) {
 		}
 	}
 }
+
+// A black and white picture is sized by the head's outline: taller hair
+// must not make the face smaller (2026-12-14: a quiff cost 13%).
+func TestTallHairKeepsTheFaceSize(t *testing.T) {
+	c := testCircle(sreCol)
+	grey := func(quiff int) *fimg {
+		f := drawnFace(460, 330, false)
+		for y := 100 - quiff; y < 100; y++ {
+			for x := f.W/2 - 150; x < f.W/2+150; x++ {
+				p := f.at(x, y)
+				p[0], p[1], p[2], p[3] = 0.1, 0.1, 0.1, 1
+			}
+		}
+		for i := 0; i < len(f.Pix); i += 4 {
+			g := 0.299*f.Pix[i] + 0.587*f.Pix[i+1] + 0.114*f.Pix[i+2]
+			f.Pix[i], f.Pix[i+1], f.Pix[i+2] = g, g, g
+		}
+		return f
+	}
+	var ks []float64
+	for _, quiff := range []int{0, 60} {
+		cut := grey(quiff)
+		if findFace(cut).ok {
+			t.Fatal("a grey picture has no face by colour")
+		}
+		if _, ok := composeHeadshot(c, []*fimg{cut}); !ok {
+			t.Fatalf("quiff %d: no headshot", quiff)
+		}
+		ks = append(ks, float64(lastLayers[0].f.W)/float64(cut.W))
+	}
+	if math.Abs(ks[1]/ks[0]-1) > 0.04 {
+		t.Errorf("the quiff changed the face's size: %v", ks)
+	}
+	if want := faceWSolo * earShare / 400; math.Abs(ks[0]/want-1) > 0.04 {
+		t.Errorf("the face came out at %.3f, want %.3f (ear to ear)", ks[0], want)
+	}
+}
