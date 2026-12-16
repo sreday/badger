@@ -258,6 +258,7 @@ func routeCases() map[string]routeCase {
 			body, ct = formData(map[string][]string{"id": {id}}, nil)
 			admin(t, s, "/admin/speakers/retry", body, ct, 422) // it no longer needs him
 		}},
+		"/admin/speakers/fixrow": {"formdata", TestRowCheck},
 		"/admin/speakers/photo": {"formdata", func(t *testing.T) {
 			s, _, mail, _, _, _ := speakerWorld(t)
 			id := waitingCard(t, s, mail, "m24")

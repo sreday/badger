@@ -158,6 +158,8 @@ func cardReason(t *talk, from, to string) string {
 			"A raw cut-out is missing":            "raw-cut-out-missing",
 			"No email address":                    "no-email-for-onboarding",
 			"The onboarding email never went out": "onboarding-not-sent",
+			"The onboarding email bounced":        "onboarding-bounced",
+			"The onboarding email can't go out":   "bad-email-for-onboarding",
 			"Snort no longer lists this event":    "event-gone",
 			"Snap is not connected":               "snap-not-connected",
 		} {

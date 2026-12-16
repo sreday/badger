@@ -68,6 +68,10 @@ type LineupSheet interface {
 	// keyed by the tab's header names; the email column's header is blank,
 	// so its key is "email".
 	AppendTalk(eventID string, cells map[string]string) (row int, err error)
+	// FixTalkCell changes one cell of the row of the speaker (or speakers)
+	// with that name, as plain text, and only while the cell still holds
+	// before. column is a header name, "email" for the blank-headed one.
+	FixTalkCell(eventID, name, column, before, after string) error
 	// SheetReady says why the sheets can't be written ("" = they can).
 	SheetReady() string
 }

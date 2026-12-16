@@ -157,6 +157,8 @@ type fakeMail struct {
 	findErr   error  // WaitingDraft fails (Snap may not send mail)
 	byHand    string // an onboarding sent from the site's page before Add (the query without after:)
 	byHandQ   string
+	bounces   []string // addresses a mail server refused
+	onboarded []string // addresses the onboarding went to by hand, in To
 }
 
 func (f *fakeMail) MailboxHistory() (string, error) { return f.hist, nil }
@@ -168,6 +170,22 @@ func (f *fakeMail) MailExists(q string) (bool, error)      { return f.sent, nil 
 func (f *fakeMail) MailIDs(q string, max int) ([]string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if strings.Contains(q, "from:mailer-daemon") {
+		for _, e := range f.bounces {
+			if strings.Contains(q, `"`+e+`"`) {
+				return []string{"bounce"}, nil
+			}
+		}
+		return nil, nil
+	}
+	if strings.Contains(q, "{to:") { // onboardedAt
+		for _, e := range f.onboarded {
+			if strings.Contains(q, "{to:"+e+" ") {
+				return []string{"by-hand"}, nil
+			}
+		}
+		return nil, nil
+	}
 	if !strings.Contains(q, "after:") { // earlierOnboarding
 		f.byHandQ = q
 		if f.byHand == "" {
@@ -249,6 +267,22 @@ func (f *fakeSheet) AppendTalk(id string, cells map[string]string) (int, error) 
 	}
 	f.rows = append(f.rows, row)
 	return len(f.rows), nil
+}
+func (f *fakeSheet) FixTalkCell(id, name, column, before, after string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	nc, c := colIndex(f.header, "name"), colIndex(f.header, column)
+	if column == "email" {
+		c = emailCol(f.header)
+	}
+	for i, r := range f.rows {
+		if r[nc] == name && r[c] == before {
+			f.rows[i] = append([]string(nil), r...)
+			f.rows[i][c] = after
+			return nil
+		}
+	}
+	return fmt.Errorf("no such row")
 }
 func (f *fakeSheet) SheetReady() string { return "" }
 
@@ -984,10 +1018,10 @@ func TestTwoQueuedJobsOfOnePersonBecomeOne(t *testing.T) {
 func TestNamesAreWrittenInSimpleLetters(t *testing.T) {
 	for in, want := range map[string]string{
 		"Zoë  Łącka-Święch": "Zoe Lacka-Swiech",
-		"Jørgen Straße":                    "Jorgen Strasse",
-		"Åsa O’Neil":                       "Asa O'Neil",
-		"Imeń Nazwiński":                   "Imen Nazwinski",
-		"Plain Name":                                 "Plain Name",
+		"Jørgen Straße":     "Jorgen Strasse",
+		"Åsa O’Neil":        "Asa O'Neil",
+		"Imeń Nazwiński":    "Imen Nazwinski",
+		"Plain Name":        "Plain Name",
 	} {
 		if got := plainName(in); got != want {
 			t.Errorf("plainName(%q) = %q, want %q", in, got, want)

@@ -171,6 +171,10 @@
 <main>
     <div id="problems"></div>
     <div id="events"></div>
+    <section class="panel glass" id="rowsbox" hidden>
+        <h2>Check in the sheets</h2>
+        <table class="added" id="rows"></table>
+    </section>
     <section class="panel glass" id="addedbox" hidden>
         <h2>Added</h2>
         <table class="added" id="added"></table>
@@ -252,6 +256,8 @@
         else if (c.State === 'needs') acts = '<button class="ghost" data-retry="' + esc(c.ID) + '">Try again</button><button class="ghost" data-skip="' + esc(c.ID) + '">Skip</button>';
         var steps = c.State === 'waiting' ? '' : '<div class="steps">' + c.Steps.map(function (s) { return '<span class="' + s.State + '">' + esc(s.Name) + '</span>'; }).join('') + '</div>';
         var note = c.Note ? '<div class="note' + (c.State === 'needs' ? ' bad' : '') + '">' + esc(c.Note) + '</div>' : '';
+        // what Snort put right by itself when the mail landed
+        if (c.Fixed && c.Fixed.length) note += '<div class="note">Fixed: ' + c.Fixed.map(esc).join(' ') + '</div>';
         var needs = '';
         c.People.forEach(function (p, i) {
             if (!p.Creations || !p.Creations.length) return;
@@ -290,6 +296,12 @@
         }).join('') || '<section class="panel glass"><div class="blank">No speakers waiting.</div></section>';
         document.getElementById('count').textContent = waiting ? waiting + ' waiting' : '';
         document.title = (waiting ? '(' + waiting + ') ' : '') + 'Speakers · Snort by Badger';
+        var rows = v.Rows || [];
+        document.getElementById('rowsbox').hidden = !rows.length;
+        document.getElementById('rows').innerHTML = rows.map(function (f) {
+            return '<tr><td><b>' + esc(f.Name) + '</b></td><td>' + esc(f.Event) + '</td><td>' + esc(f.Field) + ': “' + esc(f.Before) + '” (' + esc(f.Why) + ')' + (f.After ? '<br>Should be: <b>' + esc(f.After) + '</b>' : '') + '</td><td>' +
+                (f.After ? '<button class="ghost" data-fixrow="' + esc(f.ID) + '">Fix</button>' : '<span class="src" style="white-space:nowrap">fix in the sheet</span>') + '</td></tr>';
+        }).join('');
         var added = v.Added || [];
         document.getElementById('addedbox').hidden = !added.length;
         document.getElementById('added').innerHTML = added.map(function (c) {
@@ -363,7 +375,7 @@
     document.addEventListener('click', function (e) {
         var pic = phone.matches && e.target.closest('.needs figure img');
         if (pic) { openViewer(pic); return; }
-        var b = e.target.closest('[data-add],[data-addall],[data-skip],[data-retry],[data-use],[data-proposal],[data-photo]');
+        var b = e.target.closest('[data-add],[data-addall],[data-skip],[data-retry],[data-fixrow],[data-use],[data-proposal],[data-photo]');
         if (!b) return;
         var a = b.dataset;
         if (a.photo) { photoFor = { id: a.photo, person: a.person }; document.getElementById('photopick').click(); return; }
@@ -372,6 +384,7 @@
             : a.addall ? post('admin/speakers/add', { event: a.addall }).then(function (j) { toast('Adding ' + j.added + ' speakers'); })
             : a.skip ? post('admin/speakers/skip', { id: a.skip }).then(function () { toast('Skipped'); })
             : a.retry ? post('admin/speakers/retry', { id: a.retry }).then(function () { toast('Trying again'); })
+            : a.fixrow ? post('admin/speakers/fixrow', { id: a.fixrow }).then(function (j) { toast(j.ok); })
             : a.proposal ? post('admin/speakers/use', { id: a.proposal, proposal: '1' }).then(function () { toast('Using the proposed headshot'); })
             : post('admin/speakers/use', { id: a.use, person: a.person, n: a.n }).then(function () { toast('Using creation ' + (+a.n + 1)); });
         req.catch(function (e) { toast(e && e.reason || 'That did not work, try again'); }).then(function () { b.disabled = false; last = ''; load(); });

@@ -106,6 +106,10 @@ type talk struct {
 	OnbSentAt  time.Time `json:"onb_sent_at,omitempty"`
 	OnbPushed  bool      `json:"onb_pushed,omitempty"` // Snort sent the draft itself (not the form's timer)
 	ReadAt     time.Time `json:"read_at,omitempty"`
+
+	Fixed   []string `json:"fixed,omitempty"`    // obvious slips put right at the intake (tidy.go)
+	Bounced []string `json:"bounced,omitempty"`  // the onboarding came back from these addresses (bounce.go)
+	OnbOnly []string `json:"onb_only,omitempty"` // sent again: only to these
 }
 
 // shotJob is the headshot work for one person.
@@ -141,6 +145,9 @@ type speakers struct {
 	pend pendingState      // confirmations and mails waiting for their event (cfpintake.go)
 	last map[string]string // every card's and job's state as last written to the transitions log (transitions.go)
 	kick chan struct{}
+
+	flags   []rowFlag // cells in the sheets that look wrong (rowcheck.go)
+	flagsAt time.Time
 
 	mail  bridge.SpeakerMail
 	sheet bridge.LineupSheet
@@ -228,6 +235,13 @@ func (s *Server) startSpeakers() {
 			s.testInbox()
 			if s.now().Sub(rechecked) >= recheckEvery {
 				s.dropListed()
+				s.checkBounces()
+				s.sp.mu.Lock()
+				rows := s.now().Sub(s.sp.flagsAt) >= rowsEvery
+				s.sp.mu.Unlock()
+				if rows {
+					s.checkRows()
+				}
 				rechecked = s.now()
 			}
 			web.JobDone("snort: speaker intake")
@@ -400,6 +414,7 @@ func (s *Server) readSubmission(m bridge.SpeakerMessage) (*talk, string) {
 	}
 	t := &talk{ID: m.ID, Thread: m.ThreadID, Source: source, EventID: ev.ID, EventName: ev.Name, Brand: ev.Brand,
 		Title: title, Abstract: abstract, People: people, At: m.At, State: tWaiting, Updated: s.now(), Auto: true}
+	t.Fixed = tidy(t) // the photos are paired already: their files carry the name as typed
 	// The photos, kept with the talk.
 	dir := s.talkDir(t.ID)
 	os.MkdirAll(dir, 0o700)
@@ -1617,6 +1632,9 @@ func (s *Server) persist(cp *talk, set func(t *talk)) {
 }
 
 func onboardingEmails(t *talk) []string {
+	if len(t.OnbOnly) > 0 {
+		return t.OnbOnly
+	}
 	var emails []string
 	for _, p := range t.People {
 		if p.Email != "" {
@@ -1693,9 +1711,17 @@ func (s *Server) stepOnboarding(t *talk) (string, string, bool) {
 	if !ok {
 		return "", "Snort no longer lists this event.", true
 	}
+	if t.OnbAsked.IsZero() && len(t.OnbOnly) == 0 {
+		s.emailsFromSheet(t)
+	}
 	emails := onboardingEmails(t)
 	if len(emails) == 0 {
 		return "", "No email address for the onboarding.", true
+	}
+	for _, e := range emails {
+		if !validEmail(e) {
+			return "", "The onboarding email can't go out: \"" + e + "\" is not an email address. Correct it in the sheet, then Try again.", true
+		}
 	}
 	if !t.OnbAsked.IsZero() {
 		// Asked before, the answer never reached the disk. The mailbox tells.

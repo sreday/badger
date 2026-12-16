@@ -519,6 +519,65 @@ func (s *Server) AppendTalk(eventID string, cells map[string]string) (int, error
 	return at, nil
 }
 
+// FixTalkCell changes one cell of a talk's row. The tab is read right before
+// the write: the row is found by its name, and a cell that no longer holds
+// what Snort saw is left alone.
+func (s *Server) FixTalkCell(eventID, name, column, before, after string) error {
+	if r := s.SheetReady(); r != "" {
+		return fmt.Errorf("%s", r)
+	}
+	ev, err := s.lineupEvent(eventID)
+	if err != nil {
+		return err
+	}
+	if sheet := sheetIDs(s.dir)[ev.Brand]; sheet != "" {
+		mu := sheetLock(sheet)
+		mu.Lock()
+		defer mu.Unlock()
+	}
+	id, tab, err := s.eventTab(eventID)
+	if err != nil {
+		return err
+	}
+	vals, err := s.sheets.Values(id, tab.Title)
+	if err != nil {
+		return err
+	}
+	if len(vals) == 0 {
+		return fmt.Errorf("The event's tab in the sheet is empty.")
+	}
+	nc, col := colOf(vals[0], "name"), -1
+	for i, h := range vals[0] {
+		h = strings.ToLower(strings.TrimSpace(h))
+		if col < 0 && (h == column || h == "" && column == "email") {
+			col = i
+		}
+	}
+	if nc < 0 || col < 0 {
+		return fmt.Errorf("The event's tab has no %q column.", column)
+	}
+	row := 0
+	for i := 1; i < len(vals); i++ {
+		if strings.TrimSpace(cell(vals[i], nc)) == name && strings.TrimSpace(cell(vals[i], col)) == before {
+			if row > 0 {
+				return fmt.Errorf("Two rows carry this name: this one is for you.")
+			}
+			row = i
+		}
+	}
+	if row == 0 {
+		return fmt.Errorf("The row changed in the sheet meanwhile: nothing was written.")
+	}
+	if err := s.sheets.SetCell(id, tab.Title, row, col, after); err != nil {
+		return err
+	}
+	back, err := s.sheets.Values(id, tab.Title)
+	if err != nil || row >= len(back) || cell(back[row], col) != after {
+		return fmt.Errorf("The cell did not read back as written: check it in the sheet.")
+	}
+	return nil
+}
+
 // sameShown: a cell shows what was written (spaces aside; a number may be
 // shown in the tab's own format).
 func sameShown(want, got string) bool {

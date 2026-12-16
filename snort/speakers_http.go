@@ -30,6 +30,7 @@ func (s *Server) speakerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /admin/speakers/skip", s.requireAdmin(s.handleSpeakersSkip))
 	mux.HandleFunc("POST /admin/speakers/use", s.requireAdmin(s.handleSpeakersUse))
 	mux.HandleFunc("POST /admin/speakers/retry", s.requireAdmin(s.handleSpeakersRetry))
+	mux.HandleFunc("POST /admin/speakers/fixrow", s.requireAdmin(s.handleFixRow))
 	mux.HandleFunc("POST /admin/speakers/photo", s.requireAdmin(s.handleSpeakersPhoto))
 	mux.HandleFunc("POST /admin/speakers/refresh", s.requireAdmin(s.handleSpeakersRefresh))
 	mux.HandleFunc("POST /admin/speakers/routine", s.requireAdmin(s.handleSpeakersRoutine))
@@ -63,7 +64,8 @@ type card struct {
 	Redo                                            bool
 	People                                          []cardPerson
 	Proposal                                        string
-	Ready                                           string // the finished headshot, while the card waits for Add
+	Fixed                                           []string // what Snort put right by itself (tidy.go)
+	Ready                                           string   // the finished headshot, while the card waits for Add
 	Steps                                           []stepPill
 	At                                              time.Time
 }
@@ -73,6 +75,7 @@ type stepPill struct{ Name, State string } // done, now, bad, ""
 type speakersView struct {
 	Waiting  []eventCards
 	Added    []card
+	Rows     []rowFlag // cells in the sheets that look wrong (rowcheck.go)
 	Skipped  int
 	Problems []string
 	Limit    string // the routine budget's pill, "" while the routine can be started (routine.go)
@@ -93,7 +96,7 @@ var pillOrder = []string{"headshot", "sheet", "push", "onboarding", "read"}
 
 func (s *Server) cardOf(t *talk) card {
 	c := card{ID: t.ID, Event: t.EventName, EventID: t.EventID, Brand: t.Brand, Source: map[string]string{"fasttrack": "Fast track", "cfpninja": "cfp.ninja", "redo": "Headshot redo"}[t.Source],
-		Title: t.Title, State: t.State, Step: t.Step, Note: t.Note, At: t.At, Redo: t.Redo,
+		Title: t.Title, State: t.State, Step: t.Step, Note: t.Note, At: t.At, Redo: t.Redo, Fixed: t.Fixed,
 		Gmail: "https://mail.google.com/mail/?authuser=mark@sreday.com#all/" + t.Thread}
 	for i, p := range t.People {
 		cp := cardPerson{Name: p.Name, Company: p.Company}
@@ -144,7 +147,7 @@ func (s *Server) cardOf(t *talk) card {
 func (s *Server) speakersData() speakersView {
 	s.sp.mu.Lock()
 	defer s.sp.mu.Unlock()
-	v := speakersView{Skipped: s.sp.st.Skipped, Routine: s.sp.st.Routine, CFPStale: s.cfpStaleLine(s.sp.st.CFPChecked)}
+	v := speakersView{Rows: s.sp.flags, Skipped: s.sp.st.Skipped, Routine: s.sp.st.Routine, CFPStale: s.cfpStaleLine(s.sp.st.CFPChecked)}
 	s.cfpLogMu.Lock()
 	if s.cfpProblem != "" {
 		v.Problems = append(v.Problems, s.cfpProblem)
@@ -381,6 +384,12 @@ func (s *Server) handleSpeakersRetry(w http.ResponseWriter, r *http.Request) {
 	if t == nil || t.State != tNeeds {
 		s.sp.mu.Unlock()
 		nothingDone(w, "retry", "Nothing to try again: that card is not waiting for you.")
+		return
+	}
+	if len(t.Bounced) > 0 { // the sheet is read again; the card goes on once the address there is another one
+		s.sp.mu.Unlock()
+		go s.checkBounces()
+		writeJSONResp(w, http.StatusOK, map[string]string{"ok": "reading the sheet"})
 		return
 	}
 	if t.Auto && t.Step == "headshot" {

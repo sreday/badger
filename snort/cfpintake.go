@@ -477,6 +477,7 @@ func (s *Server) cfpCard(c cfpConfirmed) (*talk, string) {
 	}
 	t := &talk{ID: cfpTalkID(c.ID), Source: "cfpninja", EventID: ev.ID, EventName: ev.Name, Brand: ev.Brand,
 		Title: c.Title, Abstract: c.Abstract, People: people, At: c.At, State: tWaiting, Updated: s.now(), Auto: true}
+	t.Fixed = tidy(t)
 	dir := s.talkDir(t.ID)
 	os.MkdirAll(dir, 0o700)
 	k := 0
