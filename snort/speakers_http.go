@@ -66,6 +66,7 @@ type card struct {
 	Proposal                                        string
 	Fixed                                           []string // what Snort put right by itself (tidy.go)
 	Ready                                           string   // the finished headshot, while the card waits for Add
+	Twins                                           int      // other waiting talks of the same speakers at this event: Marek adds one
 	Steps                                           []stepPill
 	At                                              time.Time
 }
@@ -89,6 +90,7 @@ type eventCards struct {
 	EventID, Event, Brand string
 	Cards                 []card
 	Waiting               int
+	Sure                  int // waiting, and the speaker's only talk here: what Add all adds
 }
 
 var stepNames = map[string]string{"headshot": "Headshot", "sheet": "Sheet", "push": "Website", "live": "Website", "onboarding": "Onboarding", "sent": "Onboarding", "read": "Email read"}
@@ -171,9 +173,16 @@ func (s *Server) speakersData() speakersView {
 			groups[t.EventID] = g
 			order = append(order, t.EventID)
 		}
-		g.Cards = append(g.Cards, s.cardOf(t))
+		c := s.cardOf(t)
+		if t.State == tWaiting || t.State == tNeeds {
+			c.Twins = len(s.twinsLocked(t))
+		}
+		g.Cards = append(g.Cards, c)
 		if t.State == tWaiting {
 			g.Waiting++
+			if c.Twins == 0 {
+				g.Sure++
+			}
 		}
 	}
 	for _, id := range order {
@@ -230,7 +239,8 @@ func (s *Server) handleSpeakersAdd(w http.ResponseWriter, r *http.Request) {
 	if ev != "" {
 		s.sp.mu.Lock()
 		for _, t := range s.sp.st.Talks {
-			if t.EventID == ev && t.State == tWaiting {
+			// Add all leaves a speaker's several talks alone: one is picked by hand.
+			if t.EventID == ev && t.State == tWaiting && len(s.twinsLocked(t)) == 0 {
 				ids = append(ids, t.ID)
 			}
 		}
@@ -250,7 +260,7 @@ func (s *Server) whyNotAdded(ids []string, event string) string {
 		return "Nothing was added: the request named no speaker."
 	}
 	if len(ids) == 0 {
-		return "Nothing was added: no speaker of this event is waiting."
+		return "Nothing was added: nobody here waits with a single talk. Pick one talk for a speaker who sent several."
 	}
 	s.sp.mu.Lock()
 	defer s.sp.mu.Unlock()

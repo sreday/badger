@@ -257,6 +257,8 @@
         var steps = c.State === 'waiting' ? '' : '<div class="steps">' + c.Steps.map(function (s) { return '<span class="' + s.State + '">' + esc(s.Name) + '</span>'; }).join('') + '</div>';
         var note = c.Note ? '<div class="note' + (c.State === 'needs' ? ' bad' : '') + '">' + esc(c.Note) + '</div>' : '';
         // what Snort put right by itself when the mail landed
+        // the same speaker sent several talks: one is added, the rest set aside
+        if (c.Twins) note += '<div class="note">' + (c.Twins + 1) + ' talks from ' + (c.People.length > 1 ? 'these speakers' : 'this speaker') + '. Add one: the other' + (c.Twins > 1 ? 's are' : ' is') + ' set aside and marked read.</div>';
         if (c.Fixed && c.Fixed.length) note += '<div class="note">Fixed: ' + c.Fixed.map(esc).join(' ') + '</div>';
         var needs = '';
         c.People.forEach(function (p, i) {
@@ -291,7 +293,7 @@
             waiting += g.Waiting;
             return '<section class="panel glass b-' + esc(g.Brand) + '"><div class="evhead"><div><h2>' + esc(g.Event) + '</h2>' +
                 (g.Waiting ? '<span class="sub">' + g.Waiting + ' waiting</span>' : '') + '</div>' +
-                (g.Waiting > 1 ? '<button class="push" data-addall="' + esc(g.EventID) + '">Add all to the website</button>' : '') + '</div>' +
+                (g.Sure > 1 ? '<button class="push" data-addall="' + esc(g.EventID) + '">Add all to the website</button>' : '') + '</div>' +
                 g.Cards.map(card).join('') + '</section>';
         }).join('') || '<section class="panel glass"><div class="blank">No speakers waiting.</div></section>';
         document.getElementById('count').textContent = waiting ? waiting + ' waiting' : '';

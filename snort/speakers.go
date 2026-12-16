@@ -106,6 +106,7 @@ type talk struct {
 	OnbSentAt  time.Time `json:"onb_sent_at,omitempty"`
 	OnbPushed  bool      `json:"onb_pushed,omitempty"` // Snort sent the draft itself (not the form's timer)
 	ReadAt     time.Time `json:"read_at,omitempty"`
+	Passed     bool      `json:"passed,omitempty"` // set aside: another talk of the same speakers was added; its mail is marked read
 
 	Fixed   []string `json:"fixed,omitempty"`    // obvious slips put right at the intake (tidy.go)
 	Bounced []string `json:"bounced,omitempty"`  // the onboarding came back from these addresses (bounce.go)
@@ -405,7 +406,7 @@ func (s *Server) readSubmission(m bridge.SpeakerMessage) (*talk, string) {
 	// A cfp.ninja confirmation is normally already a card, made from
 	// cfp.ninja's database a minute after the click (cfpintake.go): the
 	// mail only double-checks it and gives it its thread for "mark read".
-	if source == "cfpninja" && s.giveThread(ev.ID, people, m.ThreadID) {
+	if source == "cfpninja" && s.giveThread(ev.ID, people, title, m.ThreadID) {
 		return nil, whyHasCard
 	}
 	// Already on the lineup (the website's file or the sheet's tab)?
@@ -434,10 +435,20 @@ func (s *Server) readSubmission(m bridge.SpeakerMessage) (*talk, string) {
 
 // giveThread gives the card of a cfp.ninja confirmation its mail thread (the
 // double-check) and marks the mail read when the card is already done. True
-// when there is such a card.
-func (s *Server) giveThread(eventID string, people []person, thread string) bool {
+// when there is such a card. A speaker with several talks has several cards:
+// the mail goes to the card with its title, else to a cfp.ninja card of the
+// same speakers that still has no mail.
+func (s *Server) giveThread(eventID string, people []person, title, thread string) bool {
 	s.sp.mu.Lock()
-	t := s.sameTalkLocked(eventID, people)
+	t := s.sameTitleLocked(eventID, people, title)
+	if t == nil {
+		for _, u := range s.sameTalksLocked(eventID, people) {
+			if u.Source == "cfpninja" && u.Thread == "" {
+				t = u
+				break
+			}
+		}
+	}
 	markNow := false
 	if t != nil && t.Thread == "" && thread != "" {
 		t.Thread, t.MailSeen = thread, true
@@ -464,7 +475,7 @@ func (s *Server) attachConfirmed(m bridge.SpeakerMessage) {
 	s.sp.mu.Lock()
 	need := false
 	for _, t := range s.sp.st.Talks {
-		need = need || t.Source == "cfpninja" && t.Thread == "" && t.State != tSkipped
+		need = need || t.Source == "cfpninja" && t.Thread == "" && (t.State != tSkipped || t.Passed)
 	}
 	s.sp.mu.Unlock()
 	if !need {
@@ -478,8 +489,8 @@ func (s *Server) attachConfirmed(m bridge.SpeakerMessage) {
 	if !ok {
 		return
 	}
-	if _, _, people := parseBody(m.Text); len(people) > 0 {
-		s.giveThread(ev.ID, people, m.ThreadID)
+	if title, _, people := parseBody(m.Text); len(people) > 0 {
+		s.giveThread(ev.ID, people, title, m.ThreadID)
 	}
 }
 
@@ -714,27 +725,71 @@ func splitNames(s string) []string {
 // --- Add ----------------------------------------------------------------------
 
 // addTalks starts the steps for the given talks (one batch: one push per
-// event at the end).
+// event at the end). A speaker with several talks at one event gets one of
+// them (Marek 2026-12-16: "let us pick one"): the talk added sets the
+// others of the same speakers aside, and their mail is marked read. A solo
+// talk and a duo sharing a speaker are two talks, both stay.
 func (s *Server) addTalks(ids []string) int {
 	batch := newID()
 	n := 0
 	s.sp.mu.Lock()
-	for _, t := range s.sp.st.Talks {
-		for _, id := range ids {
-			if t.ID == id && !t.Redo && !t.Test && (t.State == tWaiting || t.State == tNeeds && t.Step == "") {
-				step := "headshot"
-				if t.HeadReady {
-					step = "sheet" // made when the mail landed
-				}
-				t.State, t.Step, t.Note, t.Batch, t.Updated, t.Auto = tWorking, step, "", batch, s.now(), false
-				n++
-			}
+	for _, id := range ids {
+		t := s.talkByID(id)
+		if t == nil || t.Redo || t.Test || !(t.State == tWaiting || t.State == tNeeds && t.Step == "") {
+			continue
+		}
+		step := "headshot"
+		if t.HeadReady {
+			step = "sheet" // made when the mail landed
+		}
+		t.State, t.Step, t.Note, t.Batch, t.Updated, t.Auto = tWorking, step, "", batch, s.now(), false
+		n++
+		for _, u := range s.twinsLocked(t) {
+			u.State, u.Step, u.Passed, u.Auto, u.Updated = tSkipped, "", true, false, s.now()
+			u.Note = "Set aside: another talk of this speaker was added."
 		}
 	}
 	s.saveSpeakersLocked()
 	s.sp.mu.Unlock()
 	s.kickSpeakers()
 	return n
+}
+
+// readPassed marks the mails of the talks set aside read (never archived).
+// A cfp.ninja card whose mail has not come yet waits for it (giveThread).
+func (s *Server) readPassed() {
+	if s.sp.mail == nil {
+		return
+	}
+	s.sp.mu.Lock()
+	var threads []string
+	for _, t := range s.sp.st.Talks {
+		if t.State != tSkipped || !t.Passed || !t.ReadAt.IsZero() || t.Thread == "" {
+			continue
+		}
+		shared := false // a thread another card still works on keeps its mark
+		for _, u := range s.sp.st.Talks {
+			shared = shared || u != t && u.Thread == t.Thread && u.State != tSkipped && u.State != tDone
+		}
+		if !shared {
+			threads = append(threads, t.Thread)
+		}
+	}
+	s.sp.mu.Unlock()
+	for _, th := range threads {
+		if s.sp.mail.MarkThreadRead(th) != nil {
+			continue // tried again at the next round
+		}
+		s.sp.mu.Lock()
+		for _, t := range s.sp.st.Talks {
+			if t.Thread == th && t.State == tSkipped && t.Passed && t.ReadAt.IsZero() {
+				t.ReadAt = s.now()
+				s.record(Entry{What: "speaker", Event: t.EventName, Result: "set aside", Note: "another talk of the speaker was added, mail read"})
+			}
+		}
+		s.saveSpeakersLocked()
+		s.sp.mu.Unlock()
+	}
 }
 
 func (s *Server) talkByID(id string) *talk {
@@ -773,6 +828,7 @@ func (s *Server) runSteps() {
 			}
 		}
 	}
+	s.readPassed()
 	s.recheckLive()
 	s.recutOnce.Do(s.recutWaiting)
 	s.cutoutTimeouts()

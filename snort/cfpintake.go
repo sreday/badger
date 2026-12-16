@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -332,7 +333,7 @@ func (s *Server) settleCFP(c cfpConfirmed, t *talk, why string) bool {
 	defer s.sp.mu.Unlock()
 	s.sp.st.Seen[cfpTalkID(c.ID)] = true
 	if t != nil {
-		if s.sameTalkLocked(t.EventID, t.People) == nil {
+		if s.sameTitleLocked(t.EventID, t.People, t.Title) == nil { // another talk of the same speaker is its own card: Marek picks one
 			s.sp.st.Talks = append(s.sp.st.Talks, t)
 			return true
 		}
@@ -494,31 +495,77 @@ func (s *Server) cfpCard(c cfpConfirmed) (*talk, string) {
 	return t, ""
 }
 
-// sameTalkLocked finds a card of the same event with the same speakers
-// (names match loosely: a mail's "Ottilie B" is cfp.ninja's "Ottilie
-// Brandvold"). The caller holds sp.mu.
-func (s *Server) sameTalkLocked(eventID string, people []person) *talk {
-	for _, t := range s.sp.st.Talks {
-		if t.EventID != eventID || len(t.People) != len(people) { // a skipped card counts too: it never comes back
-			continue
-		}
-		all := true
-		for _, p := range people {
-			found := false
-			for _, q := range t.People {
-				if looseSameName(p.Name, q.Name) {
-					found = true
-					break
-				}
-			}
-			if !found {
-				all = false
+// samePeople: the two lists name the same speakers (names match loosely: a
+// mail's "Ottilie B" is cfp.ninja's "Ottilie Brandvold"). A solo talk and a
+// duo that share a speaker are different.
+func samePeople(a, b []person) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for _, p := range a {
+		found := false
+		for _, q := range b {
+			if looseSameName(p.Name, q.Name) {
+				found = true
 				break
 			}
 		}
-		if all {
+		if !found {
+			return false
+		}
+	}
+	return true
+}
+
+// sameTitle compares two talk titles by their letters and digits only.
+func sameTitle(a, b string) bool {
+	key := func(s string) string {
+		var out strings.Builder
+		for _, r := range strings.ToLower(s) {
+			if unicode.IsLetter(r) || unicode.IsDigit(r) {
+				out.WriteRune(r)
+			}
+		}
+		return out.String()
+	}
+	return key(a) == key(b)
+}
+
+// sameTalksLocked: every card of the event with the same speakers, skipped
+// ones too (a skipped card never comes back). The caller holds sp.mu.
+func (s *Server) sameTalksLocked(eventID string, people []person) []*talk {
+	var out []*talk
+	for _, t := range s.sp.st.Talks {
+		if t.EventID == eventID && !t.Redo && !t.Test && samePeople(t.People, people) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// sameTitleLocked: the card of this very talk (same event, speakers and
+// title), or nil. The caller holds sp.mu.
+func (s *Server) sameTitleLocked(eventID string, people []person, title string) *talk {
+	for _, t := range s.sameTalksLocked(eventID, people) {
+		if sameTitle(t.Title, title) {
 			return t
 		}
 	}
 	return nil
+}
+
+// twinsLocked: the other talks of the same speakers at the same event that
+// still wait for Marek. He adds one; the others are set aside (addTalks).
+// The caller holds sp.mu.
+func (s *Server) twinsLocked(t *talk) []*talk {
+	var out []*talk
+	if t.Redo || t.Test {
+		return nil
+	}
+	for _, u := range s.sameTalksLocked(t.EventID, t.People) {
+		if u != t && (u.State == tWaiting || u.State == tNeeds) {
+			out = append(out, u)
+		}
+	}
+	return out
 }

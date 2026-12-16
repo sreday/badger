@@ -132,8 +132,71 @@ func findFace(f *fimg) face {
 			fc.width, fc.cx = g.width, g.cx
 		}
 	}
+	// Hair the colour of skin beside the face (auburn, light brown) is
+	// counted into the width and the person comes out small (2026-12-16: a
+	// face read 1.5 times too wide). Such hair is much darker than the
+	// cheeks: when it adds clearly to the rows at the eyes, it is taken off.
+	if share := hairShare(f, ey); share > hairWide {
+		fc.width /= share
+		if g := findFaceFrom(f, int(ey.y-0.6*fc.width)); g.ok {
+			fc.cx = g.cx
+		}
+	}
 	fc.top = ey.y - eyeDrop*fc.width
 	return fc
+}
+
+// hairWide: rows at the eyes this much wider by all skin than by skin as
+// bright as the cheeks have skin-coloured hair counted in. hairLum: skin
+// darker than this share of the cheeks is hair.
+const (
+	hairWide = 1.2
+	hairLum  = 0.35
+)
+
+// hairShare is how much wider the face is by all skin than by skin at least
+// hairLum as bright as the cheeks, on the rows around the eyes (above a
+// beard, under a fringe): 1 when no skin-coloured hair lies beside the face.
+func hairShare(f *fimg, ey eyes) float64 {
+	lum := func(p []float32) float64 { return 255 * float64(0.299*p[0]+0.587*p[1]+0.114*p[2]) }
+	var all, bright []int
+	var cheeks []float64
+	y0, y1 := int(ey.y-0.05*ey.f), int(ey.y+0.3*ey.f)
+	if y0 < 0 || y1 >= f.H {
+		return 1
+	}
+	// the cheeks' own brightness: the brighter half of the skin on these rows
+	for y := y0; y <= y1; y += 2 {
+		for x := 0; x < f.W; x += 2 {
+			if p := f.at(x, y); p[3] > 0.9 && isSkin(p) {
+				cheeks = append(cheeks, lum(p))
+			}
+		}
+	}
+	if len(cheeks) < 50 {
+		return 1
+	}
+	sort.Float64s(cheeks)
+	minLum := hairLum * cheeks[len(cheeks)*3/4]
+	for y := y0; y <= y1; y++ {
+		a, b := 0, 0
+		for x := 0; x < f.W; x++ {
+			if p := f.at(x, y); p[3] > 0.9 && isSkin(p) {
+				a++
+				if lum(p) >= minLum {
+					b++
+				}
+			}
+		}
+		all, bright = append(all, a), append(bright, b)
+	}
+	sort.Ints(all)
+	sort.Ints(bright)
+	a, b := all[len(all)*85/100], bright[len(bright)*85/100]
+	if b == 0 {
+		return 1
+	}
+	return float64(a) / float64(b)
 }
 
 // findFaceFrom is the face by skin colour alone, looked for from row start

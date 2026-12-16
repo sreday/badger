@@ -229,3 +229,44 @@ func TestNoSeeThroughRim(t *testing.T) {
 		}
 	}
 }
+
+// Hair the colour of skin beside the face (auburn, light brown) is not
+// face: the width is the bright skin's, and a face without such hair keeps
+// the width it had.
+func TestSkinColouredHairIsNotFace(t *testing.T) {
+	plain := testPerson(800, 1000)
+	eyesOn := func(f *fimg) {
+		for _, dx := range []int{-55, 55} { // two dark eyes, so the face is hung by them
+			for y := 255; y < 275; y++ {
+				for x := 400 + dx - 28; x < 400+dx+28; x++ {
+					p := f.at(x, y)
+					p[0], p[1], p[2] = 0.2, 0.12, 0.1
+				}
+			}
+		}
+	}
+	eyesOn(plain)
+	want := findFace(plain)
+	if !want.ok {
+		t.Fatal("no face on the plain person")
+	}
+	hairy := testPerson(800, 1000)
+	eyesOn(hairy)
+	for y := 150; y < 600; y++ { // long dark auburn hair down both sides of the head
+		for x := 190; x < 610; x++ {
+			if p := hairy.at(x, y); p[3] == 0 || x < 272 || x >= 528 {
+				p[0], p[1], p[2], p[3] = 0.30, 0.17, 0.12, 1
+			}
+		}
+	}
+	if !isSkin(hairy.at(200, 300)) {
+		t.Fatal("the test hair must pass the skin test")
+	}
+	got := findFace(hairy)
+	if !got.ok || math.Abs(got.width-want.width) > 0.08*want.width {
+		t.Fatalf("face width with skin-coloured hair %.0f, without %.0f", got.width, want.width)
+	}
+	if raw := findFaceFrom(hairy, 0); raw.width < 1.3*want.width {
+		t.Fatalf("the test does not show the fault: all-skin width %.0f against %.0f", raw.width, want.width)
+	}
+}
