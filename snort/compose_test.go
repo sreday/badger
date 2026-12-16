@@ -263,7 +263,9 @@ func TestSkinColouredHairIsNotFace(t *testing.T) {
 		t.Fatal("the test hair must pass the skin test")
 	}
 	got := findFace(hairy)
-	if !got.ok || math.Abs(got.width-want.width) > 0.08*want.width {
+	// Down to what a face without such hair reads as (hairWide of the bare
+	// cheeks at most), never smaller than the face itself.
+	if !got.ok || got.width < 0.95*want.width || got.width > (hairWide+0.05)*want.width {
 		t.Fatalf("face width with skin-coloured hair %.0f, without %.0f", got.width, want.width)
 	}
 	if raw := findFaceFrom(hairy, 0); raw.width < 1.3*want.width {

@@ -137,7 +137,7 @@ func findFace(f *fimg) face {
 	// face read 1.5 times too wide). Such hair is much darker than the
 	// cheeks: when it adds clearly to the rows at the eyes, it is taken off.
 	if share := hairShare(f, ey); share > hairWide {
-		fc.width /= share
+		fc.width *= hairWide / share // down to what a face without such hair reads as: no jump at the threshold, and not the bare cheeks (that made the person too big)
 		if g := findFaceFrom(f, int(ey.y-0.6*fc.width)); g.ok {
 			fc.cx = g.cx
 		}
