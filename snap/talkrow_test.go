@@ -64,15 +64,15 @@ func (g *gridSheet) server(t *testing.T) *httptest.Server {
 				for kind, raw := range req {
 					kinds = append(kinds, kind)
 					switch kind {
-					case "appendDimension":
-						var a struct{ Length int }
-						json.Unmarshal(raw, &a)
-						grid += a.Length
 					case "insertDimension":
-						var a struct{ Range struct{ StartIndex int } }
+						var a struct {
+							Range             struct{ StartIndex int }
+							InheritFromBefore bool
+						}
 						json.Unmarshal(raw, &a)
 						at := a.Range.StartIndex
-						if at > grid {
+						// right under the last row only when it inherits from the row above
+						if at > grid || at == grid && !a.InheritFromBefore {
 							ok = false
 							break
 						}
@@ -178,7 +178,7 @@ func TestNewTalkNeverWritesOverAHandAddedRow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(g.batches) != 1 || !reflect.DeepEqual(g.batches[0][:3], []string{"appendDimension", "insertDimension", "updateCells"}) {
+	if len(g.batches) != 1 || !reflect.DeepEqual(g.batches[0][:3], []string{"insertDimension", "updateCells", "copyPaste"}) {
 		t.Fatalf("one request, the row opened before it is filled: %v", g.batches)
 	}
 	want := []string{"", "talk", "Jane Doe", "2", "jane@example.com", "1", "Acme", "Jane Doe.png"}
@@ -196,6 +196,20 @@ func TestNewTalkNeverWritesOverAHandAddedRow(t *testing.T) {
 		if !reflect.DeepEqual(g.rows[i], r) {
 			t.Fatalf("row %d changed: %v", i, g.rows[i])
 		}
+	}
+}
+
+// New talks in a full tab leave no empty row under the lineup.
+func TestNewTalkLeavesNoEmptyRow(t *testing.T) {
+	g := &gridSheet{rows: talkTab(), grid: 3}
+	s := talkRig(t, g)
+	for _, n := range [][2]string{{"Jane Doe", "2"}, {"John Roe", "1"}, {"Jo Bloggs", "2"}} {
+		if _, err := s.AppendTalk("sreday/2027-testville-q1", newTalk(n[0], n[1])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(g.rows) != 6 || g.grid != 6 {
+		t.Fatalf("%d rows filled, the grid has %d", len(g.rows), g.grid)
 	}
 }
 

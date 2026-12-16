@@ -118,10 +118,12 @@ type SheetCell struct {
 // ONE batch: Google does all of it or none. Because the row is always new,
 // nothing a person typed can be written over: a row someone added a moment
 // ago only ends up one line lower. The new row takes the look (fills,
-// borders) of the row above. grow: rows to add at the bottom first, for a
-// tab whose grid is full. Each cell goes in in its own kind; more: further
+// borders) of the row above. Right under a full tab's last row works too:
+// Google opens a row there as long as it inherits from the row above, so no
+// spare row is added first (one was, until 2026-12-15, and stayed behind
+// empty under the lineup). Each cell goes in in its own kind; more: further
 // requests of the same batch (the track colour).
-func (c *Sheets) InsertTalkRow(id string, gid int64, at, grow int, cells []SheetCell, more ...any) error {
+func (c *Sheets) InsertTalkRow(id string, gid int64, at int, cells []SheetCell, more ...any) error {
 	vals := make([]any, len(cells))
 	for i, x := range cells {
 		v := map[string]any{}
@@ -136,9 +138,6 @@ func (c *Sheets) InsertTalkRow(id string, gid int64, at, grow int, cells []Sheet
 		vals[i] = map[string]any{"userEnteredValue": v}
 	}
 	var reqs []any
-	if grow > 0 {
-		reqs = append(reqs, map[string]any{"appendDimension": map[string]any{"sheetId": gid, "dimension": "ROWS", "length": grow}})
-	}
 	reqs = append(reqs,
 		map[string]any{"insertDimension": map[string]any{
 			"range":             map[string]any{"sheetId": gid, "dimension": "ROWS", "startIndex": at, "endIndex": at + 1},

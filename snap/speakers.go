@@ -485,16 +485,12 @@ func (s *Server) AppendTalk(eventID string, cells map[string]string) (int, error
 		}
 	}
 	at, _ := talkRowFor(vals, cells["day"], cells["track"])
-	grow := 0
-	if tab.Rows > 0 && at >= tab.Rows {
-		grow = at + 1 - tab.Rows // a full tab: a row at the bottom first, so the new row opens inside the grid
-	}
 	// The row is written the way a person fills the tab (2026-12-03): day
 	// and track as numbers, the photo as the tab's own formula on the name,
 	// and the track cell in its track's colour. A new row opens at `at`, so
 	// the rows from there on move down by one.
 	typed, look := talkRowCells(vals, row, at, true, tab.GID)
-	if err := s.sheets.InsertTalkRow(id, tab.GID, at, grow, typed, look...); err != nil {
+	if err := s.sheets.InsertTalkRow(id, tab.GID, at, typed, look...); err != nil {
 		return 0, err
 	}
 	back, err := s.sheets.Values(id, tab.Title)
