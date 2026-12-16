@@ -31,6 +31,9 @@
     .acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
     .note { font-size: .76rem; font-weight: 700; margin-top: 5px; }
     .note.bad { color: #991b1b; }
+    .talks { display: grid; gap: 6px; margin-top: 4px; }
+    .talkrow { display: flex; gap: 8px 10px; align-items: center; flex-wrap: wrap; }
+    .talkrow .t { flex: 1 1 240px; min-width: 0; }
     .needs { grid-column: 1 / -1; display: flex; gap: 14px; flex-wrap: wrap; padding: 10px 0 2px; }
     .needs .who { font-weight: 800; font-size: .8rem; width: 100%; }
     .needs figure { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
@@ -121,6 +124,9 @@
         .acts:empty { display: none; }
         .acts button { min-height: 48px; }
         .acts button:first-child { flex: 1; }
+        .talks { gap: 12px; margin-top: 6px; }
+        .talkrow .t { flex-basis: 100%; }
+        .talkrow button { min-height: 48px; flex: 1; }
 
         .needs { display: block; padding: 4px 0 0; }
         .needs .who { font-size: .875rem; margin-bottom: 8px; }
@@ -238,7 +244,9 @@
     var stateWords = { waiting: 'waiting', working: 'working', needs: 'needs you', done: 'added' };
     var stateCls = { waiting: 'off', working: 'wait', needs: 'bad', done: 'ok' };
 
-    function card(c) {
+    // twins: the other waiting talks of the same speakers at this event. They share one tile:
+    // each talk is a row with its own Add button; adding one sets the others aside.
+    function card(c, twins) {
         var faces = c.People.map(function (p, i) {
             return p.Photo ? '<img class="sq" src="' + esc(p.Photo) + '" alt="">'
                 : '<div class="nophoto" data-photo="' + esc(c.ID) + '" data-person="' + i + '">' + (phone.matches ? 'add a photo' : 'drop a photo') + '</div>';
@@ -252,13 +260,15 @@
         }).join('');
         var acts = '';
         if (c.State === 'waiting' && c.Redo) acts = '<button class="ghost" data-skip="' + esc(c.ID) + '">Skip</button>';
+        else if (twins) acts = '<button class="ghost" data-skip="' + esc([c].concat(twins).map(function (x) { return x.ID; }).join(',')) + '">Skip</button>';
         else if (c.State === 'waiting') acts = '<button class="open" data-add="' + esc(c.ID) + '">Add to the website</button><button class="ghost" data-skip="' + esc(c.ID) + '">Skip</button>';
         else if (c.State === 'needs') acts = '<button class="ghost" data-retry="' + esc(c.ID) + '">Try again</button><button class="ghost" data-skip="' + esc(c.ID) + '">Skip</button>';
         var steps = c.State === 'waiting' ? '' : '<div class="steps">' + c.Steps.map(function (s) { return '<span class="' + s.State + '">' + esc(s.Name) + '</span>'; }).join('') + '</div>';
         var note = c.Note ? '<div class="note' + (c.State === 'needs' ? ' bad' : '') + '">' + esc(c.Note) + '</div>' : '';
         // what Snort put right by itself when the mail landed
         // the same speaker sent several talks: one is added, the rest set aside
-        if (c.Twins) note += '<div class="note">' + (c.Twins + 1) + ' talks from ' + (c.People.length > 1 ? 'these speakers' : 'this speaker') + '. Add one: the other' + (c.Twins > 1 ? 's are' : ' is') + ' set aside and marked read.</div>';
+        if (twins) note += '<div class="note">' + (twins.length + 1) + ' talks. Add one: the other' + (twins.length > 1 ? 's are' : ' is') + ' set aside and marked read.</div>';
+        else if (c.Twins) note += '<div class="note">' + (c.Twins + 1) + ' talks from ' + (c.People.length > 1 ? 'these speakers' : 'this speaker') + '. Add one: the other' + (c.Twins > 1 ? 's are' : ' is') + ' set aside and marked read.</div>';
         if (c.Fixed && c.Fixed.length) note += '<div class="note">Fixed: ' + c.Fixed.map(esc).join(' ') + '</div>';
         var needs = '';
         c.People.forEach(function (p, i) {
@@ -274,10 +284,27 @@
         if (c.Ready) needs += '<div class="needs ready"><div class="pics"><figure><img src="' + esc(c.Ready) + '" alt=""><figcaption>Headshot on the sites</figcaption></figure></div></div>';
         if (c.Proposal && c.State === 'needs') needs += '<div class="needs"><div class="pics"><figure><img src="' + esc(c.Proposal) + '" alt=""><figcaption>Proposed headshot</figcaption><button class="ghost" data-proposal="' + esc(c.ID) + '">Use it</button></figure></div></div>';
         return '<div class="pill sp" data-card="' + esc(c.ID) + '"><div class="faces">' + faces + '</div><div>' +
-            '<div class="pn">' + names + '</div><div class="t">' + esc(c.Title) + '</div>' +
-            '<div class="meta"><span class="src">' + esc(c.Source) + '</span>' + (c.Redo ? '' : '<a class="src" href="' + esc(c.Gmail) + '" target="_blank" rel="noopener">Gmail ↗</a>') + links +
+            '<div class="pn">' + names + '</div>' + (twins ? '<div class="talks">' + [c].concat(twins).map(function (x) {
+                return '<div class="talkrow"><div class="t">' + esc(x.Title) + '</div><a class="src" href="' + esc(x.Gmail) + '" target="_blank" rel="noopener">Gmail ↗</a>' +
+                    '<button class="open" data-add="' + esc(x.ID) + '">Add to the website</button></div>';
+            }).join('') + '</div>' : '<div class="t">' + esc(c.Title) + '</div>') +
+            '<div class="meta"><span class="src">' + esc(c.Source) + '</span>' + (c.Redo || twins ? '' : '<a class="src" href="' + esc(c.Gmail) + '" target="_blank" rel="noopener">Gmail ↗</a>') + links +
             '<span class="phase ' + (stateCls[c.State] || 'off') + '">' + esc(stateWords[c.State] || c.State) + '</span></div>' + steps + note + '</div>' +
             '<div class="acts">' + acts + '</div>' + needs + '</div>';
+    }
+
+    // tiles: an event's cards, the waiting talks of the same speakers folded into one tile.
+    function tiles(cards) {
+        var who = function (c) { return c.People.map(function (p) { return p.Name.toLowerCase(); }).sort().join('|'); };
+        var fold = function (c) { return c.Twins && c.State === 'waiting' && !c.Redo; };
+        var used = {};
+        return cards.map(function (c) {
+            if (used[c.ID]) return '';
+            if (!fold(c)) return card(c);
+            var rest = cards.filter(function (x) { return x !== c && fold(x) && who(x) === who(c); });
+            rest.forEach(function (x) { used[x.ID] = true; });
+            return card(c, rest.length ? rest : null);
+        }).join('');
     }
 
     var last = '';
@@ -294,7 +321,7 @@
             return '<section class="panel glass b-' + esc(g.Brand) + '"><div class="evhead"><div><h2>' + esc(g.Event) + '</h2>' +
                 (g.Waiting ? '<span class="sub">' + g.Waiting + ' waiting</span>' : '') + '</div>' +
                 (g.Sure > 1 ? '<button class="push" data-addall="' + esc(g.EventID) + '">Add all to the website</button>' : '') + '</div>' +
-                g.Cards.map(card).join('') + '</section>';
+                tiles(g.Cards) + '</section>';
         }).join('') || '<section class="panel glass"><div class="blank">No speakers waiting.</div></section>';
         document.getElementById('count').textContent = waiting ? waiting + ' waiting' : '';
         document.title = (waiting ? '(' + waiting + ') ' : '') + 'Speakers · Snort by Badger';
@@ -384,7 +411,7 @@
         b.disabled = true;
         var req = a.add ? post('admin/speakers/add', { id: a.add }).then(function () { toast('Adding to the website'); })
             : a.addall ? post('admin/speakers/add', { event: a.addall }).then(function (j) { toast('Adding ' + j.added + ' speakers'); })
-            : a.skip ? post('admin/speakers/skip', { id: a.skip }).then(function () { toast('Skipped'); })
+            : a.skip ? Promise.all(a.skip.split(',').map(function (id) { return post('admin/speakers/skip', { id: id }); })).then(function () { toast('Skipped'); })
             : a.retry ? post('admin/speakers/retry', { id: a.retry }).then(function () { toast('Trying again'); })
             : a.fixrow ? post('admin/speakers/fixrow', { id: a.fixrow }).then(function (j) { toast(j.ok); })
             : a.proposal ? post('admin/speakers/use', { id: a.proposal, proposal: '1' }).then(function () { toast('Using the proposed headshot'); })
