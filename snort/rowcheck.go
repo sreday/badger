@@ -96,6 +96,8 @@ func flagsOf(ev Event, header []string, rows [][]string) []rowFlag {
 					full += " at " + b.Company
 				}
 				add("name", "Name", a.Name, "", "the surname is under organization: "+full+". The headshot's file needs the full name too")
+			case companyNote.MatchString(a.Company):
+				add("organization", "Organization", a.Company, "", "a note to you, not a company. It shows on the website")
 			case a.Company != b.Company:
 				add("organization", "Organization", a.Company, b.Company, "that is the speaker's surname")
 			}

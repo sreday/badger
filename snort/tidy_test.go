@@ -28,6 +28,10 @@ func TestTidyPeople(t *testing.T) {
 		{"spelt so on LinkedIn too", person{Name: "Marian Sample", Company: "Initech", Email: "marain.sample@initech.com", LinkedIn: "https://www.linkedin.com/in/marain-sample"}, "Marian Sample", "Initech", ""},
 		{"another spelling is no slip", person{Name: "Mateusz Sample", Company: "Initech", Email: "mateus.sample@initech.com"}, "Mateusz Sample", "Initech", ""},
 		{"a provider misspelt", person{Name: "Ada Example", Company: "Initech", Email: "ada99@gmial.com"}, "Ada Example", "Initech", "ada99@gmail.com"},
+		{"a note under Company", person{Name: "Ada Example", Company: "Initech (please do not write the name of my company until I have approval)", Email: "ada@gmail.com"}, "Ada Example", "", ""},
+		{"a note with an apostrophe", person{Name: "Ada Example", Company: "Initech - don’t publish yet", Email: "ada@gmail.com"}, "Ada Example", "", ""},
+		{"brackets are no note", person{Name: "Ada Example", Company: "Initech (YC F25)", Email: "ada@gmail.com"}, "Ada Example", "Initech (YC F25)", ""},
+		{"one swapped name may be a name of its own until it bounces", person{Name: "Ada Example", Company: "Initech", Email: "aad@initech.com"}, "Ada Example", "Initech", ""},
 		{"two-part country domain", person{Name: "Ada Example", Company: "Example", Email: "ada@initech.co.uk"}, "Ada Example", "Initech", ""},
 	} {
 		c.in.Email = strings.ToLower(c.in.Email)
@@ -133,6 +137,32 @@ func TestBouncedOnboardingGoesOutAgain(t *testing.T) {
 	s.runSteps()
 	if c := tidyCard(s); c.State != tWorking || c.Step != "sent" || *onb != 1 || len(onboardingEmails(&c)) != 1 || onboardingEmails(&c)[0] != "cy@hooli.com" {
 		t.Fatalf("after the correction: %s %s %q, %d asked", c.State, c.Step, c.Note, *onb)
+	}
+}
+
+// An obvious slip needs nobody: Snort corrects the sheet and sends it again,
+// once. If the corrected address bounces too, the card needs Marek.
+func TestBouncedSlipCorrectsItself(t *testing.T) {
+	s, _, mail, sheet, _, onb := speakerWorld(t)
+	withEmails(s, sheet)
+	doneCard(s, sheet, "palceholder@hooli.com")
+	mail.bounces = []string{"palceholder@hooli.com"}
+	s.checkBounces()
+	s.runSteps()
+	s.checkBounces()
+	s.runSteps()
+	c := tidyCard(s)
+	if c.Step != "sent" || *onb != 1 || len(c.Fixed) != 1 || onboardingEmails(&c)[0] != "placeholder@hooli.com" {
+		t.Fatalf("%s %s %q %v, %d asked", c.State, c.Step, c.Note, c.Fixed, *onb)
+	}
+	if got := s.sheetEmails(&c); len(got) != 1 || got[0] != "placeholder@hooli.com" {
+		t.Fatalf("sheet: %v", got)
+	}
+	s.persist(&c, func(t *talk) { t.State, t.Step, t.OnbSentAt = tDone, "", s.now() })
+	mail.bounces = append(mail.bounces, "placeholder@hooli.com")
+	s.checkBounces()
+	if c := tidyCard(s); c.State != tNeeds || *onb != 1 {
+		t.Fatalf("second bounce: %s %q, %d asked", c.State, c.Note, *onb)
 	}
 }
 

@@ -10,10 +10,11 @@ import (
 // An onboarding email that bounced (Marek 2026-12-15: one went to a
 // mistyped address, and the mail server's answer sat in the inbox unseen).
 // For three days after an onboarding went out Snort looks for a mail
-// server's "could not be delivered" naming the address. The card then needs
-// Marek: he corrects the address in the sheet, and Snort sends the
-// onboarding again, to the corrected address only, through the same draft
-// an hour ahead. One he already sent by hand is found and not repeated.
+// server's "could not be delivered" naming the address. An obvious slip (two
+// letters of the name swapped) Snort corrects in the sheet by itself. Any
+// other needs Marek: he corrects the address in the sheet. Either way Snort
+// sends the onboarding again, to the corrected address only, through the same
+// draft an hour ahead. One he already sent by hand is found and not repeated.
 
 const bounceWatch = 72 * time.Hour
 
@@ -68,6 +69,12 @@ func (s *Server) checkBounce(t talk) {
 		}
 	}
 	fresh, people := s.correctedEmails(&t, back)
+	fixed := ""
+	if len(fresh) == 0 {
+		if fixed = s.mendInSheet(&t, back); fixed != "" {
+			fresh, people = s.correctedEmails(&t, back)
+		}
+	}
 	var send []string
 	for _, e := range fresh {
 		there, err := s.onboardedAt(t.EventName, e)
@@ -84,6 +91,9 @@ func (s *Server) checkBounce(t talk) {
 	o := s.talkByID(t.ID)
 	if o == nil || o.State != was || o.OnbMsg != t.OnbMsg {
 		return // it moved on meanwhile
+	}
+	if fixed != "" && len(fresh) > 0 {
+		o.Fixed = append(append([]string(nil), o.Fixed...), fixed)
 	}
 	switch {
 	case len(fresh) == 0:
@@ -104,6 +114,36 @@ func (s *Server) checkBounce(t talk) {
 	}
 	o.Updated = s.now()
 	s.saveSpeakersLocked()
+}
+
+// mendInSheet corrects the bounced addresses in the speaker's row when every
+// one of them is an obvious slip, and says what it did. "" = nothing done.
+// The corrected address has no slip left, so if it bounces too, it is Marek's.
+func (s *Server) mendInSheet(t *talk, back []string) string {
+	name, cell := s.sheetMailCell(t)
+	after := cell
+	var did []string
+	for _, e := range back {
+		to := ""
+		for _, p := range t.People {
+			if strings.EqualFold(p.Email, e) {
+				p.Email = strings.ToLower(p.Email)
+				to = mendBounced(p)
+			}
+		}
+		if to == "" || !validEmail(to) || strings.Count(strings.ToLower(after), e) != 1 {
+			return ""
+		}
+		i := strings.Index(strings.ToLower(after), e)
+		after = after[:i] + to + after[i+len(e):]
+		did = append(did, "email "+e+" bounced, corrected to "+to+".")
+	}
+	if err := s.sp.sheet.FixTalkCell(t.EventID, name, "email", cell, after); err != nil {
+		log.Printf("snort: speakers: a bounced address could not be corrected in the sheet")
+		return ""
+	}
+	log.Printf("snort: speakers: a bounced address with an obvious slip corrected in the sheet")
+	return strings.Join(did, " ")
 }
 
 // correctedEmails reads the speaker's row in the sheet: the addresses that
@@ -149,21 +189,28 @@ func emailCol(header []string) int {
 // sheetEmails are the addresses in the talk's own row of the sheet, nil
 // when the row or the sheet can't be read.
 func (s *Server) sheetEmails(t *talk) []string {
+	_, cell := s.sheetMailCell(t)
+	return splitEmails(cell)
+}
+
+// sheetMailCell is the name and the email cell of the talk's own row, as they
+// stand in the sheet.
+func (s *Server) sheetMailCell(t *talk) (name, cell string) {
 	if s.sp.sheet == nil || s.sp.sheet.SheetReady() != "" || len(t.People) == 0 {
-		return nil
+		return "", ""
 	}
 	header, rows, err := s.sp.sheet.TalkRows(t.EventID)
 	if err != nil {
-		return nil
+		return "", ""
 	}
 	nc, lc, ec := colIndex(header, "name"), colIndex(header, "linkedin"), emailCol(header)
 	for _, r := range rows {
 		h := linkedinHandle(at(r, lc))
 		if sameName(at(r, nc), joinNames(t.People)) || h != "" && h == linkedinHandle(t.People[0].LinkedIn) {
-			return splitEmails(at(r, ec))
+			return at(r, nc), at(r, ec)
 		}
 	}
-	return nil
+	return "", ""
 }
 
 func at(r []string, c int) string {

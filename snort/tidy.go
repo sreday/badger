@@ -15,6 +15,8 @@ import (
 //   - the surname typed under Company: the email address, the LinkedIn
 //     profile or the full name says it is the surname. The company then
 //     comes from a work address ("ada@initech.com"), written as the bio has it;
+//   - a note to us typed under Company ("please do not publish it yet"): the
+//     field is left blank, the name with it, so neither reaches the website;
 //   - "Title:", "Abstract:" or "Bio:" typed into its own field;
 //   - an email address with two letters of the speaker's name swapped, or a
 //     misspelt mail provider.
@@ -28,6 +30,9 @@ var (
 	abstractLabel = regexp.MustCompile(`(?i)^\s*(?:talk\s+)?abstract\s*:\s*`)
 	bioLabel      = regexp.MustCompile(`(?i)^\s*(?:short\s+)?bio\s*:\s*`)
 )
+
+// companyNote: a request typed into the Company field, not a company.
+var companyNote = regexp.MustCompile(`(?i)\b(?:do not|don['’]?t|not to|never|can(?:no|['’]?)t|please)\b[^.]{0,60}\b(?:write|publish|mention|share|show|list|name|display|use|print|disclose|put|post|add|include)\b|\bapproval from\b|\b(?:compliance|employer|company|legal) approval\b|\bconfidential\b`)
 
 // freeMail: providers whose domain says nothing about a company.
 var freeMail = map[string]bool{"gmail": true, "googlemail": true, "outlook": true, "hotmail": true, "live": true, "msn": true, "yahoo": true, "ymail": true,
@@ -50,6 +55,10 @@ func tidy(t *talk) []string {
 	for i := range people {
 		p := &people[i]
 		p.Bio = bioLabel.ReplaceAllString(p.Bio, "")
+		if companyNote.MatchString(p.Company) {
+			p.Company = ""
+			did = append(did, "the form had a note to you under Company (see the mail). Company left blank, nothing of it is published.")
+		}
 		if name, ok := surnameInCompany(*p); ok {
 			p.Name, p.Company = name, companyOf(*p, t.Abstract)
 			line := "the form had the surname under Company. Now " + p.Name
@@ -192,6 +201,28 @@ func swapBack(local string, p person) string {
 		}
 	}
 	return local
+}
+
+// mendBounced is for an address a mail server refused, so it is wrong for
+// sure: besides mendEmail's slips, the whole part before the @ may be the
+// speaker's name with two neighbouring letters swapped ("aad@" of Ada).
+// "" when there is nothing obvious.
+func mendBounced(p person) string {
+	if e := mendEmail(p); e != p.Email {
+		return e
+	}
+	local, domain, ok := strings.Cut(p.Email, "@")
+	names := strings.Fields(normName(p.Name))
+	if !ok || len(names) == 0 {
+		return ""
+	}
+	first, last := names[0], names[len(names)-1]
+	for _, n := range append(names, first+last, last+first, first[:1]+last) {
+		if swapped(local, n) {
+			return n + "@" + domain
+		}
+	}
+	return ""
 }
 
 // swapped: a is b with two neighbouring letters the other way round.
