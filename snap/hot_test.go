@@ -306,22 +306,26 @@ func TestFireOnArrival(t *testing.T) {
 	if fires != 4 || !strings.Contains(text, "2 thread(s) wait") {
 		t.Fatalf("two threads waiting: %d %q", fires, text)
 	}
-	// The same queue never starts it twice: the hourly run is the net.
+	// The same queue doesn't start it again within the hour, and does after.
 	s.fireIfWaiting(now.Add(3 * time.Hour))
 	if fires != 4 {
-		t.Fatal("started twice for the same queue")
+		t.Fatal("started twice for the same queue within an hour")
 	}
-	// A start that fails is not tried again for that queue either.
+	s.fireIfWaiting(now.Add(3*time.Hour + 12*time.Minute))
+	if fires != 5 {
+		t.Fatal("a queue still waiting after an hour should be tried again")
+	}
+	// A start that fails is not tried again for that queue within the hour either.
 	status = http.StatusInternalServerError
 	more.ID = "q"
 	s.store.Update("q", func(x *Thread) { *x = more })
 	s.excerpts["q"] = cached{"2", "<thread id=\"q\">...</thread>\n"}
 	s.fireIfWaiting(now.Add(4 * time.Hour))
-	s.fireIfWaiting(now.Add(5 * time.Hour))
-	if fires != 5 {
-		t.Fatalf("a failed start should be tried once: %d", fires)
+	s.fireIfWaiting(now.Add(4*time.Hour + 30*time.Minute))
+	if fires != 6 {
+		t.Fatalf("a failed start should be tried once an hour: %d", fires)
 	}
-	if c := s.claudeInfo(); c.Fires != 4 || !strings.Contains(c.LastProblem, "Couldn't start Claude") {
+	if c := s.claudeInfo(); c.Fires != 5 || !strings.Contains(c.LastProblem, "Couldn't start Claude") {
 		t.Fatalf("claude info: %+v", c)
 	}
 	// Nothing waits: no start.
@@ -330,7 +334,7 @@ func TestFireOnArrival(t *testing.T) {
 		s.store.Update(id, func(x *Thread) { x.ClaudeHistory, x.AnalyzedBy = "2", "claude" })
 	}
 	s.fireIfWaiting(now.Add(6 * time.Hour))
-	if fires != 5 {
+	if fires != 6 {
 		t.Fatal("fired with nothing waiting")
 	}
 }

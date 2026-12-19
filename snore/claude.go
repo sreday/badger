@@ -16,7 +16,7 @@ import (
 // speakers" GETs /api/queue with the bearer token, scouts each topic it is
 // handed and POSTs /api/answers. Every day from 05:00 UTC the clock queues a
 // job per tab with room (every tab on Saturdays); "Scout now" on the board queues them at once. The routine looks
-// at the queue every hour on its own schedule (no API trigger, no token).
+// at the queue twice a day (05:15 and 15:15 UTC) on its own schedule (no API trigger, no token).
 
 const (
 	jobLife  = 7 * 24 * time.Hour

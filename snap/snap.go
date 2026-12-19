@@ -8,7 +8,8 @@
 // (robots, newsletters, calendar answers, nobody replied), checks lineups,
 // and queues the changed, ripe threads as short excerpts. Claude does the
 // reading on Marek's subscription: a Claude Code routine fetches the queue
-// (GET /snap/api/queue) every hour from 06:20 to 22:20 UTC and posts its
+// (GET /snap/api/queue) when Snout starts it (hot.go) or on its two runs a
+// day (06:20 and 16:20 UTC), and posts its
 // read back (POST /snap/api/answers). Only what Claude flags is shown.
 package snap
 

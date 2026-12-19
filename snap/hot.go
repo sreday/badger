@@ -29,8 +29,9 @@ import (
 //     day (Thread.Ripe), and goes first in the queue.
 //   - When such a thread waits in the queue, Snout starts the reading
 //     routine itself through its API trigger (fireIfWaiting), at most once every
-//     five minutes. Other threads that wait start it too, once per queue and
-//     ten minutes apart. The hourly run stays as the safety net.
+//     five minutes. Other threads that wait start it too, ten minutes
+//     apart. A queue a start didn't settle is tried again after an hour. Two
+//     scheduled runs a day stay as the safety net.
 //   - The Hot tab shows at most five threads: someone wrote in the last 7
 //     days, the ball is with Mark, and Claude says it needs him. The rest
 //     wait in their own tab (marked hot) until there's room on the plate.
@@ -43,6 +44,7 @@ const (
 	topBlockAge  = 30 * 24 * time.Hour
 	fireGap      = 5 * time.Minute  // between two starts of the reading routine for fresh mail
 	readGap      = 10 * time.Minute // and for anything else that waits; also how long after a fetch the routine counts as at work
+	retryGap     = time.Hour        // before the same queue, which a start didn't settle, is tried again
 	fetchGrace   = 3 * time.Minute  // the routine fetched the queue this recently: it's at work
 
 	recentQuery = "newer_than:2d category:primary -in:chats -in:spam -in:trash -in:drafts"
@@ -277,7 +279,7 @@ func (s *Server) handleReadToken(w http.ResponseWriter, r *http.Request) {
 }
 
 // The routine budget (package budget; kept in data/snap/budget.json, so a
-// restart doesn't hand out a new one). The routine's own hourly runs are not
+// restart doesn't hand out a new one). The routine's own scheduled runs are not
 // limited: they read what waits.
 const (
 	maxSelfStarts     = 60 // times a UTC day Snout starts the reading routine itself
@@ -341,10 +343,11 @@ func fireStatus(err error) int {
 // fireIfWaiting starts the reading routine when the queue has work (Marek
 // 2026-11-17: most hourly runs found it empty, so the schedule is only the
 // safety net). Fresh mail keeps its fast lane: a start every five minutes
-// while it waits, maxHotFires times. Anything else starts the routine once
-// per queue: when a start changes nothing (it failed, or the run couldn't
-// settle a thread), the same queue waits for the hourly run instead of being
-// fired at all day. All of it within the day's budget (maxSelfStarts), not
+// while it waits, maxHotFires times. Anything else starts the routine once.
+// When that changes nothing (the start failed, or the run couldn't settle a
+// thread), the same queue is tried again an hour later (retryGap), not fired
+// at all day: since 2026-12-19 the schedule runs only twice a day (its hourly
+// runs mostly found an empty queue), so the retry is Snout's own. All of it within the day's budget (maxSelfStarts), not
 // while the routine API's last refusal holds, and remembered on disk: a
 // restart is not a reason to start the routine again.
 func (s *Server) fireIfWaiting(now time.Time) {
@@ -356,7 +359,7 @@ func (s *Server) fireIfWaiting(now time.Time) {
 	}
 	c := s.readCfg()
 	if c.Token == "" {
-		return // the hourly run reads it
+		return // the scheduled run reads it
 	}
 	gap, grace := fireGap, fetchGrace
 	if hot == 0 {
@@ -366,9 +369,9 @@ func (s *Server) fireIfWaiting(now time.Time) {
 	s.mu.Lock()
 	// Fresh mail fires every few minutes until read, but a queue the runs
 	// can't settle (an answer dropped, a run that dies) stops after
-	// maxHotFires starts and waits for the hourly run like the rest.
+	// maxHotFires starts and is tried again an hour later, like the rest.
 	same := mark == firedFor
-	busy := now.Sub(lastFire) < gap || now.Sub(s.claude.LastFetch) < grace || (same && (hot == 0 || firedN >= maxHotFires))
+	busy := now.Sub(lastFire) < gap || now.Sub(s.claude.LastFetch) < grace || (same && (hot == 0 || firedN >= maxHotFires) && now.Sub(lastFire) < retryGap)
 	s.mu.Unlock()
 	if busy || !bud.Start(now, maxSelfStarts, mark) {
 		return
