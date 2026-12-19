@@ -179,8 +179,8 @@ func TestRepeatedSpeakersAreSkipped(t *testing.T) {
 	if !strings.Contains(w.Body.String(), `"excluded":["Rep Eat"]`) {
 		t.Fatalf("check = %s", w.Body)
 	}
-	if body := do(t, h, "GET", "/?t=sre", "", admin).Body.String(); !strings.Contains(body, "Scout now") {
-		t.Fatalf("no Scout now button")
+	if body := do(t, h, "GET", "/?t=sre", "", admin).Body.String(); strings.Contains(body, "Scout now") {
+		t.Fatalf("the Scout now button is back (removed 2026-12-19)")
 	}
 }
 
