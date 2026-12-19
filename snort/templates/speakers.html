@@ -184,6 +184,7 @@
     <section class="panel glass" id="addedbox" hidden>
         <h2>Added</h2>
         <table class="added" id="added"></table>
+        <div id="addedmore" style="text-align:center;margin-top:10px" hidden><button type="button" class="ghost">Show more</button></div>
     </section>
 
     {{/* The three panels sit under the lists (Marek 2026-12-11): the speakers to add are the first thing on the page. */}}
@@ -307,7 +308,9 @@
         }).join('');
     }
 
-    var last = '';
+    // Added shows 5; Show more adds 5 at a time, as in Snoop.
+    var last = '', addedShown = 5;
+    document.querySelector('#addedmore button').addEventListener('click', function () { addedShown += 5; last = ''; load(); });
     function draw(v) {
         var key = JSON.stringify(v);
         if (key === last) return;
@@ -333,7 +336,8 @@
         }).join('');
         var added = v.Added || [];
         document.getElementById('addedbox').hidden = !added.length;
-        document.getElementById('added').innerHTML = added.map(function (c) {
+        document.getElementById('addedmore').hidden = added.length <= addedShown;
+        document.getElementById('added').innerHTML = added.slice(0, addedShown).map(function (c) {
             return '<tr><td><b>' + c.People.map(function (p) { return esc(p.Name); }).join(' & ') + '</b></td><td>' + esc(c.Event) + '</td><td><span class="phase ok">on the website</span> <span class="phase ok">onboarding sent</span> <span class="phase ok">email read</span></td></tr>';
         }).join('');
     }
