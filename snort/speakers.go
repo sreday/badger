@@ -111,6 +111,8 @@ type talk struct {
 	Fixed   []string `json:"fixed,omitempty"`    // obvious slips put right at the intake (tidy.go)
 	Bounced []string `json:"bounced,omitempty"`  // the onboarding came back from these addresses (bounce.go)
 	OnbOnly []string `json:"onb_only,omitempty"` // sent again: only to these
+
+	Amend *amend `json:"amend,omitempty"` // the card changes a talk already on the lineup (amend.go)
 }
 
 // shotJob is the headshot work for one person.
@@ -1438,6 +1440,9 @@ func (s *Server) stepSheet(t *talk) (string, string, bool) {
 	if t.SheetRow > 0 {
 		return "push", "", false
 	}
+	if t.Amend != nil {
+		return s.stepAmendSheet(t)
+	}
 	if t.Synced == nil {
 		synced, err := s.LineupSynced(t.EventID)
 		if err != nil {
@@ -1876,6 +1881,10 @@ func (s *Server) stepSent(t *talk) (string, string, bool) {
 
 // stepRead marks the speaker's mail read: on the website and onboarded.
 func (s *Server) stepRead(t *talk) (string, string, bool) {
+	if t.Amend != nil { // the mail is Snap's: it answers the asker and marks it read (amend.go)
+		s.record(Entry{What: "speaker", Event: t.EventName, Result: "amended", Note: "co-speaker on the website, onboarded"})
+		return "done", "", false
+	}
 	if t.Thread == "" { // a cfp.ninja card whose mail has not come yet: it is marked read when it does
 		s.record(Entry{What: "speaker", Event: t.EventName, Result: "added", Note: "on the website, onboarded"})
 		return "done", "", false

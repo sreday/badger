@@ -25,8 +25,12 @@ import (
 // sends a heart in the brand's colour to the asker and marks the thread read. Everything is
 // kept in a log Mark sees in the app (the Fixed menu).
 //
-// Two kinds for now: one cell of a speaker's own row, and a speaker taken
-// off a lineup. Anything else stays a card for Mark.
+// Two kinds Snap does by itself: one cell of a speaker's own row, and a
+// speaker taken off a lineup. A third it only prepares (Marek 2026-12-21:
+// "propose a fix directly in Snort"): a co-speaker somebody asks to add
+// becomes a card on Snort's Speakers tab, which makes the headshot of the
+// two, changes the row and pushes once it is clicked. Snap then sends the
+// heart as for its own fixes. Anything else stays a card for Mark.
 //
 // Speakers only (Marek 2026-11-29): sponsors stay with Mark, so that no
 // automation ever hands leads or lists to somebody who asks. Snap's fixes
@@ -40,11 +44,17 @@ import (
 
 // FixAsk is one fix Claude proposes for a thread.
 type FixAsk struct {
-	Kind    string `json:"kind"`    // edit, remove
+	Kind    string `json:"kind"`    // edit, remove, cospeaker
 	Event   string `json:"event"`   // an id from the list in the instructions
 	Speaker string `json:"speaker"` // full name, as on the lineup
 	Field   string `json:"field"`   // edit: job_title company title abstract bio linkedin twitter
 	Value   string `json:"value"`   // edit: the new text
+
+	// cospeaker: the person to add to the speaker's talk
+	Name     string `json:"name,omitempty"`
+	LinkedIn string `json:"linkedin,omitempty"`
+	Email    string `json:"email,omitempty"` // never kept in Snap's log: it goes to Snort's card and the sheet
+	Company  string `json:"company,omitempty"`
 }
 
 // FixEntry is one line of the log.
@@ -61,7 +71,8 @@ type FixEntry struct {
 	Field   string    `json:"field,omitempty"`
 	Before  string    `json:"before,omitempty"`
 	After   string    `json:"after,omitempty"`
-	Sheet   string    `json:"sheet"`          // done, same (it already said so), failed
+	Sheet   string    `json:"sheet"`          // done, same (it already said so), failed, proposed (a card in Snort waits for a click)
+	Ref     string    `json:"ref,omitempty"`  // proposed: the card's id in Snort
 	Site    string    `json:"site,omitempty"` // pushed, same, waiting
 	SiteURL string    `json:"site_url,omitempty"`
 	Note    string    `json:"note,omitempty"` // why not, or what it waits for
@@ -161,13 +172,14 @@ func (s *Server) fixBlock() string {
 	return `
 
 SIMPLE FIXES SNAP DOES ITSELF. Snap can make two kinds of small changes to a lineup on its own, then send the asker a heart reaction in Mark's name. When a thread asks for one, add "fixes" to that thread's answer:
-"fixes": [{"kind": "edit", "event": "<id from the list below>", "speaker": "<full name as on the lineup>", "field": "job_title|company|title|abstract|bio|linkedin|twitter", "value": "<the new text>"}, {"kind": "remove", "event": "<id>", "speaker": "<full name>"}], "fixes_cover_all": true|false
+"fixes": [{"kind": "edit", "event": "<id from the list below>", "speaker": "<full name as on the lineup>", "field": "job_title|company|title|abstract|bio|linkedin|twitter", "value": "<the new text>"}, {"kind": "remove", "event": "<id>", "speaker": "<full name>"}, {"kind": "cospeaker", "event": "<id>", "speaker": "<full name of the speaker already on the lineup>", "name": "<the new person's full name>", "linkedin": "<their profile address, or empty>", "email": "<their address, or empty>", "company": "<their company, or empty>"}], "fixes_cover_all": true|false
 - edit: a speaker (or someone on Mark's team) asks to change the speaker's OWN details or talk on one event below: new employer, new job title, a corrected talk title or abstract, a new bio or link. One fix per field: "Technical Director, Acme" is job_title "Technical Director" plus company "Acme". Copy the value exactly as they wrote it, never reword it, never guess. If the excerpt cuts the text short, propose no fix for that field. Conf42 lineups have no bio; the in-person ones have no job title (company only).
 - remove: the speaker themself (or Mark's team) says clearly that they withdraw from one upcoming event below. "I might not make it" or a question about dates is not a withdrawal. Still set speaker_cancelled as before.
+- cospeaker: a speaker (or Mark's team) asks to add ONE more person to the speaker's own talk at an upcoming in-person event below (not Conf42), and the thread gives that person's full name, or a LinkedIn profile address that spells it. Snap does not add them itself: it puts a prepared card in Snort, where Mark's click does the rest, so propose it as soon as the name is known, also when Mark has already said yes in the thread. Take the name, profile address, email and company exactly from the thread; from a profile address like linkedin.com/in/jan-kowalski-1a2b3c the name is "Jan Kowalski" only when the thread shows no other spelling. Leave a field empty when the thread does not give it; never guess an email or a company. No photo is needed: Snort asks its operator for one.
 - Only the latest ask counts, and only when nobody on Mark's side has answered it since. A reaction from Mark (a thumbs-up, a heart) on an EARLIER message does not cover a later ask.
 - Slam dunks only (Mark: "fix the easy slam dunks, leave ambiguous to me"). Propose a fix only when the mail leaves no doubt about who, which event, which field and the exact new text. Anything you have to interpret, choose between, shorten, merge or guess (two possible events, "something like", a title they are still deciding on, a withdrawal with a condition or a question attached) is NOT a fix: leave it out and flag the thread for Mark as usual.
 - Speakers only. Snap acts by itself only on a speaker's own lineup entry. Never propose a fix in a sponsor's thread (category sponsors), or for anything about leads, attendee or registration lists, tickets, badges, invoices or contracts: Snap never sends or changes any of that, those are Mark's, whoever asks.
-- Not a fix (answer as before, no "fixes"): a name spelling, a photo, a new co-speaker, a slot or date change, a talk swapped for another, anything about money or tickets, an event that is not in the list, a request from someone who is neither the speaker nor Mark's team.
+- Not a fix (answer as before, no "fixes"): a name spelling, a photo, a co-speaker swapped or removed, a third speaker, a slot or date change, a talk swapped for another, anything about money or tickets, an event that is not in the list, a request from someone who is neither the speaker nor Mark's team.
 - "fixes_cover_all": true only when these fixes are everything this thread still needs from Mark: no question to answer, no other request. An optional extra Snap has no field for ("here is a new bio if you want it" on Conf42) does not count against it. When unsure, false.
 - Fill in the rest of the answer as usual, as if Mark had to do it by hand (loose_end, label, actions). Snap closes the card itself when the fixes are done and cover everything; if a fix can't be done, the card is what Mark sees.
 Events Snap can fix:
@@ -217,6 +229,9 @@ func (s *Server) runFixes(j fixJob) {
 		if e.Kind == "edit" {
 			e.Field, e.After = strings.TrimSpace(ask.Field), strings.TrimSpace(ask.Value)
 		}
+		if e.Kind == "cospeaker" {
+			e.Field, e.After = "cospeaker", strings.Join(strings.Fields(ask.Name), " ")
+		}
 		if s.fixKept(e) {
 			keys = append(keys, e.key()) // done on an earlier read: keep it, look at the website again below
 			continue
@@ -231,6 +246,11 @@ func (s *Server) runFixes(j fixJob) {
 			e.Sheet, e.Note = "failed", "Too many changes in one mail for Snap: this one is for you."
 		case !known:
 			e.Sheet, e.Note = "failed", "Snap does not know this event."
+		case e.Kind == "cospeaker":
+			e.Event = ev.Name
+			if err := s.proposeCoSpeaker(&e, ev, asker, ask); err != nil {
+				e.Sheet, e.Note = "failed", err.Error()
+			}
 		default:
 			e.Event = ev.Name
 			if _, seen := synced[ev.ID]; !seen {
@@ -339,7 +359,7 @@ func (s *Server) fixKept(e FixEntry) bool {
 		if old.key() != k {
 			continue
 		}
-		if old.sheetOK() {
+		if old.sheetOK() || old.Sheet == "proposed" {
 			old.AskMsg, old.Asker, old.All = e.AskMsg, e.Asker, e.All
 			return true
 		}
@@ -429,13 +449,33 @@ func (s *Server) retryFixes() {
 	s.mu.Lock()
 	events := map[string]bool{}
 	threads := map[string]bool{} // every thread with a fix that waits
+	cards := map[string]string{} // Snort's cards that wait for a click, and where each stands
 	for _, e := range s.fixes.Log {
 		if e.Site == "waiting" && now.Sub(e.At) < fixWait {
 			events[e.EventID] = true
 			threads[e.Thread] = true
 		}
+		if e.Sheet == "proposed" && e.Ref != "" && now.Sub(e.At) < fixWait {
+			cards[e.Ref] = ""
+			threads[e.Thread] = true
+		}
 	}
 	s.mu.Unlock()
+	for ref := range cards {
+		cards[ref] = s.site.ProposalState(ref)
+	}
+	if len(cards) > 0 {
+		s.mu.Lock()
+		for i := range s.fixes.Log {
+			if e := &s.fixes.Log[i]; e.Sheet == "proposed" {
+				if st, ok := cards[e.Ref]; ok {
+					proposalMoved(e, st)
+				}
+			}
+		}
+		s.saveFixesLocked()
+		s.mu.Unlock()
+	}
 	for id := range events {
 		ok, err := s.site.LineupSynced(id)
 		if err != nil || !ok {
@@ -458,6 +498,83 @@ func (s *Server) retryFixes() {
 		s.fixFinish(thread, asker)     // nothing happens if they wrote again since
 		s.fixKeepUnread(thread, asker) // still waiting: it stays unread
 	}
+}
+
+// --- a card in Snort ------------------------------------------------------------
+
+// proposalMoved writes down where Snort's card stands: done counts like a
+// fix that is on the sheet and the website; set aside (or gone) is Mark's
+// own answer to the asker, so nothing is sent.
+func proposalMoved(e *FixEntry, state string) {
+	switch state {
+	case "done":
+		e.Sheet, e.Site, e.Note = "done", "pushed", ""
+	case "skipped":
+		e.Sheet, e.Note = "failed", "Set aside in Snort: the answer to the asker is yours."
+	case "":
+		e.Sheet, e.Note = "failed", "The card is no longer in Snort (was the speaker added by hand?): the answer to the asker is yours."
+	}
+}
+
+// proposeCoSpeaker checks the ask like a fix (the asker is the speaker or
+// the team, the speaker has one row and is alone on it) and hands it to
+// Snort, where it waits as a card for Mark's click. The sheet is only read.
+func (s *Server) proposeCoSpeaker(e *FixEntry, ev bridge.LineupEvent, asker Asker, ask FixAsk) error {
+	link, addr, company := strings.TrimSpace(ask.LinkedIn), strings.TrimSpace(ask.Email), strings.TrimSpace(ask.Company)
+	switch {
+	case ev.Brand == "conf42":
+		return fmt.Errorf("Snap prepares co-speakers for the in-person events only: this one is for you.")
+	case !ev.Upcoming:
+		return fmt.Errorf("The event is over.")
+	case len(strings.Fields(e.After)) < 2 || len([]rune(e.After)) > 120 || fixEmailRe.MatchString(e.After) || fixPhoneRe.MatchString(e.After):
+		return fmt.Errorf("The new speaker's full name did not come with the request: this one is for you.")
+	case link != "" && !(strings.HasPrefix(link, "https://") && strings.Contains(strings.ToLower(link), "linkedin.com/in/")):
+		return fmt.Errorf("The new speaker's link is not a LinkedIn profile address.")
+	case addr != "" && fixEmailRe.FindString(addr) != addr:
+		return fmt.Errorf("The new speaker's email address does not look like one.")
+	case len([]rune(company)) > 120 || fixEmailRe.MatchString(company) || fixPhoneRe.MatchString(company):
+		return fmt.Errorf("The new speaker's company does not look like one.")
+	}
+	id := sheetIDs(s.dir)[ev.Brand]
+	if id == "" {
+		return fmt.Errorf("Snap does not know this brand's sheet yet.")
+	}
+	tabs, err := s.sheets.Tabs(id)
+	if err != nil {
+		return err
+	}
+	tab, err := findTab(tabs, ev)
+	if err != nil {
+		return err
+	}
+	vals, err := s.sheets.Values(id, tab.Title)
+	if err != nil {
+		return err
+	}
+	if len(vals) < 2 {
+		return fmt.Errorf("The event's tab in the sheet is empty.")
+	}
+	p, err := locate(vals, ev.Brand, e.Speaker)
+	if err != nil {
+		return err
+	}
+	if !askerOK(asker.From, e.Speaker, vals[p.row], s.cfg.TeamDomains) {
+		return fmt.Errorf("Snap could not tell that the asker is this speaker or the team: this one is for you.")
+	}
+	if !p.solo {
+		return fmt.Errorf("The talk already has two speakers: this one is for you.")
+	}
+	ref, err := s.site.ProposeCoSpeaker(bridge.CoSpeaker{Key: e.key(), EventID: ev.ID, Speaker: e.Speaker, Thread: e.Thread,
+		Name: e.After, LinkedIn: link, Email: addr, Company: company})
+	if err != nil {
+		return err
+	}
+	e.Sheet, e.Ref, e.Note = "proposed", ref, "Prepared in Snort: it waits for your click on the Speakers tab."
+	proposalMoved(e, s.site.ProposalState(ref)) // a card clicked or set aside on an earlier read
+	if e.Sheet == "failed" {
+		return fmt.Errorf("%s", e.Note)
+	}
+	return nil
 }
 
 // --- the sheet ------------------------------------------------------------------
@@ -754,11 +871,16 @@ func (s *Server) fixRows() []FixRow {
 		}
 		if e.Kind == "remove" {
 			r.Removed, r.Title = true, event+": "+e.Speaker+" taken off the lineup"
+		} else if e.Kind == "cospeaker" {
+			r.Title = event + ": " + e.Speaker + ", co-speaker"
 		} else {
 			r.Title = event + ": " + e.Speaker + ", " + fieldNames[e.Field]
 		}
 		var steps []string
 		switch {
+		case e.Sheet == "proposed":
+			r.State = "waiting"
+			steps = append(steps, "prepared in Snort, waiting for your click")
 		case !e.sheetOK():
 			r.State = "failed"
 			r.Title = strings.Replace(r.Title, " taken off the lineup", ", removal", 1)
@@ -768,7 +890,9 @@ func (s *Server) fixRows() []FixRow {
 		default:
 			r.State = "waiting"
 		}
-		if e.Sheet == "done" {
+		if e.Sheet == "done" && e.Kind == "cospeaker" {
+			steps = append(steps, "added in Snort")
+		} else if e.Sheet == "done" {
 			steps = append(steps, "sheet changed")
 		} else if e.Sheet == "same" {
 			steps = append(steps, "sheet already said so")

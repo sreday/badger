@@ -12,6 +12,25 @@ type Lineups interface {
 	LineupSynced(id string) (bool, error)
 	// PushLineup pushes the event's tab as it is, like the Push button.
 	PushLineup(id string) LineupPush
+	// ProposeCoSpeaker puts a card on Snort's Speakers tab: a second speaker
+	// somebody asked to add to a talk that is on the lineup. Nothing changes
+	// until the card is clicked there. The same Key is the same card: its id
+	// comes back however often it is proposed.
+	ProposeCoSpeaker(c CoSpeaker) (id string, err error)
+	// ProposalState: waiting, working, needs, done, skipped; "" = no such card.
+	ProposalState(id string) string
+}
+
+// CoSpeaker is a second speaker to add to a talk, as the mail gave it.
+type CoSpeaker struct {
+	Key      string // the asker's side's own key for this ask
+	EventID  string
+	Speaker  string // who is on the lineup now, as the lineup names them
+	Thread   string // the mail thread, for the card's Gmail link
+	Name     string
+	LinkedIn string
+	Email    string // for the onboarding email; it goes to the sheet's email column only
+	Company  string
 }
 
 // LineupEvent is one event of a site, as its repo describes it.

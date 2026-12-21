@@ -62,6 +62,7 @@ type card struct {
 	ID, Event, EventID, Brand, Source, Title, Gmail string
 	State, Step, Note                               string
 	Redo                                            bool
+	Amend                                           string // what the click changes on a talk already on the lineup, "" = a new talk
 	People                                          []cardPerson
 	Proposal                                        string
 	Fixed                                           []string // what Snort put right by itself (tidy.go)
@@ -97,7 +98,7 @@ var stepNames = map[string]string{"headshot": "Headshot", "sheet": "Sheet", "pus
 var pillOrder = []string{"headshot", "sheet", "push", "onboarding", "read"}
 
 func (s *Server) cardOf(t *talk) card {
-	c := card{ID: t.ID, Event: t.EventName, EventID: t.EventID, Brand: t.Brand, Source: map[string]string{"fasttrack": "Fast track", "cfpninja": "cfp.ninja", "redo": "Headshot redo"}[t.Source],
+	c := card{ID: t.ID, Event: t.EventName, EventID: t.EventID, Brand: t.Brand, Source: map[string]string{"fasttrack": "Fast track", "cfpninja": "cfp.ninja", "redo": "Headshot redo", "amend": "Co-speaker"}[t.Source],
 		Title: t.Title, State: t.State, Step: t.Step, Note: t.Note, At: t.At, Redo: t.Redo, Fixed: t.Fixed,
 		Gmail: "https://mail.google.com/mail/?authuser=mark@sreday.com#all/" + t.Thread}
 	for i, p := range t.People {
@@ -119,6 +120,7 @@ func (s *Server) cardOf(t *talk) card {
 		}
 		c.People = append(c.People, cp)
 	}
+	c.Amend = amendLine(t)
 	if t.Proposal {
 		c.Proposal = "speakers/pic/" + t.ID + "/proposal.png"
 	}
@@ -180,7 +182,7 @@ func (s *Server) speakersData() speakersView {
 		g.Cards = append(g.Cards, c)
 		if t.State == tWaiting {
 			g.Waiting++
-			if c.Twins == 0 {
+			if c.Twins == 0 && t.Amend == nil {
 				g.Sure++
 			}
 		}
@@ -240,7 +242,8 @@ func (s *Server) handleSpeakersAdd(w http.ResponseWriter, r *http.Request) {
 		s.sp.mu.Lock()
 		for _, t := range s.sp.st.Talks {
 			// Add all leaves a speaker's several talks alone: one is picked by hand.
-			if t.EventID == ev && t.State == tWaiting && len(s.twinsLocked(t)) == 0 {
+			// Nor a change to a talk on the lineup: each of those is its own click.
+			if t.EventID == ev && t.State == tWaiting && t.Amend == nil && len(s.twinsLocked(t)) == 0 {
 				ids = append(ids, t.ID)
 			}
 		}

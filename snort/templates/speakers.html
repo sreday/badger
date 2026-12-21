@@ -262,7 +262,7 @@
         var acts = '';
         if (c.State === 'waiting' && c.Redo) acts = '<button class="ghost" data-skip="' + esc(c.ID) + '">Skip</button>';
         else if (twins) acts = '<button class="ghost" data-skip="' + esc([c].concat(twins).map(function (x) { return x.ID; }).join(',')) + '">Skip</button>';
-        else if (c.State === 'waiting') acts = '<button class="open" data-add="' + esc(c.ID) + '">Add to the website</button><button class="ghost" data-skip="' + esc(c.ID) + '">Skip</button>';
+        else if (c.State === 'waiting') acts = '<button class="open" data-add="' + esc(c.ID) + '">' + (c.Amend ? 'Add co-speaker' : 'Add to the website') + '</button><button class="ghost" data-skip="' + esc(c.ID) + '">Skip</button>';
         else if (c.State === 'needs') acts = '<button class="ghost" data-retry="' + esc(c.ID) + '">Try again</button><button class="ghost" data-skip="' + esc(c.ID) + '">Skip</button>';
         var steps = c.State === 'waiting' ? '' : '<div class="steps">' + c.Steps.map(function (s) { return '<span class="' + s.State + '">' + esc(s.Name) + '</span>'; }).join('') + '</div>';
         var note = c.Note ? '<div class="note' + (c.State === 'needs' ? ' bad' : '') + '">' + esc(c.Note) + '</div>' : '';
@@ -270,6 +270,7 @@
         // the same speaker sent several talks: one is added, the rest set aside
         if (twins) note += '<div class="note">' + (twins.length + 1) + ' talks. Add one: the other' + (twins.length > 1 ? 's are' : ' is') + ' set aside and marked read.</div>';
         else if (c.Twins) note += '<div class="note">' + (c.Twins + 1) + ' talks from ' + (c.People.length > 1 ? 'these speakers' : 'this speaker') + '. Add one: the other' + (c.Twins > 1 ? 's are' : ' is') + ' set aside and marked read.</div>';
+        if (c.Amend && c.State !== 'done') note = '<div class="note">' + esc(c.Amend) + '</div>' + note;
         if (c.Fixed && c.Fixed.length) note += '<div class="note">Fixed: ' + c.Fixed.map(esc).join(' ') + '</div>';
         var needs = '';
         c.People.forEach(function (p, i) {

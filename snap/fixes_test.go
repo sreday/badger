@@ -24,6 +24,23 @@ type fakeSite struct {
 	synced  bool
 	syncErr error
 	pushes  []string
+	asked   []bridge.CoSpeaker // co-speaker cards Snap proposed
+	card    string             // where the card stands
+}
+
+func (f *fakeSite) ProposeCoSpeaker(c bridge.CoSpeaker) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.asked = append(f.asked, c)
+	if f.card == "" {
+		f.card = "waiting"
+	}
+	return "amend-1", nil
+}
+func (f *fakeSite) ProposalState(id string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.card
 }
 
 func (f *fakeSite) LineupEvents() []bridge.LineupEvent { return f.events }
@@ -257,6 +274,85 @@ func TestFixEditPushesReactsAndCloses(t *testing.T) {
 	rows := r.s.fixRows()
 	if len(rows) != 2 || rows[0].State != "done" || !strings.Contains(rows[0].Steps, "website updated") {
 		t.Fatalf("menu rows: %+v", rows)
+	}
+}
+
+// A speaker asks to bring a colleague: Snap changes nothing itself. A card
+// waits in Snort; the heart goes out once that card is done.
+func TestCoSpeakerIsProposedInSnortThenAnswered(t *testing.T) {
+	r := newFixRig(t, "Dee Marsh <dee@mail.test>")
+	ask := FixAsk{Kind: "cospeaker", Event: "sreday/2026-london-q4", Speaker: "Dee Marsh", Name: "Eli  Novak",
+		LinkedIn: "https://www.linkedin.com/in/eli-novak-1", Email: "eli@mail.test", Company: "Smallco"}
+	before := strings.Join(r.sheet.tabs["London 2026 Q4"][1], "|")
+	r.s.runFixes(fixJob{thread: "th1", all: true, asks: []FixAsk{ask}})
+	if got := strings.Join(r.sheet.tabs["London 2026 Q4"][1], "|"); got != before {
+		t.Fatalf("Snap must not touch the row: %s", got)
+	}
+	if len(r.site.asked) != 1 || r.site.asked[0].Name != "Eli Novak" || r.site.asked[0].Speaker != "Dee Marsh" || r.site.asked[0].Thread != "th1" {
+		t.Fatalf("handed to Snort: %+v", r.site.asked)
+	}
+	l := r.log()
+	if len(l) != 1 || l[0].Sheet != "proposed" || l[0].Ref != "amend-1" || len(r.site.pushes) != 0 || len(r.mail.sent) != 0 {
+		t.Fatalf("log %+v, pushes %v, sent %d", l, r.site.pushes, len(r.mail.sent))
+	}
+	if data, _ := json.Marshal(l); strings.Contains(string(data), "eli@mail.test") {
+		t.Error("the new speaker's address must not be kept in Snap's log")
+	}
+	if rows := r.s.fixRows(); len(rows) != 1 || rows[0].State != "waiting" || !strings.Contains(rows[0].Steps, "waiting for your click") {
+		t.Fatalf("menu rows: %+v", rows)
+	}
+	// Claude reads the thread again: still one line, one card.
+	r.s.runFixes(fixJob{thread: "th1", all: true, asks: []FixAsk{ask}})
+	if len(r.log()) != 1 || len(r.site.asked) != 1 {
+		t.Fatalf("a second read proposed again: %d lines, %d cards", len(r.log()), len(r.site.asked))
+	}
+	// Still waiting: nothing is sent.
+	r.s.retryFixes()
+	if len(r.mail.sent) != 0 {
+		t.Fatal("no heart while the card waits")
+	}
+	// The card was clicked and ran through in Snort.
+	r.site.mu.Lock()
+	r.site.card = "done"
+	r.site.mu.Unlock()
+	r.s.retryFixes()
+	l = r.log()
+	if !l[0].complete() || !l[0].Reacted || len(r.mail.sent) != 1 || len(r.mail.read) != 1 {
+		t.Fatalf("after the click: log %+v, sent %d, read %d", l, len(r.mail.sent), len(r.mail.read))
+	}
+	if th, _ := r.s.store.Get("th1"); !th.Done {
+		t.Error("the card should be closed")
+	}
+}
+
+func TestCoSpeakerSetAsideOrRefused(t *testing.T) {
+	r := newFixRig(t, "Dee Marsh <dee@mail.test>")
+	ask := FixAsk{Kind: "cospeaker", Event: "sreday/2026-london-q4", Speaker: "Dee Marsh", Name: "Eli Novak"}
+	r.s.runFixes(fixJob{thread: "th1", all: true, asks: []FixAsk{ask}})
+	r.site.mu.Lock()
+	r.site.card = "skipped"
+	r.site.mu.Unlock()
+	r.s.retryFixes()
+	if l := r.log(); l[0].Sheet != "failed" || !strings.Contains(l[0].Note, "Set aside") || len(r.mail.sent) != 0 {
+		t.Fatalf("set aside: %+v, sent %d", l, len(r.mail.sent))
+	}
+	for name, a := range map[string]FixAsk{
+		"one word":    {Kind: "cospeaker", Event: "sreday/2026-london-q4", Speaker: "Dee Marsh", Name: "Eli"},
+		"online":      {Kind: "cospeaker", Event: "conf42/topic2026", Speaker: "Ann Lee", Name: "Eli Novak"},
+		"not a link":  {Kind: "cospeaker", Event: "sreday/2026-london-q4", Speaker: "Dee Marsh", Name: "Eli Novak", LinkedIn: "eli on linkedin"},
+		"not on file": {Kind: "cospeaker", Event: "sreday/2026-london-q4", Speaker: "Nobody Here", Name: "Eli Novak"},
+	} {
+		r := newFixRig(t, "Dee Marsh <dee@mail.test>")
+		r.s.runFixes(fixJob{thread: "th1", all: true, asks: []FixAsk{a}})
+		if l := r.log(); len(l) != 1 || l[0].Sheet != "failed" || len(r.site.asked) != 0 {
+			t.Errorf("%s: log %+v, cards %d", name, l, len(r.site.asked))
+		}
+	}
+	// Somebody else asks to join a speaker's talk: not for Snap.
+	r = newFixRig(t, "Stranger <x@other.test>")
+	r.s.runFixes(fixJob{thread: "th1", all: true, asks: []FixAsk{ask}})
+	if l := r.log(); l[0].Sheet != "failed" || len(r.site.asked) != 0 {
+		t.Fatalf("a stranger's ask: %+v", l)
 	}
 }
 
