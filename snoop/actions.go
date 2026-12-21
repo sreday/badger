@@ -43,9 +43,9 @@ type CallAction struct {
 
 func (a CallAction) Reply() bool { return a.Kind == "reply" || a.Kind == "" }
 
-// draftRoutineID is "Snoop: draft a follow-up" (created 2026-11-12); the
+// draftRoutineID is "Snoop: draft a follow-up" (the SREday seat's copy since 2026-12-21); the
 // call page offers it when asking for the API token.
-const draftRoutineID = "trig_01BZoqNHJbV6v6xWAhdBg7en"
+const draftRoutineID = "trig_01Xidv5FKwkU5fyajN6a9Qy6"
 
 const (
 	snoopFireURL   = "https://api.anthropic.com/v1/claude_code/routines/%s/fire"

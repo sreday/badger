@@ -17,7 +17,7 @@ func TestCallActions(t *testing.T) {
 	s.now = func() time.Time { return now }
 	var fired []string
 	fire := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer sk-ant-oat01-test" || !strings.HasSuffix(r.URL.Path, "/trig_01BZoqNHJbV6v6xWAhdBg7en") {
+		if r.Header.Get("Authorization") != "Bearer sk-ant-oat01-test" || !strings.HasSuffix(r.URL.Path, "/trig_01Xidv5FKwkU5fyajN6a9Qy6") {
 			http.Error(w, "no", http.StatusUnauthorized)
 			return
 		}
@@ -50,7 +50,7 @@ func TestCallActions(t *testing.T) {
 		return rec
 	}
 	page := req("GET", "/admin/call/c1", nil).Body.String()
-	for _, want := range []string{"After this call", "Send Jane the Gold package", "Recommended", "Your step", "Snoop: draft a follow-up", "trig_01BZoqNHJbV6v6xWAhdBg7en"} {
+	for _, want := range []string{"After this call", "Send Jane the Gold package", "Recommended", "Your step", "Snoop: draft a follow-up", "trig_01Xidv5FKwkU5fyajN6a9Qy6"} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("call page lacks %q", want)
 		}
@@ -58,7 +58,7 @@ func TestCallActions(t *testing.T) {
 	if rec := req("POST", "/admin/call/c1/draft", url.Values{"a": {"0"}}); rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("draft before setup: %d", rec.Code)
 	}
-	if rec := req("POST", "/admin/draft-setup", url.Values{"routine": {"trig_01BZoqNHJbV6v6xWAhdBg7en"}, "token": {"sk-ant-oat01-test"}}); rec.Code != http.StatusSeeOther {
+	if rec := req("POST", "/admin/draft-setup", url.Values{"routine": {"trig_01Xidv5FKwkU5fyajN6a9Qy6"}, "token": {"sk-ant-oat01-test"}}); rec.Code != http.StatusSeeOther {
 		t.Fatalf("setup: %d %s", rec.Code, rec.Body)
 	}
 	if page := req("GET", "/admin/call/c1", nil).Body.String(); strings.Contains(page, "Generate token") || !strings.Contains(page, ">Other<") {

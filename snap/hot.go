@@ -238,7 +238,7 @@ type readConfig struct {
 	Token   string `json:"token"`
 }
 
-const readRoutineDefault = "trig_013ao9x811n225gTGP8KSw5M" // "Snap", the reading routine
+const readRoutineDefault = "trig_017dd4WiCqiNkLKKDzuSa3dn" // "Snap", the reading routine
 
 func (s *Server) readCfg() readConfig {
 	c := readConfig{Routine: os.Getenv("SNAP_READ_ROUTINE"), Token: os.Getenv("SNAP_READ_TOKEN")}

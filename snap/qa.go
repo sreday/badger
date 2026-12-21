@@ -58,7 +58,7 @@ type qqConfig struct {
 	Token   string `json:"token"`
 }
 
-const qqRoutineDefault = "trig_019HZjxUBRYhDiJJFHdGVjdH" // "Snap: quick question"
+const qqRoutineDefault = "trig_01C9xtsdKTSxCzDGPfqQgKQh" // "Snap: quick question"
 
 func (s *Server) qq() qqConfig {
 	c := qqConfig{Routine: os.Getenv("SNAP_QQ_ROUTINE"), Token: os.Getenv("SNAP_QQ_TOKEN")}
