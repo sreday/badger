@@ -2,9 +2,14 @@ package snap
 
 import (
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/sreday/badger/sites"
 )
 
 // dueRig: a Snap with one upcoming event and no network.
@@ -208,5 +213,32 @@ func TestQuietNamesOnlyQuietSources(t *testing.T) {
 	}
 	if len(q) != 1 || !strings.Contains(q[0], "no report from sreday 8h") || strings.Contains(q[0], "pec") {
 		t.Fatalf("quiet: %v", q)
+	}
+}
+
+// The start is a repository event (the keys Snort holds may send one; they
+// may not start a workflow directly, which GitHub refused with 403).
+func TestDispatchSendsARepositoryEvent(t *testing.T) {
+	var path, body, auth string
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		path, body, auth = r.Method+" "+r.URL.Path, string(b), r.Header.Get("Authorization")
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer gh.Close()
+	api0 := sites.APIURL
+	sites.APIURL = gh.URL
+	t.Cleanup(func() { sites.APIURL = api0 })
+	t.Setenv("SNORT_GITHUB_TOKENS", "o1=key-one")
+	s := &Server{}
+	code, err := s.dispatch("o1/site", remindWF)
+	if err != nil || code != 204 {
+		t.Fatalf("dispatch: %d %v", code, err)
+	}
+	if path != "POST /repos/o1/site/dispatches" || body != `{"event_type":"deckdump-remind"}` || auth != "Bearer key-one" {
+		t.Fatalf("sent %q %q %q", path, body, auth)
+	}
+	if _, err := s.dispatch("nobody/site", remindWF); err == nil {
+		t.Fatal("no key for the owner: want an error")
 	}
 }

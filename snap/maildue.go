@@ -33,9 +33,10 @@ import (
 //     16:00 (the same window as deckdump_pull.py). A "sent" report with the
 //     event folder as key checks it off, on time or late; "skipped" (every
 //     talk has a deck) makes it not needed; nothing by 16:00 makes it missed.
-//   - Snap also starts the reminder job itself (workflow_dispatch), once an
-//     hour per repo, when the repo has not reported for 55 minutes. GitHub's
-//     own cron stays as the second way in; the job never sends twice.
+//   - Snap also starts the reminder job itself (a repository event, see
+//     dispatch), once an hour per repo, when the repo has not reported for
+//     55 minutes. GitHub's own cron stays as the second way in; the job
+//     never sends twice.
 //
 // Alerts (the Log pill's red count, the top of the mail dashboard): missed
 // or failed due mail, jobs gone quiet, Snap unable to start a job, and
@@ -290,7 +291,14 @@ func (s *Server) mailTick(now time.Time) {
 	}
 }
 
-// dispatch starts a workflow on main with the owner's GitHub key. s.dispatchFn replaces it in tests.
+// dispatch starts a workflow on main with the owner's GitHub key, by sending
+// the repository event the workflow listens for (repository_dispatch, type =
+// the workflow's file name without .yml). Until 2026-12-21 this was a
+// workflow_dispatch, which GitHub refused every hour for two weeks (403):
+// starting a workflow that way needs the key's Actions permission, and the
+// keys Snort holds have Contents only. A repository event needs Contents. It
+// carries no inputs, so the run behaves like a scheduled one.
+// s.dispatchFn replaces it in tests.
 func (s *Server) dispatch(repo, workflow string) (int, error) {
 	if s.dispatchFn != nil {
 		return s.dispatchFn(repo, workflow)
@@ -300,8 +308,8 @@ func (s *Server) dispatch(repo, workflow string) (int, error) {
 	if tok == "" {
 		return 0, fmt.Errorf("no GitHub key for %s", owner)
 	}
-	body := `{"ref":"main","inputs":{"dry_run":"false"}}`
-	req, _ := http.NewRequest("POST", sites.APIURL+"/repos/"+repo+"/actions/workflows/"+workflow+"/dispatches", strings.NewReader(body))
+	body, _ := json.Marshal(map[string]string{"event_type": strings.TrimSuffix(workflow, ".yml")})
+	req, _ := http.NewRequest("POST", sites.APIURL+"/repos/"+repo+"/dispatches", bytes.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+tok)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("Content-Type", "application/json")

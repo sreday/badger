@@ -1,0 +1,74 @@
+{{define "log.html"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Badger log</title>
+<link rel="icon" type="image/png" href="/assets/badger-favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+    /* What went wrong, per tool: the hub's look (its font, its paper, its
+       orange corners). Behind the admin login: the lines may carry names. */
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scrollbar-gutter: stable; background: #ece7f0; }
+    :root { --ink: #111; --orange: #ec7a2c; --red: #d92d20; }
+    body { min-height: 100vh; color: var(--ink); font-family: 'Fredoka', sans-serif;
+           background: linear-gradient(160deg, #f8f9fb 0%, #ece7f0 100%); background-attachment: fixed;
+           display: flex; flex-direction: column; align-items: center; padding: 5vh 16px 8vh; }
+    a { color: inherit; text-decoration: none; }
+    a:hover { text-decoration: none; }
+    .top { width: min(966px, 100%); display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 22px; }
+    h1 { font-weight: 700; font-size: clamp(2rem, 6vw, 2.6rem); line-height: 1; letter-spacing: -.01em; }
+    h1 a { opacity: .45; transition: opacity .15s; }
+    h1 a:hover, h1 a:focus-visible { opacity: 1; outline: none; }
+    .sum { font-weight: 600; font-size: 1rem; opacity: .6; white-space: nowrap; }
+    .sum.red { color: var(--red); opacity: 1; }
+    .tabs { width: min(966px, 100%); display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 26px; }
+    .tab { padding: 6px 14px; border-radius: 12px; background: #f9f7fa; font-weight: 600; font-size: 1rem; transition: background .15s; }
+    .tab:hover, .tab:focus-visible { background: #fff; outline: none; }
+    .tab.on { background: var(--ink); color: #fff; }
+    .tab b { margin-left: 6px; font-weight: 700; color: var(--red); }
+    .tab.on b { color: #ffb4ab; }
+    .group { position: relative; width: min(966px, 100%); margin-bottom: 20px; padding: 20px 22px; border-radius: 18px; background: #f9f7fa; }
+    .group::before, .group::after { content: ""; position: absolute; width: 22px; height: 22px; border: 4px solid var(--orange); }
+    .group::before { top: 0; left: 0; border-right: 0; border-bottom: 0; border-radius: 12px 0 0 0; }
+    .group::after { bottom: 0; right: 0; border-left: 0; border-top: 0; border-radius: 0 0 12px 0; }
+    .group h2 { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.6rem; line-height: 1; letter-spacing: -.01em; }
+    .count { min-width: 26px; height: 26px; padding: 0 8px; border-radius: 13px; background: var(--red); color: #fff; font-size: .9rem; line-height: 26px; text-align: center; }
+    .quiet { margin-top: 8px; font-weight: 500; opacity: .5; }
+    .row { display: grid; grid-template-columns: 150px 1fr; gap: 4px 16px; padding: 12px 0; border-top: 1px solid #e7e5ea; }
+    .row:first-of-type { margin-top: 14px; }
+    .row.old { opacity: .5; }
+    .when { font-weight: 600; font-size: .92rem; line-height: 1.35; }
+    .when small { display: block; font-weight: 500; font-size: .85rem; opacity: .65; }
+    .text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .86rem; line-height: 1.45; overflow-wrap: anywhere; }
+    .n { display: inline-block; margin-right: 8px; padding: 0 7px; border-radius: 9px; background: #e7e5ea; font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: .85rem; }
+    @media (max-width: 640px) { .row { grid-template-columns: 1fr; } .when small { display: inline; margin-left: 8px; } }
+</style>
+</head>
+<body>
+    <div class="top">
+        <h1><a href="/">badger</a> log</h1>
+        <span class="sum{{if .Total}} red{{end}}">{{if .Total}}{{.Total}} went wrong today{{else}}all quiet today{{end}}</span>
+    </div>
+    <nav class="tabs">
+        <a class="tab{{if not .Only}} on{{end}}" href="/log">all</a>
+        {{range .Tools}}<a class="tab{{if eq $.Only .}} on{{end}}" href="/log?tool={{.}}">{{.}}</a>
+        {{end}}
+    </nav>
+    {{range .Groups}}
+    <section class="group">
+        <h2>{{.Tool}}{{if .Fresh}}<span class="count">{{.Fresh}}</span>{{end}}</h2>
+        {{if not .Rows}}<p class="quiet">Nothing went wrong in the last 30 days.</p>{{end}}
+        {{range .Rows}}
+        <div class="row{{if not .Fresh}} old{{end}}">
+            <div class="when">{{.When}}{{if .Since}}<small>since {{.Since}}</small>{{end}}</div>
+            <div class="text">{{if gt .N 1}}<span class="n">{{.N}} times</span>{{end}}{{.Text}}</div>
+        </div>
+        {{end}}
+    </section>
+    {{end}}
+</body>
+</html>{{end}}

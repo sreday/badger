@@ -89,20 +89,29 @@
              transition: transform .42s cubic-bezier(.2,.8,.2,1), clip-path .42s cubic-bezier(.2,.8,.2,1), opacity 0s, visibility 0s; }
     @media (prefers-reduced-motion: reduce) { .shelf, .slot:hover .shelf, .slot:focus-within .shelf { transition: none; } }
     @media (hover: none) { .shelf { display: none; } }
+    /* What went wrong: a red count on a tool's corner (different failures in the last 24 hours), and one quiet
+       line under the buttons. Both lead to /log, which asks for the admin login; here it is numbers only. */
+    .bad { position: absolute; z-index: 2; top: -10px; right: -10px; min-width: 30px; height: 30px; padding: 0 9px; border-radius: 15px;
+           background: #d92d20; color: #fff; font-weight: 700; font-size: 1rem; line-height: 30px; text-align: center; text-decoration: none; }
+    .bad:hover, .bad:focus-visible { background: #b42318; text-decoration: none; outline: none; }
+    .logline { margin-top: 5vh; font-weight: 600; font-size: 1rem; color: var(--ink); opacity: .45; text-decoration: none; transition: opacity .15s; }
+    .logline.red { color: #d92d20; opacity: 1; }
+    .logline:hover, .logline:focus-visible { opacity: 1; text-decoration: none; outline: none; }
 </style>
 </head>
 <body>
     <div class="logo"><img src="/assets/badger-logo-body.webp" alt="Badger"><img class="frame" src="/assets/badger-frame.webp" alt=""><span class="lid l"></span><span class="lid r"></span></div>
     <nav class="tools">
-        <div class="slot"><a class="tool" href="/snap/"><span class="n">snap</span><span class="by">loose ends</span></a><p class="shelf">Help sort and action your emails.</p></div>
-        <div class="slot"><a class="tool" href="/sniff"><span class="n">sniff</span><span class="by">live Q&amp;A</span></a><p class="shelf">Live questions and ratings for every talk.</p></div>
-        <div class="slot"><a class="tool" href="/snitch/"><span class="n">snitch</span><span class="by">work logs</span></a><p class="shelf">Plan the team's week and see what got done.</p></div>
-        <div class="slot"><a class="tool" href="/snoop/"><span class="n">snoop</span><span class="by">monitor meetings</span></a><p class="shelf">Meet notes and transcripts, in one place.</p></div>
-        <div class="slot"><a class="tool" href="/snore/"><span class="n">snore</span><span class="by">speaker scout</span></a><p class="shelf">Top speakers near our cities, fresh every Saturday.</p></div>
-        <div class="slot"><a class="tool" href="/snort/"><span class="n">snort</span><span class="by">lineups and certificates</span></a><p class="shelf">Push a lineup or headshots to the website, and follow the certificates that go out after each event.</p></div>
-        <div class="slot"><a class="tool" href="/snout"><span class="n">snout</span><span class="by">scan badges</span></a><p class="shelf">Sponsors scan badges and take their leads home.</p></div>
-        <div class="slot"><a class="tool" href="/snug/"><span class="n">snug</span><span class="by">print badges</span></a><p class="shelf">Badges printed at the door, as tickets are scanned.</p></div>
+        <div class="slot"><a class="tool" href="/snap/"><span class="n">snap</span><span class="by">loose ends</span></a>{{with index $.Bad "snap"}}<a class="bad" href="/log?tool=snap" aria-label="{{.}} went wrong in snap today">{{.}}</a>{{end}}<p class="shelf">Help sort and action your emails.</p></div>
+        <div class="slot"><a class="tool" href="/sniff"><span class="n">sniff</span><span class="by">live Q&amp;A</span></a>{{with index $.Bad "sniff"}}<a class="bad" href="/log?tool=sniff" aria-label="{{.}} went wrong in sniff today">{{.}}</a>{{end}}<p class="shelf">Live questions and ratings for every talk.</p></div>
+        <div class="slot"><a class="tool" href="/snitch/"><span class="n">snitch</span><span class="by">work logs</span></a>{{with index $.Bad "snitch"}}<a class="bad" href="/log?tool=snitch" aria-label="{{.}} went wrong in snitch today">{{.}}</a>{{end}}<p class="shelf">Plan the team's week and see what got done.</p></div>
+        <div class="slot"><a class="tool" href="/snoop/"><span class="n">snoop</span><span class="by">monitor meetings</span></a>{{with index $.Bad "snoop"}}<a class="bad" href="/log?tool=snoop" aria-label="{{.}} went wrong in snoop today">{{.}}</a>{{end}}<p class="shelf">Meet notes and transcripts, in one place.</p></div>
+        <div class="slot"><a class="tool" href="/snore/"><span class="n">snore</span><span class="by">speaker scout</span></a>{{with index $.Bad "snore"}}<a class="bad" href="/log?tool=snore" aria-label="{{.}} went wrong in snore today">{{.}}</a>{{end}}<p class="shelf">Top speakers near our cities, fresh every Saturday.</p></div>
+        <div class="slot"><a class="tool" href="/snort/"><span class="n">snort</span><span class="by">lineups and certificates</span></a>{{with index $.Bad "snort"}}<a class="bad" href="/log?tool=snort" aria-label="{{.}} went wrong in snort today">{{.}}</a>{{end}}<p class="shelf">Push a lineup or headshots to the website, and follow the certificates that go out after each event.</p></div>
+        <div class="slot"><a class="tool" href="/snout"><span class="n">snout</span><span class="by">scan badges</span></a>{{with index $.Bad "snout"}}<a class="bad" href="/log?tool=snout" aria-label="{{.}} went wrong in snout today">{{.}}</a>{{end}}<p class="shelf">Sponsors scan badges and take their leads home.</p></div>
+        <div class="slot"><a class="tool" href="/snug/"><span class="n">snug</span><span class="by">print badges</span></a>{{with index $.Bad "snug"}}<a class="bad" href="/log?tool=snug" aria-label="{{.}} went wrong in snug today">{{.}}</a>{{end}}<p class="shelf">Badges printed at the door, as tickets are scanned.</p></div>
     </nav>
+    <a class="logline{{if .BadTotal}} red{{end}}" href="/log">{{if .BadTotal}}{{.BadTotal}} went wrong today{{else}}all quiet{{end}}</a>
     <script>
     // The badger blinks every few seconds, now and then twice, and
     // sometimes winks one eye instead.

@@ -189,7 +189,7 @@ type pinFail struct {
 }
 
 func newServer(cfg Config) (*Server, error) {
-	pages := []string{"admin.html", "pin.html", "scan.html", "dash.html", "hub.html"}
+	pages := []string{"admin.html", "pin.html", "scan.html", "dash.html", "hub.html", "log.html"}
 	tmpls := make(map[string]*template.Template, len(pages))
 	for _, page := range pages {
 		t, err := template.New(page).Funcs(toolFuncs).ParseFS(templateFS, "templates/layout.html", "templates/offline.html", "templates/"+page)
@@ -1745,6 +1745,7 @@ Disallow: /
 	mux.HandleFunc("GET /assets/icon-512.png", pngHandler(icon512))
 	mux.HandleFunc("GET /favicon.ico", pngHandler(badgerFavicon))
 	mux.HandleFunc("GET /{$}", web.Private(s.handleHub))
+	mux.HandleFunc("GET /log", web.Private(s.requireAdmin(s.handleLog))) // what went wrong, per tool (faults.go)
 	mux.HandleFunc("GET /p/{secret}/{file...}", web.Private(pages.Handler(filepath.Join(s.cfg.DataDir, "pages")))) // hand-made private pages, files on the server only (pages/)
 	mux.HandleFunc("GET /p/{secret}", web.Private(pages.Redirect))
 	live := pages.NewLive(web.Context(), filepath.Join(s.cfg.DataDir, "pages")) // notes everybody on one page shares, sent to open browsers as they change (pages/live.go)
@@ -1768,6 +1769,10 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "--check-data" { // load the data, start nothing (checkdata.go)
 		os.Exit(checkDataMain(os.Args[2:]))
 	}
+	// Every line logged from here on also passes the failure log (faults.go): the hub counts what went wrong per tool.
+	faults = openFaults(filepath.Join(envOr("DATA_DIR", "data"), "faults.json"), os.Stderr)
+	log.SetOutput(faults)
+	go faults.run(web.Main)
 	log.Printf("snout %s starting", version)
 	// The server is a 1 GB e2-micro. A soft memory limit makes the Go runtime
 	// collect hard before the box runs out (it froze on 2026-12-01 while

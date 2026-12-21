@@ -266,7 +266,7 @@ func checkData(dir string, out io.Writer, names bool) error {
 		log.SetOutput(quiet)
 	}
 	if loadErr != nil {
-		msg := strings.ReplaceAll(loadErr.Error(), tmp, "<dir>")
+		msg := filepath.ToSlash(strings.ReplaceAll(loadErr.Error(), tmp, "<dir>")) // Windows: "<dir>\snoop\calls\x.json" would slip past dirFile and print the file's name
 		if !names { // "<dir>/snoop/calls/<id>.json: ..." becomes "<dir>/snoop/calls/*.json: ..."
 			msg = dirFile.ReplaceAllStringFunc(msg, func(p string) string {
 				p = strings.TrimSuffix(p, ":")

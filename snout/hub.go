@@ -19,9 +19,12 @@ var toolFuncs = template.FuncMap{
 }
 
 // handleHub is scan.sreday.com/: the Badger logo and a button per tool.
-// It shows nothing private; every tool asks for its own login.
+// It shows nothing private; every tool asks for its own login. A red number
+// on a button is how many different things went wrong in that tool in the
+// last 24 hours; the lines themselves are on /log, behind the admin login.
 func (s *Server) handleHub(w http.ResponseWriter, r *http.Request) {
-	s.render(w, "hub.html", map[string]any{})
+	bad, total := hubFaults() // counts only: this page has no login (faults.go)
+	s.render(w, "hub.html", map[string]any{"Bad": bad, "BadTotal": total})
 }
 
 func assetHandler(contentType string, data []byte) http.HandlerFunc {
