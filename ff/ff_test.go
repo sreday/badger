@@ -43,3 +43,32 @@ func TestForwardsPathAndKeepsRedirectsHere(t *testing.T) {
 		t.Fatalf("redirect to %q", loc)
 	}
 }
+
+func TestMovedSendsOldLinksToTheNewHome(t *testing.T) {
+	h := http.StripPrefix("/ff", Moved("https://new.example/jury/"))
+	for old, want := range map[string]string{
+		"/ff/folder/":               "https://new.example/jury/?t=folder",
+		"/ff/folder/karta/":         "https://new.example/jury/karta/?t=folder",
+		"/ff/folder/testowanie/":    "https://new.example/jury/testowanie/?t=folder",
+		"/ff/folder/testowanie/en/": "https://new.example/jury/testowanie/en/?t=folder",
+		"/ff/cards/karta/?k=abc":    "https://new.example/jury/karta/?k=abc",
+	} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("GET", old, nil))
+		if loc := rec.Header().Get("Location"); rec.Code != http.StatusFound || loc != want {
+			t.Errorf("%s: %d to %q, want %q", old, rec.Code, loc, want)
+		}
+	}
+	for _, old := range []string{"/ff/", "/ff/folder/api/state", "/ff/folder/karta/app.js"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("GET", old, nil))
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("%s: %d, want 404", old, rec.Code)
+		}
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("POST", "/ff/folder/karta/", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("POST: %d, want 404", rec.Code)
+	}
+}

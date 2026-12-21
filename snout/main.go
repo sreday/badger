@@ -1712,7 +1712,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.Handle("/snort/", http.StripPrefix("/snort", s.snort.Handler()))
 	mux.HandleFunc("GET /snort", movedTo("/snort/"))
 	// Filmforum practice app (its own data, elsewhere): addresses only, see ff/.
-	mux.Handle("/ff/", http.StripPrefix("/ff", ff.Handler(os.Getenv("FF_UPSTREAM"))))
+	mux.Handle("/ff/", http.StripPrefix("/ff", ff.Moved("https://f-network.eu/jury"))) // the app moved to Filmforum's own domain; to go back: ff.Handler(os.Getenv("FF_UPSTREAM"))
 	s.sniff.Register(mux)
 	mux.HandleFunc("GET /snug", movedTo("/snug/"))
 	mux.HandleFunc("GET /t/{event}", web.Private(s.handleTestTicket))

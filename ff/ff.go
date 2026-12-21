@@ -1,10 +1,9 @@
-// Package ff gives the Filmforum practice app its addresses on scan.sreday.com
-// while its tools are being built: everything under /ff/ is passed, as it is,
-// to the app, which runs on its own elsewhere and keeps its own data.
+// Package ff kept the Filmforum practice app's addresses on scan.sreday.com
+// while its tools were being built. The app has since moved to Filmforum's own
+// domain, and Moved sends the old addresses there.
 //
-// Where the app runs is set on the server only (FF_UPSTREAM), never in this
-// repo. Without it /ff/ answers "not found". The app itself answers "not found"
-// to anything outside its own secret folder, so this package needs no login.
+// Handler is the earlier pass-through, kept for going back: where the app runs
+// is set on the server only (FF_UPSTREAM), never in this repo.
 package ff
 
 import (
@@ -43,4 +42,41 @@ func Handler(upstream string) http.Handler {
 		},
 	}
 	return proxy
+}
+
+// Moved sends the old addresses under /ff/ (prefix already removed) to the
+// app's new home, dest, where the same key or personal code is carried in the
+// address instead of the path. It knows no secret: whatever sat in the folder's
+// place is passed on, and the new home decides whether it opens anything.
+// Only pages people open are forwarded; the old app's own calls are not.
+func Moved(dest string) http.Handler {
+	dest = strings.TrimRight(dest, "/")
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+		key, rest := parts[0], strings.Join(parts[1:], "/")
+		if key == "" || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
+			http.NotFound(w, r)
+			return
+		}
+		q := url.Values{}
+		page := ""
+		switch {
+		case rest == "karta" && r.URL.Query().Get("k") != "":
+			page = "/karta/"
+			q.Set("k", r.URL.Query().Get("k"))
+		case rest == "", rest == "karta", rest == "testowanie", rest == "testowanie/en":
+			page = "/" + rest
+			if rest != "" {
+				page += "/"
+			}
+			q.Set("t", key)
+		default:
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow, noarchive")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Cache-Control", "no-store")
+		http.Redirect(w, r, dest+page+"?"+q.Encode(), http.StatusFound)
+	})
 }
