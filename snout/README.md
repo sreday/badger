@@ -197,3 +197,9 @@ Rule that follows: a feature is finished when it is committed, pushed and the de
 4. Install Caddy and set `/etc/caddy/Caddyfile` to a `scan.sreday.com` site block with two lines, `encode zstd gzip` and `reverse_proxy 127.0.0.1:8081` (`encode` keeps Sniff's pages small on venue wifi; open UDP 443 in the firewall too and Caddy also serves HTTP/3, which copes better with lossy networks). Caddy gets the HTTPS certificate itself. HTTPS is required, because phones only open the camera on secure pages.
 5. Point a DNS-only (grey cloud) `A` record for `scan.sreday.com` at the VM.
 6. Back up nightly with something like `tar czf ~/backup-$(date +%F).tgz -C /opt/snout data`.
+
+## The failure log and its debugging routine
+
+- Every line the tools log passes `faults.go`; the ones that report a failure are kept per tool in `DATA_DIR/faults.json` (30 days, repeats as one entry with a count). The hub shows a red count per tool for the last 24 hours, `/log` (admin login) lists the lines.
+- An entry that was looked into is marked **handled** on `/log`, with a note. It leaves the hub's count; if the same line is logged again it comes back, marked "Came back".
+- The routine "Badger: debug" (Claude Code in the cloud, once a day) reads `GET /api/log` (the open entries and its instructions, `faultsapi.go`) and answers `POST /api/log/{id}` with `{"note": "...", "done": true|false}`. Its bearer token is `DATA_DIR/log-token`, made on first use. A code fix is a pull request, never a push to `main`; the entry's note names it. With nothing open the run ends at once.

@@ -104,7 +104,7 @@ func TestCFPPendingExpires(t *testing.T) {
 	s, _, _, _, _, _ := speakerWorld(t)
 	logs := captureLog(t)
 	c := fakeConfirmation(s)
-	c.Event = "Some Other Conference 2027"
+	c.Event = "SREday Nowhere 2027 Q3"
 	list := []cfpConfirmed{c}
 	fakeCFP(t, &list)
 	s.cfpIntake()
@@ -120,6 +120,35 @@ func TestCFPPendingExpires(t *testing.T) {
 	}
 	if n := strings.Count(logs.String(), "confirmation not used (expired)"); n != 1 {
 		t.Fatalf("logged %d times", n)
+	}
+}
+
+// A confirmation for another organiser's event is not ours to wait for: it
+// is settled at once, and one that was already waiting is let go. Neither
+// is logged as waiting.
+func TestCFPOtherOrganisersEventIsNotWaitedFor(t *testing.T) {
+	s, _, _, _, _, _ := speakerWorld(t)
+	logs := captureLog(t)
+	c, old := fakeConfirmation(s), fakeConfirmation(s)
+	c.Event = "Some Other Conference 2027"
+	old.ID, old.Event = 77, "Otherfest 2027"
+	s.sp.mu.Lock()
+	s.sp.pend.CFP = append(s.sp.pend.CFP, pendingCFP{First: s.now(), C: old}) // parked by an older build
+	s.sp.mu.Unlock()
+	list := []cfpConfirmed{c}
+	fakeCFP(t, &list)
+	s.cfpIntake()
+	s.cfpIntake()
+	s.sp.mu.Lock()
+	defer s.sp.mu.Unlock()
+	if len(s.sp.pend.CFP) != 0 || !s.sp.st.Seen["cfp-4242"] || !s.sp.st.Seen["cfp-77"] || s.sp.st.Skips["confirmation:other-event"] != 2 {
+		t.Fatalf("waiting %d, counted %d", len(s.sp.pend.CFP), s.sp.st.Skips["confirmation:other-event"])
+	}
+	if strings.Contains(logs.String(), "kept waiting") || strings.Count(logs.String(), "confirmation not used (other-event)") != 2 {
+		t.Fatalf("log:\n%s", logs.String())
+	}
+	if len(s.sp.st.Talks) != 0 {
+		t.Fatal("a card for another organiser's event")
 	}
 }
 

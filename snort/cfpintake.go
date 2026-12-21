@@ -197,7 +197,20 @@ const (
 	whyHasCard      = "has-card"         // the other source made the card first: the double-check, working as meant
 	whyExpired      = "expired"          // waited pendingKeep, the event never came
 	whyPendingFull  = "pending-full"
+	whyOtherEvent   = "other-event" // not one of our brands: another organiser's event on cfp.ninja
 )
+
+// brandOfName is the brand an event's name starts with ("SREday Newtown
+// 2027 Q2" is sreday's), or "" when it is none of ours.
+func brandOfName(name string) string {
+	k := strings.ToLower(strings.TrimSpace(name))
+	for _, b := range brandOrder {
+		if strings.HasPrefix(k, strings.ToLower(brandNames[b])) {
+			return b
+		}
+	}
+	return ""
+}
 
 type pendingCFP struct {
 	First time.Time    `json:"first"`
@@ -457,6 +470,16 @@ func (s *Server) cfpCard(c cfpConfirmed) (*talk, string) {
 	ev, ok := s.eventByName(c.Event)
 	switch {
 	case !ok:
+		// Only an event of ours that is not listed yet is worth waiting for.
+		// cfp.ninja also runs other organisers' events: those never get a
+		// card, and waiting for them was logged as trouble with every
+		// confirmation.
+		switch brandOfName(c.Event) {
+		case "":
+			return nil, whyOtherEvent
+		case "conf42":
+			return nil, whyConf42
+		}
 		return nil, whyUnknownEvent
 	case ev.Brand == "conf42":
 		return nil, whyConf42

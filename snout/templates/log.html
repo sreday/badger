@@ -45,6 +45,10 @@
     .when small { display: block; font-weight: 500; font-size: .85rem; opacity: .65; }
     .text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .86rem; line-height: 1.45; overflow-wrap: anywhere; }
     .n { display: inline-block; margin-right: 8px; padding: 0 7px; border-radius: 9px; background: #e7e5ea; font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: .85rem; }
+    .note { margin-top: 8px; font-family: 'Fredoka', sans-serif; font-weight: 500; font-size: .95rem; line-height: 1.4; }
+    .row form { margin-top: 10px; }
+    button.tab { border: 0; cursor: pointer; color: var(--ink); font-family: 'Fredoka', sans-serif; font-size: .9rem; padding: 4px 12px; background: #fff; }
+    button.tab:hover, button.tab:focus-visible { background: #e7e5ea; }
     @media (max-width: 640px) { .row { grid-template-columns: 1fr; } .when small { display: inline; margin-left: 8px; } }
 </style>
 </head>
@@ -65,7 +69,10 @@
         {{range .Rows}}
         <div class="row{{if not .Fresh}} old{{end}}">
             <div class="when">{{.When}}{{if .Since}}<small>since {{.Since}}</small>{{end}}</div>
-            <div class="text">{{if gt .N 1}}<span class="n">{{.N}} times</span>{{end}}{{.Text}}</div>
+            <div class="text">{{if gt .N 1}}<span class="n">{{.N}} times</span>{{end}}{{.Text}}
+                {{if .Note}}<p class="note">{{if .Back}}<b>Came back.</b> {{end}}{{.Note}}</p>{{else if .Back}}<p class="note"><b>Came back.</b></p>{{end}}
+                <form method="post" action="/log/{{.ID}}">{{if $.Only}}<input type="hidden" name="tool" value="{{$.Only}}">{{end}}{{if .Done}}<input type="hidden" name="open" value="1"><button class="tab">handled, open again</button>{{else}}<button class="tab">handled</button>{{end}}</form>
+            </div>
         </div>
         {{end}}
     </section>

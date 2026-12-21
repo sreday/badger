@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -33,12 +35,18 @@ import (
 //
 // Kept in DATA_DIR/faults.json (400 entries at most, 30 days), so a restart
 // or a deploy forgets nothing.
+//
+// An entry that was looked into is marked handled, with a note saying what
+// was found (on /log, or by the debugging routine: faultsapi.go). A handled
+// entry leaves the hub's count and greys out on /log. If the same line is
+// logged again it comes back, red, with its old note.
 
 const (
 	faultKeep   = 400
 	faultMaxAge = 30 * 24 * time.Hour
 	faultFresh  = 24 * time.Hour
 	faultText   = 300
+	faultNote   = 600
 )
 
 // The tools, in the hub's order; "badger" is the server itself and anything
@@ -63,7 +71,18 @@ type fault struct {
 	First time.Time `json:"first"` // first seen
 	Last  time.Time `json:"last"`  // last seen
 	N     int       `json:"n"`     // how many times
+	Done  time.Time `json:"done"`  // marked handled (zero: open)
+	Note  string    `json:"note,omitempty"`
+	Back  bool      `json:"back,omitempty"` // logged again after it was handled
 }
+
+// id names an entry in a link: the start of its key's hash.
+func (it *fault) id() string {
+	h := sha256.Sum256([]byte(it.Key))
+	return hex.EncodeToString(h[:6])
+}
+
+func (it *fault) open() bool { return it.Done.IsZero() }
 
 type faultLog struct {
 	mu    sync.Mutex
@@ -127,6 +146,9 @@ func (f *faultLog) note(line string) {
 	for _, it := range f.items {
 		if it.Key == key {
 			it.Text, it.Last, it.N = line, now, it.N+1
+			if !it.open() { // handled, and here it is again
+				it.Done, it.Back = time.Time{}, true
+			}
 			return
 		}
 	}
@@ -183,7 +205,8 @@ func (f *faultLog) run(life *web.Life) {
 	f.save()
 }
 
-// fresh: per tool, how many different things went wrong in the last 24 hours.
+// fresh: per tool, how many different things went wrong in the last 24 hours
+// and are not handled yet.
 func (f *faultLog) fresh() map[string]int {
 	out := map[string]int{}
 	if f == nil {
@@ -193,7 +216,7 @@ func (f *faultLog) fresh() map[string]int {
 	defer f.mu.Unlock()
 	now := f.now()
 	for _, it := range f.items {
-		if now.Sub(it.Last) < faultFresh {
+		if it.open() && now.Sub(it.Last) < faultFresh {
 			out[it.Tool]++
 		}
 	}
@@ -205,7 +228,11 @@ type faultRow struct {
 	When  string // "Dec 21 14:05 UTC"
 	Since string // first seen, when it is not the same minute
 	N     int
-	Fresh bool
+	Fresh bool // in the last 24 hours and not handled: red
+	ID    string
+	Done  bool // handled
+	Note  string
+	Back  bool // came back after it was handled
 }
 
 type faultGroup struct {
@@ -238,7 +265,8 @@ func (f *faultLog) groups(only string) []faultGroup {
 			if it.Tool != t {
 				continue
 			}
-			row := faultRow{Text: it.Text, When: it.Last.UTC().Format(stamp) + " UTC", N: it.N, Fresh: now.Sub(it.Last) < faultFresh}
+			row := faultRow{Text: it.Text, When: it.Last.UTC().Format(stamp) + " UTC", N: it.N, Fresh: it.open() && now.Sub(it.Last) < faultFresh,
+				ID: it.id(), Done: !it.open(), Note: it.Note, Back: it.Back && it.open()}
 			if it.Last.Sub(it.First) >= time.Minute {
 				row.Since = it.First.UTC().Format(stamp)
 			}
@@ -250,6 +278,45 @@ func (f *faultLog) groups(only string) []faultGroup {
 		out = append(out, g)
 	}
 	return out
+}
+
+// handle marks an entry handled (or open again) and sets its note; an empty
+// note leaves the one it has. False: no such entry.
+func (f *faultLog) handle(id string, done bool, note string) bool {
+	if f == nil {
+		return false
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, it := range f.items {
+		if it.id() != id {
+			continue
+		}
+		if note = strings.TrimSpace(note); note != "" {
+			if r := []rune(note); len(r) > faultNote {
+				note = string(r[:faultNote]) + "..."
+			}
+			it.Note = note
+		}
+		if done && it.open() {
+			it.Done, it.Back = f.now().UTC(), false
+		} else if !done {
+			it.Done = time.Time{}
+		}
+		f.dirty = true
+		return true
+	}
+	return false
+}
+
+// handleLogDone is the button on /log: an entry is handled, or open again.
+func (s *Server) handleLogDone(w http.ResponseWriter, r *http.Request) {
+	faults.handle(r.PathValue("id"), r.FormValue("open") == "", "")
+	back := "/log"
+	if t := r.FormValue("tool"); t != "" && faultTool(t) == t {
+		back += "?tool=" + t
+	}
+	http.Redirect(w, r, back, http.StatusSeeOther)
 }
 
 // hubFaults is what the hub shows: the count per tool and their sum.

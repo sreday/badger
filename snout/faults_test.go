@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -95,5 +96,82 @@ func TestFaultsHubCountsLogBehindLogin(t *testing.T) {
 	mux.ServeHTTP(rec, req)
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "could not reach Somebody Private") {
 		t.Fatalf("/log signed in: %d", rec.Code)
+	}
+}
+
+// A handled entry leaves the hub's count and keeps its note; the same line
+// logged again brings it back. The routine's API needs its token and lists
+// only what is open.
+func TestFaultsHandledAndTheRoutineAPI(t *testing.T) {
+	s := healthServer(t)
+	old := faults
+	t.Cleanup(func() { faults = old })
+	var out bytes.Buffer
+	faults = openFaults("", &out)
+	faults.Write([]byte("Snap: could not reach the list, try 1\n"))
+	faults.Write([]byte("Sniff: could not save a question\n"))
+	mux := s.routes()
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/log", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("/api/log without the token: %d", rec.Code)
+	}
+	call := func(method, path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+s.logToken())
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+	var got struct {
+		Instructions string
+		Entries      []faultEntry
+	}
+	rec = call("GET", "/api/log", "")
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != 200 || len(got.Entries) != 2 || got.Instructions == "" {
+		t.Fatalf("/api/log: %d, %d entries, %v", rec.Code, len(got.Entries), err)
+	}
+	var snap string
+	for _, e := range got.Entries {
+		if e.Tool == "snap" {
+			snap = e.ID
+		}
+	}
+	if rec = call("POST", "/api/log/"+snap, `{"note":"The list was away for a minute.","done":true}`); rec.Code != 200 {
+		t.Fatalf("note: %d", rec.Code)
+	}
+	if rec = call("POST", "/api/log/nosuch", `{"done":true}`); rec.Code != http.StatusNotFound {
+		t.Fatalf("a note for no entry: %d", rec.Code)
+	}
+	if f := faults.fresh(); f["snap"] != 0 || f["sniff"] != 1 || len(faults.openEntries()) != 1 {
+		t.Fatalf("after handling: %v", f)
+	}
+	req := httptest.NewRequest("GET", "/log?tool=snap", nil)
+	req.SetBasicAuth(s.cfg.AdminUser, s.cfg.AdminPassword)
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if body := rec.Body.String(); !strings.Contains(body, "The list was away for a minute.") || !strings.Contains(body, "handled, open again") {
+		t.Fatal("/log does not show the note of a handled entry")
+	}
+	// the same line again (another number): open, marked as back, note kept
+	faults.Write([]byte("Snap: could not reach the list, try 2\n"))
+	open := faults.openEntries()
+	if faults.fresh()["snap"] != 1 || len(open) != 2 {
+		t.Fatalf("it came back: %v", faults.fresh())
+	}
+	for _, e := range open {
+		if e.Tool == "snap" && (!e.Back || e.Note == "" || e.N != 2) {
+			t.Fatalf("back: %+v", e)
+		}
+	}
+	// the button on /log
+	req = httptest.NewRequest("POST", "/log/"+snap, strings.NewReader("tool=snap"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.SetBasicAuth(s.cfg.AdminUser, s.cfg.AdminPassword)
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/log?tool=snap" || faults.fresh()["snap"] != 0 {
+		t.Fatalf("the button: %d to %q", rec.Code, rec.Header().Get("Location"))
 	}
 }
