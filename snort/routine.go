@@ -549,6 +549,9 @@ func (s *Server) usePick(talkID string, i, n int, name, brand string) error {
 	}
 	s.sp.mu.Lock()
 	if t := s.talkByID(talkID); t != nil && i < len(t.Shots) {
+		if t.Shots[i].State == jobChecking {
+			s.noteRunLocked(&t.Shots[i])
+		}
 		t.Shots[i].State, t.Shots[i].Pick = "picked", n
 		backFromNeeds(t)
 		s.saveSpeakersLocked()

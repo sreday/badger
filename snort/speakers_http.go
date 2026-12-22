@@ -69,6 +69,7 @@ type card struct {
 	Ready                                           string   // the finished headshot, while the card waits for Add
 	Twins                                           int      // other waiting talks of the same speakers at this event: Marek adds one
 	Steps                                           []stepPill
+	Editing                                         *editProgress // the photo's progress bar (progress.go), nil = no photo is being edited
 	At                                              time.Time
 }
 
@@ -120,6 +121,7 @@ func (s *Server) cardOf(t *talk) card {
 		}
 		c.People = append(c.People, cp)
 	}
+	c.Editing = s.progressLocked(t)
 	c.Amend = amendLine(t)
 	if t.Proposal {
 		c.Proposal = "speakers/pic/" + t.ID + "/proposal.png"

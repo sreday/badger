@@ -140,6 +140,7 @@ type speakersState struct {
 	Skipped    int             `json:"skipped,omitempty"`     // mails for unknown, past or Conf42 events
 	Skips      map[string]int  `json:"skips,omitempty"`       // what made no card, by source and reason code (cfpintake.go)
 	Routine    routineState    `json:"routine"`
+	Runs       []int           `json:"runs,omitempty"` // seconds the newest photo runs took (progress.go)
 }
 
 type speakers struct {

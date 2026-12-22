@@ -31,6 +31,16 @@
     .acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
     .note { font-size: .76rem; font-weight: 700; margin-top: 5px; }
     .note.bad { color: #991b1b; }
+    /* The photo being edited: a bar that fills over the normal time of a run. */
+    .edit { margin-top: 8px; max-width: 320px; }
+    .edit .lbl { display: flex; justify-content: space-between; gap: 10px; font-size: .76rem; font-weight: 700; }
+    .edit .lbl span { white-space: nowrap; }
+    .edit .lbl span + span { color: var(--muted); }
+    .edit .track { height: 8px; margin-top: 5px; border-radius: 999px; background: rgba(20,28,37,.1); overflow: hidden; }
+    .edit .fill { height: 100%; border-radius: 999px; background: linear-gradient(135deg, #7a4fb0, var(--accent)); transition: width 1s linear; }
+    .edit.late .fill { animation: editlate 1.6s ease-in-out infinite; }
+    @keyframes editlate { 50% { opacity: .55; } }
+    @media (prefers-reduced-motion: reduce) { .edit .fill { transition: none; } .edit.late .fill { animation: none; } }
     .talks { display: grid; gap: 6px; margin-top: 4px; }
     .talkrow { display: flex; gap: 8px 10px; align-items: center; flex-wrap: wrap; }
     .talkrow .t { flex: 1 1 240px; min-width: 0; }
@@ -120,6 +130,7 @@
         .steps { gap: 5px; margin-top: 8px; }
         .steps span { font-size: .78rem; padding: 3px 9px; }
         .note { font-size: .875rem; margin-top: 7px; }
+        .edit { max-width: none; } .edit .lbl { font-size: .875rem; }
         .acts { flex-wrap: nowrap; gap: 8px; }
         .acts:empty { display: none; }
         .acts button { min-height: 48px; }
@@ -245,6 +256,33 @@
     var stateWords = { waiting: 'waiting', working: 'working', needs: 'needs you', done: 'added' };
     var stateCls = { waiting: 'off', working: 'wait', needs: 'bad', done: 'ok' };
 
+    // The photo's progress bar. The start comes from the server, so its clock counts, not this device's.
+    var ahead = 0; // how far this device's clock is ahead of the server's, ms
+    function editNow(since, normal, again) {
+        if (!since) return { pct: 0, what: 'Photo in the queue', left: '' };
+        var gone = Math.max(0, (Date.now() - ahead - since) / 1000);
+        if (gone >= normal) return { pct: 96, what: 'Finishing up', left: '', late: true };
+        var left = normal - gone;
+        return { pct: 96 * gone / normal, what: again ? 'Another try' : 'Editing photo', left: left < 60 ? 'under 1 min' : 'about ' + Math.round(left / 60) + ' min' };
+    }
+    function editBar(e) {
+        var since = Date.parse(e.Since); if (!(since > 0)) since = 0; // Go's zero time: not started
+        var n = editNow(since, e.Normal, e.Again);
+        return '<div class="edit' + (n.late ? ' late' : '') + '" data-since="' + since + '" data-normal="' + e.Normal + '" data-again="' + (e.Again ? 1 : '') + '"><div class="lbl"><span>' + n.what + '</span><span>' + n.left + '</span></div>' +
+            '<div class="track" role="progressbar" aria-label="Editing the photo" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + Math.round(n.pct) + '"><div class="fill" style="width:' + n.pct.toFixed(2) + '%"></div></div></div>';
+    }
+    function editTick() {
+        document.querySelectorAll('.edit').forEach(function (el) {
+            var n = editNow(+el.dataset.since, +el.dataset.normal, el.dataset.again), l = el.querySelectorAll('.lbl span');
+            if (l[0].textContent !== n.what) l[0].textContent = n.what;
+            if (l[1].textContent !== n.left) l[1].textContent = n.left;
+            el.classList.toggle('late', !!n.late);
+            el.querySelector('.track').setAttribute('aria-valuenow', Math.round(n.pct));
+            el.querySelector('.fill').style.width = n.pct.toFixed(2) + '%';
+        });
+    }
+    setInterval(function () { if (!document.hidden) editTick(); }, 1000);
+
     // twins: the other waiting talks of the same speakers at this event. They share one tile:
     // each talk is a row with its own Add button; adding one sets the others aside.
     function card(c, twins) {
@@ -265,7 +303,9 @@
         else if (c.State === 'waiting') acts = '<button class="open" data-add="' + esc(c.ID) + '">' + (c.Amend ? 'Add co-speaker' : 'Add to the website') + '</button><button class="ghost" data-skip="' + esc(c.ID) + '">Skip</button>';
         else if (c.State === 'needs') acts = '<button class="ghost" data-retry="' + esc(c.ID) + '">Try again</button><button class="ghost" data-skip="' + esc(c.ID) + '">Skip</button>';
         var steps = c.State === 'waiting' ? '' : '<div class="steps">' + c.Steps.map(function (s) { return '<span class="' + s.State + '">' + esc(s.Name) + '</span>'; }).join('') + '</div>';
-        var note = c.Note ? '<div class="note' + (c.State === 'needs' ? ' bad' : '') + '">' + esc(c.Note) + '</div>' : '';
+        // the bar says it better than the note
+        var note = c.Editing ? editBar(c.Editing) : '';
+        if (c.Note && !(c.Editing && c.Note === 'editing the photo')) note += '<div class="note' + (c.State === 'needs' ? ' bad' : '') + '">' + esc(c.Note) + '</div>';
         // what Snort put right by itself when the mail landed
         // the same speaker sent several talks: one is added, the rest set aside
         if (twins) note += '<div class="note">' + (twins.length + 1) + ' talks. Add one: the other' + (twins.length > 1 ? 's are' : ' is') + ' set aside and marked read.</div>';
@@ -350,7 +390,10 @@
         }).join('');
     }
     function load() {
-        fetch('api/speakers', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(draw).catch(function () {});
+        fetch('api/speakers', { credentials: 'same-origin' }).then(function (r) {
+            var d = Date.parse(r.headers.get('Date')); if (d) ahead = Date.now() - d;
+            return r.json();
+        }).then(draw).catch(function () {});
     }
     load();
     setInterval(function () { if (!document.hidden) load(); }, 10000);
