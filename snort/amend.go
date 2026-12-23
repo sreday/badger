@@ -29,10 +29,15 @@ import (
 
 // amend says what a card changes on a talk that is already on the lineup.
 type amend struct {
-	Kind    string `json:"kind"`    // cospeaker
-	Speaker string `json:"speaker"` // the row's name cell before the change
-	Key     string `json:"key"`     // the asker's side's key: one ask, one card
+	Kind    string `json:"kind"`          // cospeaker, talk
+	Speaker string `json:"speaker"`       // the row's name cell before the change
+	Key     string `json:"key"`           // the asker's side's key: one ask, one card
+	Was     string `json:"was,omitempty"` // talk: the title the row had when the card was made
 }
+
+// newTalk: the card replaces the talk's title and abstract (the talk's own
+// fields hold the new ones); nobody is added.
+func (t *talk) newTalk() bool { return t.Amend != nil && t.Amend.Kind == "talk" }
 
 func amendID(key string) string {
 	h := sha1.Sum([]byte(key))
@@ -127,6 +132,13 @@ func (s *Server) ProposalState(id string) string {
 
 // amendLine is the card's one line about what the click does.
 func amendLine(t *talk) string {
+	if t.newTalk() {
+		what := "the title"
+		if t.Abstract != "" {
+			what = "the title and abstract"
+		}
+		return fmt.Sprintf("Asked by mail: a new talk instead of “%s”. One click changes %s in the sheet and pushes the website.", t.Amend.Was, what)
+	}
 	if t.Amend == nil || len(t.People) < 2 {
 		return ""
 	}
@@ -199,4 +211,150 @@ func (s *Server) stepAmendSheet(t *talk) (string, string, bool) {
 	}
 	t.SheetRow = -1
 	return "push", "", false
+}
+
+// --- a new talk for a speaker on the lineup -------------------------------------
+//
+// Marek 2026-12-23: "list in the Speakers tab actionable amendments from the
+// inbox as jobs to be pushed". A speaker writes "could I change my topic?"
+// with the new title and abstract: Snap hands it over (ProposeTalk) and the
+// card waits. The click is Marek's yes: the title and abstract cells of the
+// talk's own row change, the website is pushed, and the card is done once
+// the website shows the new title. No headshot, no onboarding email.
+
+// ProposeTalk makes the card (bridge.Lineups).
+func (s *Server) ProposeTalk(c bridge.TalkChange) (string, error) {
+	id := amendID(c.Key)
+	s.sp.mu.Lock()
+	known := s.talkByID(id) != nil
+	s.sp.mu.Unlock()
+	if known {
+		return id, nil
+	}
+	ev, ok := s.event(c.EventID)
+	switch {
+	case !ok:
+		return "", errNoEvent
+	case ev.Brand == "conf42":
+		return "", fmt.Errorf("Snort changes talks of the in-person events only: this one is for you.")
+	case !ev.Upcoming(s.now()):
+		return "", fmt.Errorf("The event is over.")
+	case s.sp.sheet == nil:
+		return "", fmt.Errorf("Snap is not connected to Snort.")
+	}
+	if r := s.sp.sheet.SheetReady(); r != "" {
+		return "", fmt.Errorf("%s", r)
+	}
+	title, abstract := strings.Join(strings.Fields(c.Title), " "), strings.TrimSpace(c.Abstract)
+	if title == "" {
+		return "", fmt.Errorf("The new talk's title is missing: this one is for you.")
+	}
+	header, rows, err := s.sp.sheet.TalkRows(ev.ID)
+	if err != nil {
+		return "", err
+	}
+	nc, tc, ac := colIndex(header, "name"), colIndex(header, "title"), colIndex(header, "abstract")
+	if tc < 0 || abstract != "" && ac < 0 {
+		return "", fmt.Errorf("The event's tab has no column for the talk's title or abstract.")
+	}
+	var row []string
+	for _, r := range rows {
+		for _, n := range splitNames(at(r, nc)) {
+			if !sameName(n, c.Speaker) {
+				continue
+			}
+			if row != nil {
+				return "", fmt.Errorf("This speaker has more than one row on the event's tab: this one is for you.")
+			}
+			row = r
+		}
+	}
+	if row == nil {
+		return "", fmt.Errorf("This speaker is not on the event's tab in the sheet.")
+	}
+	if at(row, tc) == title && (abstract == "" || at(row, ac) == abstract) {
+		return "", fmt.Errorf("The sheet already has this title and abstract.")
+	}
+	var people []person
+	for i, n := range splitNames(at(row, nc)) {
+		p := person{Name: n}
+		switch i {
+		case 0:
+			p.Company, p.LinkedIn = at(row, colIndex(header, "organization")), at(row, colIndex(header, "linkedin"))
+		case 1:
+			p.LinkedIn = at(row, colIndex(header, "linkedin2"))
+		}
+		people = append(people, p)
+	}
+	t := &talk{ID: id, Thread: c.Thread, Source: "amend", EventID: ev.ID, EventName: ev.Name, Brand: ev.Brand,
+		Title: title, Abstract: abstract, People: people, At: s.now(), Updated: s.now(),
+		State: tWaiting, NamesDone: true, HeadReady: true, // the headshot stays as it is
+		Photo: at(row, colIndex(header, "photo")),
+		Amend: &amend{Kind: "talk", Speaker: at(row, nc), Key: c.Key, Was: at(row, tc)}}
+	s.sp.mu.Lock()
+	if s.talkByID(id) == nil {
+		s.sp.st.Talks = append(s.sp.st.Talks, t)
+		s.saveSpeakersLocked()
+	}
+	s.sp.mu.Unlock()
+	log.Printf("snort: speakers: a talk change asked by mail is on the tab")
+	return id, nil
+}
+
+// stepTalkSheet writes the new title and abstract into the talk's own row.
+// It reads the row first and writes only what differs, so a second run
+// after a failure finishes the job.
+func (s *Server) stepTalkSheet(t *talk) (string, string, bool) {
+	header, rows, err := s.sp.sheet.TalkRows(t.EventID)
+	if err != nil {
+		return s.retry(t, err)
+	}
+	nc := colIndex(header, "name")
+	var row []string
+	for _, r := range rows {
+		if at(r, nc) == t.Amend.Speaker {
+			row = r
+		}
+	}
+	if row == nil {
+		return "", t.Amend.Speaker + " is no longer on the event's tab in the sheet under that name: change the talk by hand, then Skip this card.", true
+	}
+	for _, ch := range [][2]string{{"title", t.Title}, {"abstract", t.Abstract}} {
+		c := colIndex(header, ch[0])
+		if ch[1] == "" || c >= 0 && at(row, c) == ch[1] {
+			continue
+		}
+		if c < 0 {
+			return "", "The event's tab has no " + ch[0] + " column.", true
+		}
+		if err := s.sp.sheet.FixTalkCell(t.EventID, t.Amend.Speaker, ch[0], at(row, c), ch[1]); err != nil {
+			return s.retry(t, err)
+		}
+	}
+	t.SheetRow = -1
+	return "push", "", false
+}
+
+// talkShown: the website's own lineup file has the new title on the
+// speaker's row (and the new abstract, when one was asked for).
+func (s *Server) talkShown(ev Event, t *talk) bool {
+	if ev.URL == "" {
+		return false
+	}
+	got, err := served(strings.TrimSuffix(ev.URL, "/")+"/talks.csv", s.now())
+	if err != nil {
+		return false
+	}
+	header, rows, err := parseCSV(got)
+	if err != nil {
+		return false
+	}
+	nc, tc, ac := colIndex(header, "name"), colIndex(header, "title"), colIndex(header, "abstract")
+	flat := func(v string) string { return strings.Join(strings.Fields(v), " ") }
+	for _, r := range rows {
+		if at(r, nc) == t.Amend.Speaker {
+			return flat(at(r, tc)) == flat(t.Title) && (t.Abstract == "" || flat(at(r, ac)) == flat(t.Abstract))
+		}
+	}
+	return false
 }

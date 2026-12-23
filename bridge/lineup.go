@@ -17,8 +17,22 @@ type Lineups interface {
 	// until the card is clicked there. The same Key is the same card: its id
 	// comes back however often it is proposed.
 	ProposeCoSpeaker(c CoSpeaker) (id string, err error)
+	// ProposeTalk puts a card on Snort's Speakers tab: a new title (and
+	// abstract) somebody asked for, for a talk that is on the lineup. Nothing
+	// changes until the card is clicked there. The same Key is the same card.
+	ProposeTalk(c TalkChange) (id string, err error)
 	// ProposalState: waiting, working, needs, done, skipped; "" = no such card.
 	ProposalState(id string) string
+}
+
+// TalkChange is a new title and abstract for a talk, as the mail gave them.
+type TalkChange struct {
+	Key      string // the asker's side's own key for this ask
+	EventID  string
+	Speaker  string // a speaker of the talk, as the lineup names them
+	Thread   string // the mail thread, for the card's Gmail link
+	Title    string
+	Abstract string // "" = the abstract stays
 }
 
 // CoSpeaker is a second speaker to add to a talk, as the mail gave it.

@@ -25,6 +25,7 @@ type fakeSite struct {
 	syncErr error
 	pushes  []string
 	asked   []bridge.CoSpeaker // co-speaker cards Snap proposed
+	talks   []bridge.TalkChange // talk-change cards Snap proposed
 	card    string             // where the card stands
 }
 
@@ -36,6 +37,15 @@ func (f *fakeSite) ProposeCoSpeaker(c bridge.CoSpeaker) (string, error) {
 		f.card = "waiting"
 	}
 	return "amend-1", nil
+}
+func (f *fakeSite) ProposeTalk(c bridge.TalkChange) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.talks = append(f.talks, c)
+	if f.card == "" {
+		f.card = "waiting"
+	}
+	return "amend-2", nil
 }
 func (f *fakeSite) ProposalState(id string) string {
 	f.mu.Lock()
@@ -322,6 +332,70 @@ func TestCoSpeakerIsProposedInSnortThenAnswered(t *testing.T) {
 	}
 	if th, _ := r.s.store.Get("th1"); !th.Done {
 		t.Error("the card should be closed")
+	}
+}
+
+// A speaker asks to present another talk: Snap changes nothing itself. A
+// card waits in Snort; the heart goes out once that card is done.
+func TestNewTalkIsProposedInSnortThenAnswered(t *testing.T) {
+	r := newFixRig(t, "Dee Marsh <dee@mail.test>")
+	ask := FixAsk{Kind: "talk", Event: "sreday/2026-london-q4", Speaker: "Dee Marsh", Title: "A  Whole New Talk",
+		Abstract: "What we learned.\nAnd what we would do again."}
+	before := strings.Join(r.sheet.tabs["London 2026 Q4"][1], "|")
+	r.s.runFixes(fixJob{thread: "th1", all: true, asks: []FixAsk{ask}})
+	if got := strings.Join(r.sheet.tabs["London 2026 Q4"][1], "|"); got != before {
+		t.Fatalf("Snap must not touch the row: %s", got)
+	}
+	if len(r.site.talks) != 1 || r.site.talks[0].Title != "A Whole New Talk" || r.site.talks[0].Speaker != "Dee Marsh" ||
+		r.site.talks[0].Thread != "th1" || !strings.Contains(r.site.talks[0].Abstract, "would do again") {
+		t.Fatalf("handed to Snort: %+v", r.site.talks)
+	}
+	l := r.log()
+	if len(l) != 1 || l[0].Sheet != "proposed" || l[0].Ref != "amend-2" || l[0].Before == "" || len(r.site.pushes) != 0 || len(r.mail.sent) != 0 {
+		t.Fatalf("log %+v, pushes %v, sent %d", l, r.site.pushes, len(r.mail.sent))
+	}
+	if rows := r.s.fixRows(); len(rows) != 1 || rows[0].State != "waiting" || !strings.Contains(rows[0].Title, "new talk") || !strings.Contains(rows[0].Steps, "waiting for your click") {
+		t.Fatalf("menu rows: %+v", rows)
+	}
+	r.s.runFixes(fixJob{thread: "th1", all: true, asks: []FixAsk{ask}})
+	if len(r.log()) != 1 || len(r.site.talks) != 1 {
+		t.Fatalf("a second read proposed again: %d lines, %d cards", len(r.log()), len(r.site.talks))
+	}
+	r.s.retryFixes()
+	if len(r.mail.sent) != 0 {
+		t.Fatal("no heart while the card waits")
+	}
+	r.site.mu.Lock()
+	r.site.card = "done"
+	r.site.mu.Unlock()
+	r.s.retryFixes()
+	l = r.log()
+	if !l[0].complete() || !l[0].Reacted || len(r.mail.sent) != 1 || len(r.mail.read) != 1 {
+		t.Fatalf("after the click: log %+v, sent %d, read %d", l, len(r.mail.sent), len(r.mail.read))
+	}
+	if rows := r.s.fixRows(); !strings.Contains(rows[0].Steps, "changed in Snort") {
+		t.Fatalf("menu rows: %+v", rows)
+	}
+}
+
+func TestNewTalkRefused(t *testing.T) {
+	for name, a := range map[string]FixAsk{
+		"no title":    {Kind: "talk", Event: "sreday/2026-london-q4", Speaker: "Dee Marsh", Abstract: "Only an abstract."},
+		"online":      {Kind: "talk", Event: "conf42/topic2026", Speaker: "Ann Lee", Title: "Another Talk"},
+		"an address":  {Kind: "talk", Event: "sreday/2026-london-q4", Speaker: "Dee Marsh", Title: "Another Talk", Abstract: "Write to dee@mail.test for the slides."},
+		"not on file": {Kind: "talk", Event: "sreday/2026-london-q4", Speaker: "Nobody Here", Title: "Another Talk"},
+	} {
+		r := newFixRig(t, "Dee Marsh <dee@mail.test>")
+		r.s.runFixes(fixJob{thread: "th1", all: true, asks: []FixAsk{a}})
+		if l := r.log(); len(l) != 1 || l[0].Sheet != "failed" || len(r.site.talks) != 0 {
+			t.Errorf("%s: log %+v, cards %d", name, l, len(r.site.talks))
+		}
+	}
+	// Somebody else asks for the speaker's talk to change: not Snap's to prepare.
+	r := newFixRig(t, "Someone Else <else@other.test>")
+	r.s.runFixes(fixJob{thread: "th1", all: true, asks: []FixAsk{{Kind: "talk", Event: "sreday/2026-london-q4", Speaker: "Dee Marsh", Title: "Another Talk"}}})
+	if l := r.log(); len(l) != 1 || l[0].Sheet != "failed" || len(r.site.talks) != 0 {
+		t.Errorf("a stranger's ask: log %+v, cards %d", l, len(r.site.talks))
 	}
 }
 

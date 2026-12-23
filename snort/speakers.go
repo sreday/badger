@@ -667,7 +667,7 @@ func (s *Server) dropListed() int {
 	s.sp.mu.Lock()
 	byEvent := map[string][]*talk{}
 	for _, t := range s.sp.st.Talks {
-		if t.State == tWaiting || t.State == tNeeds && t.Step == "" {
+		if (t.State == tWaiting || t.State == tNeeds && t.Step == "") && !t.newTalk() { // a new talk's speaker is on the lineup by definition
 			byEvent[t.EventID] = append(byEvent[t.EventID], t)
 		}
 	}
@@ -1441,6 +1441,9 @@ func (s *Server) stepSheet(t *talk) (string, string, bool) {
 	if t.SheetRow > 0 {
 		return "push", "", false
 	}
+	if t.newTalk() {
+		return s.stepTalkSheet(t)
+	}
 	if t.Amend != nil {
 		return s.stepAmendSheet(t)
 	}
@@ -1605,8 +1608,9 @@ func (s *Server) stepPush(t *talk) (string, string, bool) {
 		return "live", "", false
 	}
 	// Someone pushed meanwhile (the Push button, a batch mate): the
-	// website already names the speaker.
-	if data, err := s.gh.raw(ev.Repo, ev.File); err == nil {
+	// website already names the speaker. (A new talk's speaker is there all
+	// along: that card always pushes.)
+	if data, err := s.gh.raw(ev.Repo, ev.File); err == nil && !t.newTalk() {
 		all := true
 		names := map[string]bool{}
 		for _, n := range lineupNames(data) {
@@ -1665,7 +1669,12 @@ func (s *Server) stepLive(t *talk) (string, string, bool) {
 	if !ok {
 		return "", "Snort no longer lists this event.", true
 	}
-	if shows, _ := s.siteShows(ev, "", t.People); shows {
+	if t.newTalk() {
+		if s.talkShown(ev, t) {
+			t.LiveSince = time.Time{}
+			return "read", "", false // nobody new: no onboarding email
+		}
+	} else if shows, _ := s.siteShows(ev, "", t.People); shows {
 		t.LiveSince = time.Time{}
 		return "onboarding", "", false
 	}
@@ -1676,6 +1685,9 @@ func (s *Server) stepLive(t *talk) (string, string, bool) {
 		return "", "the website is building", false
 	}
 	// Not for good: recheckLive keeps looking and lets the card go on.
+	if t.newTalk() {
+		return "", "The website does not show the new title 30 minutes after the push: look at the site's build. Snort keeps looking and goes on by itself.", true
+	}
 	return "", "The website does not list the speaker 30 minutes after the push: look at the site's build. Snort keeps looking and goes on by itself.", true
 }
 
@@ -1883,7 +1895,11 @@ func (s *Server) stepSent(t *talk) (string, string, bool) {
 // stepRead marks the speaker's mail read: on the website and onboarded.
 func (s *Server) stepRead(t *talk) (string, string, bool) {
 	if t.Amend != nil { // the mail is Snap's: it answers the asker and marks it read (amend.go)
-		s.record(Entry{What: "speaker", Event: t.EventName, Result: "amended", Note: "co-speaker on the website, onboarded"})
+		note := "co-speaker on the website, onboarded"
+		if t.newTalk() {
+			note = "new talk title and abstract on the website"
+		}
+		s.record(Entry{What: "speaker", Event: t.EventName, Result: "amended", Note: note})
 		return "done", "", false
 	}
 	if t.Thread == "" { // a cfp.ninja card whose mail has not come yet: it is marked read when it does

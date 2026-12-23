@@ -194,12 +194,18 @@ func (s *Server) recheckLive() {
 	type look struct {
 		id, event string
 		people    []person
+		talk      *talk // a new talk for a speaker on the lineup: the title counts, not the name
 	}
 	var todo []look
 	s.sp.mu.Lock()
 	for _, t := range s.sp.st.Talks {
 		if t.State == tNeeds && t.Step == "live" {
-			todo = append(todo, look{t.ID, t.EventID, append([]person(nil), t.People...)})
+			l := look{id: t.ID, event: t.EventID, people: append([]person(nil), t.People...)}
+			if t.newTalk() {
+				cp := *t
+				l.talk = &cp
+			}
+			todo = append(todo, l)
 		}
 	}
 	s.sp.mu.Unlock()
@@ -208,7 +214,11 @@ func (s *Server) recheckLive() {
 		if !ok {
 			continue
 		}
-		if shows, _ := s.siteShows(ev, "", l.people); !shows {
+		if l.talk != nil {
+			if !s.talkShown(ev, l.talk) {
+				continue
+			}
+		} else if shows, _ := s.siteShows(ev, "", l.people); !shows {
 			continue
 		}
 		s.sp.mu.Lock()

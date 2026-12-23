@@ -582,11 +582,11 @@ func (s *Server) sameTitleLocked(eventID string, people []person, title string) 
 // The caller holds sp.mu.
 func (s *Server) twinsLocked(t *talk) []*talk {
 	var out []*talk
-	if t.Redo || t.Test {
+	if t.Redo || t.Test || t.Amend != nil { // a change to a talk on the lineup is nobody's twin
 		return nil
 	}
 	for _, u := range s.sameTalksLocked(t.EventID, t.People) {
-		if u != t && (u.State == tWaiting || u.State == tNeeds) {
+		if u != t && u.Amend == nil && (u.State == tWaiting || u.State == tNeeds) {
 			out = append(out, u)
 		}
 	}

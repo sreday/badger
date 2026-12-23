@@ -31,6 +31,12 @@
     .acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
     .note { font-size: .76rem; font-weight: 700; margin-top: 5px; }
     .note.bad { color: #991b1b; }
+    /* A talk change asked by mail: the new abstract, to read before the click. */
+    .sp .nophoto.none { cursor: default; border-style: solid; }
+    .sp .nophoto.none:hover { background: rgba(255,255,255,.6); }
+    .abs { margin-top: 6px; max-width: 78ch; }
+    .abs summary { cursor: pointer; font-size: .76rem; font-weight: 800; width: fit-content; }
+    .abs p { margin: 5px 0 0; font-size: .82rem; font-weight: 500; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
     /* The photo being edited: a bar that fills over the normal time of a run. */
     .edit { margin-top: 8px; max-width: 320px; }
     .edit .lbl { display: flex; justify-content: space-between; gap: 10px; font-size: .76rem; font-weight: 700; }
@@ -130,6 +136,8 @@
         .steps { gap: 5px; margin-top: 8px; }
         .steps span { font-size: .78rem; padding: 3px 9px; }
         .note { font-size: .875rem; margin-top: 7px; }
+        .abs summary { font-size: .875rem; padding: 10px 0; margin: -4px 0; }
+        .abs p { font-size: .9rem; }
         .edit { max-width: none; } .edit .lbl { font-size: .875rem; }
         .acts { flex-wrap: nowrap; gap: 8px; }
         .acts:empty { display: none; }
@@ -287,10 +295,15 @@
     }
     setInterval(function () { if (!document.hidden) editTick(); }, 1000);
 
+    // An opened abstract stays open when the list is drawn again.
+    var absOpen = {};
+    document.addEventListener('toggle', function (e) { var d = e.target; if (d.dataset && d.dataset.abs) absOpen[d.dataset.abs] = d.open; }, true);
+
     // twins: the other waiting talks of the same speakers at this event. They share one tile:
     // each talk is a row with its own Add button; adding one sets the others aside.
     function card(c, twins) {
-        var faces = c.People.map(function (p, i) {
+        var talk = c.Kind === 'talk'; // a new title and abstract for a talk on the lineup: one face, no photo to drop
+        var faces = talk ? (c.Face ? '<img class="sq" src="' + esc(c.Face) + '" alt="">' : '<div class="nophoto none"></div>') : c.People.map(function (p, i) {
             return p.Photo ? '<img class="sq" src="' + esc(p.Photo) + '" alt="">'
                 : '<div class="nophoto" data-photo="' + esc(c.ID) + '" data-person="' + i + '">' + (phone.matches ? 'add a photo' : 'drop a photo') + '</div>';
         }).join('');
@@ -304,7 +317,7 @@
         var acts = '';
         if (c.State === 'waiting' && c.Redo) acts = '<button class="ghost" data-skip="' + esc(c.ID) + '">Skip</button>';
         else if (twins) acts = '<button class="ghost" data-skip="' + esc([c].concat(twins).map(function (x) { return x.ID; }).join(',')) + '">Skip</button>';
-        else if (c.State === 'waiting') acts = '<button class="open" data-add="' + esc(c.ID) + '">' + (c.Amend ? 'Add co-speaker' : 'Add to the website') + '</button><button class="ghost" data-skip="' + esc(c.ID) + '">Skip</button>';
+        else if (c.State === 'waiting') acts = '<button class="open" data-add="' + esc(c.ID) + '">' + (talk ? 'Change the talk' : c.Amend ? 'Add co-speaker' : 'Add to the website') + '</button><button class="ghost" data-skip="' + esc(c.ID) + '">Skip</button>';
         else if (c.State === 'needs') acts = '<button class="ghost" data-retry="' + esc(c.ID) + '">Try again</button><button class="ghost" data-skip="' + esc(c.ID) + '">Skip</button>';
         var steps = c.State === 'waiting' ? '' : '<div class="steps">' + c.Steps.map(function (s) { return '<span class="' + s.State + '">' + esc(s.Name) + '</span>'; }).join('') + '</div>';
         // the bar says it better than the note
@@ -314,7 +327,7 @@
         // the same speaker sent several talks: one is added, the rest set aside
         if (twins) note += '<div class="note">' + (twins.length + 1) + ' talks. Add one: the other' + (twins.length > 1 ? 's are' : ' is') + ' set aside and marked read.</div>';
         else if (c.Twins) note += '<div class="note">' + (c.Twins + 1) + ' talks from ' + (c.People.length > 1 ? 'these speakers' : 'this speaker') + '. Add one: the other' + (c.Twins > 1 ? 's are' : ' is') + ' set aside and marked read.</div>';
-        if (c.Amend && c.State !== 'done') note = '<div class="note">' + esc(c.Amend) + '</div>' + note;
+        if (c.Amend && c.State !== 'done') note = '<div class="note">' + esc(c.Amend) + '</div>' + (talk && c.Abstract ? '<details class="abs" data-abs="' + esc(c.ID) + '"' + (absOpen[c.ID] ? ' open' : '') + '><summary>New abstract</summary><p>' + esc(c.Abstract) + '</p></details>' : '') + note;
         if (c.Fixed && c.Fixed.length) note += '<div class="note">Fixed: ' + c.Fixed.map(esc).join(' ') + '</div>';
         var needs = '';
         c.People.forEach(function (p, i) {
@@ -390,7 +403,7 @@
         document.querySelector('#addedmore [data-step="5"]').hidden = added.length <= addedShown;
         document.querySelector('#addedmore [data-step="0"]').hidden = addedShown <= 5;
         document.getElementById('added').innerHTML = added.slice(0, addedShown).map(function (c) {
-            return '<tr><td><b>' + c.People.map(function (p) { return esc(p.Name); }).join(' & ') + '</b></td><td>' + esc(c.Event) + '</td><td><span class="phase ok">on the website</span> <span class="phase ok">onboarding sent</span> <span class="phase ok">email read</span></td></tr>';
+            return '<tr><td><b>' + c.People.map(function (p) { return esc(p.Name); }).join(' & ') + '</b></td><td>' + esc(c.Event) + '</td><td>' + (c.Kind === 'talk' ? '<span class="phase ok">new talk on the website</span>' : '<span class="phase ok">on the website</span> <span class="phase ok">onboarding sent</span> <span class="phase ok">email read</span>') + '</td></tr>';
         }).join('');
     }
     function load() {
@@ -486,7 +499,7 @@
         var a = b.dataset;
         if (a.photo) { photoFor = { id: a.photo, person: a.person }; document.getElementById('photopick').click(); return; }
         b.disabled = true;
-        var req = a.add ? post('admin/speakers/add', { id: a.add }).then(function () { toast('Adding to the website'); })
+        var req = a.add ? post('admin/speakers/add', { id: a.add }).then(function () { toast(b.textContent === 'Change the talk' ? 'Changing the talk' : 'Adding to the website'); })
             : a.addall ? post('admin/speakers/add', { event: a.addall }).then(function (j) { toast('Adding ' + j.added + ' speakers'); })
             : a.skip ? Promise.all(a.skip.split(',').map(function (id) { return post('admin/speakers/skip', { id: id }); })).then(function () { toast('Skipped'); })
             : a.retry ? post('admin/speakers/retry', { id: a.retry }).then(function () { toast('Trying again'); })

@@ -156,3 +156,84 @@ func TestCoSpeakerCardRefusals(t *testing.T) {
 		t.Fatalf("state of no card: %q", st)
 	}
 }
+
+// A speaker on the lineup asks by mail for another talk: the card waits,
+// nothing changes before the click, and the click changes the title and the
+// abstract of the talk's own row, pushes, and is done once the website shows
+// the new title. No headshot work, no onboarding email, no mail marked.
+func TestTalkChangeCardEndToEnd(t *testing.T) {
+	s, gh, mail, sheet, _, onb := speakerWorld(t)
+	ask := bridge.TalkChange{Key: "t1", EventID: "sreday/2027-testville-q1", Speaker: "old speaker", Thread: "th7",
+		Title: "A  Whole New Talk", Abstract: "What we learned.\nAnd what we would do again."}
+	id, err := s.ProposeTalk(ask)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := s.ProposeTalk(ask); again != id {
+		t.Fatalf("the same ask made a second card: %s, %s", id, again)
+	}
+	s.runSteps()
+	s.dropListed() // the speaker is on the lineup: the card must stay
+	v := s.speakersData()
+	if len(v.Waiting) != 1 || len(v.Waiting[0].Cards) != 1 {
+		t.Fatalf("cards: %+v", v.Waiting)
+	}
+	c := v.Waiting[0].Cards[0]
+	if c.State != tWaiting || c.Kind != "talk" || c.Source != "Talk change" || c.Title != "A Whole New Talk" ||
+		!strings.Contains(c.Amend, "instead of \u201cOld\u201d") || !strings.Contains(c.Abstract, "would do again") || c.Ready != "" || len(c.Steps) != 2 {
+		t.Fatalf("card: %+v", c)
+	}
+	if v.Waiting[0].Sure != 0 || c.Twins != 0 {
+		t.Fatalf("Add all must leave it alone: sure %d, twins %d", v.Waiting[0].Sure, c.Twins)
+	}
+	if got := sheet.rows[0][11]; got != "Old" {
+		t.Fatalf("nothing may change before the click: title %q", got)
+	}
+	if rec := do(t, s.Handler(), "POST", "/admin/speakers/add", strings.NewReader("id="+url.QueryEscape(id)), "application/x-www-form-urlencoded", true); rec.Code != 200 {
+		t.Fatalf("the click: %d %s", rec.Code, rec.Body.String())
+	}
+	s.runSteps()
+	sheet.mu.Lock()
+	got, n := append([]string(nil), sheet.rows[0]...), len(sheet.rows)
+	sheet.mu.Unlock()
+	if n != 1 || got[2] != "Old Speaker" || got[11] != "A Whole New Talk" || got[12] != "What we learned.\nAnd what we would do again." || got[6] != "Old Speaker.png" {
+		t.Fatalf("the row after the click (%d rows): %q", n, got)
+	}
+	site := gh.files["sreday/sreday"]["2027-testville-q1/_db/talks.csv"]
+	if !bytes.Contains(site, []byte("A Whole New Talk")) || bytes.Contains(site, []byte(",Old,")) {
+		t.Fatalf("the website's lineup does not have the new talk: %s", site)
+	}
+	if st := s.ProposalState(id); st != tDone {
+		s.sp.mu.Lock()
+		tk := *s.talkByID(id)
+		s.sp.mu.Unlock()
+		t.Fatalf("state %q step %q note %q", st, tk.Step, tk.Note)
+	}
+	if *onb != 0 || len(mail.sends) != 0 || len(mail.read) != 0 {
+		t.Fatalf("a talk change sends and marks nothing: onboarding %d, sends %d, read %v", *onb, len(mail.sends), mail.read)
+	}
+	if v := s.speakersData(); len(v.Waiting) != 0 || len(v.Added) != 1 || v.Added[0].Kind != "talk" {
+		t.Fatalf("after: waiting %d, added %+v", len(v.Waiting), v.Added)
+	}
+}
+
+func TestTalkChangeCardRefusals(t *testing.T) {
+	s, _, _, sheet, _, _ := speakerWorld(t)
+	sheet.mu.Lock()
+	sheet.rows = append(sheet.rows, sheetRow("Twice Listed", "One", "one"), sheetRow("Twice Listed", "Two", "two"))
+	sheet.mu.Unlock()
+	for name, c := range map[string]bridge.TalkChange{
+		"no such event":  {Key: "a", EventID: "sreday/none", Speaker: "Old Speaker", Title: "New"},
+		"not on the tab": {Key: "b", EventID: "sreday/2027-testville-q1", Speaker: "Who Else", Title: "New"},
+		"no title":       {Key: "c", EventID: "sreday/2027-testville-q1", Speaker: "Old Speaker", Abstract: "only this"},
+		"two rows":       {Key: "d", EventID: "sreday/2027-testville-q1", Speaker: "Twice Listed", Title: "New"},
+		"the same talk":  {Key: "e", EventID: "sreday/2027-testville-q1", Speaker: "Old Speaker", Title: "Old", Abstract: "old"},
+	} {
+		if id, err := s.ProposeTalk(c); err == nil {
+			t.Errorf("%s: a card was made (%s)", name, id)
+		}
+	}
+	if v := s.speakersData(); len(v.Waiting) != 0 {
+		t.Fatalf("cards: %+v", v.Waiting)
+	}
+}

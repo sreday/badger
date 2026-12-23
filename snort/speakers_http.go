@@ -63,6 +63,9 @@ type card struct {
 	State, Step, Note                               string
 	Redo                                            bool
 	Amend                                           string // what the click changes on a talk already on the lineup, "" = a new talk
+	Kind                                            string // the change's kind: cospeaker, talk; "" = a new speaker
+	Abstract                                        string // talk: the new abstract, to read before the click
+	Face                                            string // talk: the headshot the lineup has, "" = the row names none
 	People                                          []cardPerson
 	Proposal                                        string
 	Fixed                                           []string // what Snort put right by itself (tidy.go)
@@ -123,19 +126,29 @@ func (s *Server) cardOf(t *talk) card {
 	}
 	c.Editing = s.progressLocked(t)
 	c.Amend = amendLine(t)
+	if t.Amend != nil {
+		c.Kind = t.Amend.Kind
+	}
+	order := pillOrder
+	if t.newTalk() {
+		c.Source, c.Abstract, order = "Talk change", t.Abstract, []string{"sheet", "push"}
+		if t.Photo != "" {
+			c.Face = "speakers/pic/" + t.ID + "/" + readyFile
+		}
+	}
 	if t.Proposal {
 		c.Proposal = "speakers/pic/" + t.ID + "/proposal.png"
 	}
-	if t.HeadReady && t.State == tWaiting && !t.Redo && !t.Test {
+	if t.HeadReady && t.State == tWaiting && !t.Redo && !t.Test && !t.newTalk() {
 		c.Ready = "speakers/pic/" + t.ID + "/" + readyFile
 	}
 	cur := -1
-	for k, st := range pillOrder {
+	for k, st := range order {
 		if st == t.Step || (t.Step == "live" && st == "push") || (t.Step == "sent" && st == "onboarding") {
 			cur = k
 		}
 	}
-	for k, st := range pillOrder {
+	for k, st := range order {
 		p := stepPill{Name: stepNames[st]}
 		switch {
 		case t.State == tDone || cur > k:
