@@ -124,7 +124,7 @@ func (s *Server) ProposeCoSpeaker(c bridge.CoSpeaker) (string, error) {
 func (s *Server) ProposalState(id string) string {
 	s.sp.mu.Lock()
 	defer s.sp.mu.Unlock()
-	if t := s.talkByID(id); t != nil && t.Amend != nil {
+	if t := s.talkByID(id); t != nil && (t.Amend != nil || t.Moved != nil) {
 		return t.State
 	}
 	return ""

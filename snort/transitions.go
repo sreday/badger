@@ -142,6 +142,12 @@ func cardReason(t *talk, from, to string) string {
 		return "intake-" + t.Source
 	case state == tSkipped:
 		return "skipped-by-admin"
+	case state == tWaitlist:
+		return "on-the-waitlist"
+	case strings.HasPrefix(step, "wl-") && state == tWorking && (strings.HasPrefix(from, tWaiting) || from == tNeeds || from == tNeeds+":headshot"):
+		return "waitlist-clicked"
+	case from == tWaitlist:
+		return "add-clicked"
 	case state == tDone && t.Test:
 		return "dry-test-done"
 	case state == tDone && t.Redo:

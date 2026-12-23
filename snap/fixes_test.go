@@ -26,6 +26,8 @@ type fakeSite struct {
 	pushes  []string
 	asked   []bridge.CoSpeaker // co-speaker cards Snap proposed
 	talks   []bridge.TalkChange // talk-change cards Snap proposed
+	moves   []bridge.TalkMove   // moves from the waitlist Snap proposed
+	moveErr error
 	card    string             // where the card stands
 }
 
@@ -37,6 +39,18 @@ func (f *fakeSite) ProposeCoSpeaker(c bridge.CoSpeaker) (string, error) {
 		f.card = "waiting"
 	}
 	return "amend-1", nil
+}
+func (f *fakeSite) ProposeMove(c bridge.TalkMove) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.moves = append(f.moves, c)
+	if f.moveErr != nil {
+		return "", f.moveErr
+	}
+	if f.card == "" {
+		f.card = "waiting"
+	}
+	return "amend-3", nil
 }
 func (f *fakeSite) ProposeTalk(c bridge.TalkChange) (string, error) {
 	f.mu.Lock()

@@ -113,6 +113,9 @@ type talk struct {
 	OnbOnly []string `json:"onb_only,omitempty"` // sent again: only to these
 
 	Amend *amend `json:"amend,omitempty"` // the card changes a talk already on the lineup (amend.go)
+
+	Wait  *waitlist `json:"wait,omitempty"`  // the card went to the waitlist (waitlist.go); it stays set when the talk is added after all
+	Moved *moved    `json:"moved,omitempty"` // the card was made from a waitlisted talk, for another event
 }
 
 // shotJob is the headshot work for one person.
@@ -738,7 +741,7 @@ func (s *Server) addTalks(ids []string) int {
 	s.sp.mu.Lock()
 	for _, id := range ids {
 		t := s.talkByID(id)
-		if t == nil || t.Redo || t.Test || !(t.State == tWaiting || t.State == tNeeds && t.Step == "") {
+		if t == nil || t.Redo || t.Test || !(t.State == tWaiting || t.State == tWaitlist || t.State == tNeeds && t.Step == "") {
 			continue
 		}
 		step := "headshot"
@@ -847,6 +850,10 @@ func (s *Server) step(id string) bool {
 		return false
 	}
 	cp := *t
+	if t.Wait != nil { // the step writes to it: its own copy, like the rest of the card
+		w := *t.Wait
+		cp.Wait = &w
+	}
 	s.sp.mu.Unlock()
 
 	next, note, stuck := "", "", false
@@ -867,6 +874,14 @@ func (s *Server) step(id string) bool {
 		next, note, stuck = s.stepSent(&cp)
 	case "read":
 		next, note, stuck = s.stepRead(&cp)
+	case "wl-sheet":
+		next, note, stuck = s.stepWaitSheet(&cp)
+	case "wl-mail":
+		next, note, stuck = s.stepWaitMail(&cp)
+	case "wl-sent":
+		next, note, stuck = s.stepWaitSent(&cp)
+	case "wl-read":
+		next, note, stuck = s.stepWaitRead(&cp)
 	}
 
 	s.sp.mu.Lock()
@@ -889,6 +904,8 @@ func (s *Server) step(id string) bool {
 		t.State = tNeeds
 	case next == "done":
 		t.State, t.Step = tDone, ""
+	case next == tWaitlist:
+		t.State, t.Step = tWaitlist, ""
 	case next != "":
 		t.Step = next
 	}
@@ -1460,6 +1477,11 @@ func (s *Server) stepSheet(t *talk) (string, string, bool) {
 	}
 	for _, r := range rows {
 		if c := colIndex(header, "name"); c >= 0 && c < len(r) && sameName(r[c], joinNames(t.People)) {
+			if t.Wait != nil { // back from the waitlist: its draft row becomes a talk
+				if err := s.offWaitlist(t, header, rows, r); err != nil {
+					return s.retry(t, err)
+				}
+			}
 			t.SheetRow = -1 // already there (someone typed it)
 			return "push", "", false
 		}
@@ -1609,8 +1631,9 @@ func (s *Server) stepPush(t *talk) (string, string, bool) {
 	}
 	// Someone pushed meanwhile (the Push button, a batch mate): the
 	// website already names the speaker. (A new talk's speaker is there all
-	// along: that card always pushes.)
-	if data, err := s.gh.raw(ev.Repo, ev.File); err == nil && !t.newTalk() {
+	// along: that card always pushes. So does a talk back from the waitlist:
+	// the lineup file may name it as a draft.)
+	if data, err := s.gh.raw(ev.Repo, ev.File); err == nil && !t.newTalk() && t.Wait == nil {
 		all := true
 		names := map[string]bool{}
 		for _, n := range lineupNames(data) {
@@ -1894,6 +1917,11 @@ func (s *Server) stepSent(t *talk) (string, string, bool) {
 
 // stepRead marks the speaker's mail read: on the website and onboarded.
 func (s *Server) stepRead(t *talk) (string, string, bool) {
+	if t.Moved != nil { // the mail is Snap's, as below
+		s.movedDone(t)
+		s.record(Entry{What: "speaker", Event: t.EventName, Result: "added", Note: "moved from the waitlist, on the website, onboarded"})
+		return "done", "", false
+	}
 	if t.Amend != nil { // the mail is Snap's: it answers the asker and marks it read (amend.go)
 		note := "co-speaker on the website, onboarded"
 		if t.newTalk() {

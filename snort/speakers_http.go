@@ -28,6 +28,7 @@ func (s *Server) speakerRoutes(mux *http.ServeMux) {
 	}))
 	mux.HandleFunc("POST /admin/speakers/add", s.requireAdmin(s.handleSpeakersAdd))
 	mux.HandleFunc("POST /admin/speakers/skip", s.requireAdmin(s.handleSpeakersSkip))
+	mux.HandleFunc("POST /admin/speakers/waitlist", s.requireAdmin(s.handleSpeakersWaitlist))
 	mux.HandleFunc("POST /admin/speakers/use", s.requireAdmin(s.handleSpeakersUse))
 	mux.HandleFunc("POST /admin/speakers/retry", s.requireAdmin(s.handleSpeakersRetry))
 	mux.HandleFunc("POST /admin/speakers/fixrow", s.requireAdmin(s.handleFixRow))
@@ -70,6 +71,9 @@ type card struct {
 	Proposal                                        string
 	Fixed                                           []string // what Snort put right by itself (tidy.go)
 	Ready                                           string   // the finished headshot, while the card waits for Add
+	CanWait                                         bool     // a new speaker not added yet: the card offers the waitlist
+	Moved                                           string   // the card's line when it came from the waitlist of another event
+	WaitNote                                        string   // on the waitlist: what happened to the email
 	Twins                                           int      // other waiting talks of the same speakers at this event: Marek adds one
 	Steps                                           []stepPill
 	Editing                                         *editProgress // the photo's progress bar (progress.go), nil = no photo is being edited
@@ -80,6 +84,7 @@ type stepPill struct{ Name, State string } // done, now, bad, ""
 
 type speakersView struct {
 	Waiting  []eventCards
+	Waitlist []card // on the waitlist, newest first (waitlist.go)
 	Added    []card
 	Rows     []rowFlag // cells in the sheets that look wrong (rowcheck.go)
 	Skipped  int
@@ -98,11 +103,13 @@ type eventCards struct {
 	Sure                  int // waiting, and the speaker's only talk here: what Add all adds
 }
 
-var stepNames = map[string]string{"headshot": "Headshot", "sheet": "Sheet", "push": "Website", "live": "Website", "onboarding": "Onboarding", "sent": "Onboarding", "read": "Email read"}
+var stepNames = map[string]string{"headshot": "Headshot", "sheet": "Sheet", "push": "Website", "live": "Website", "onboarding": "Onboarding", "sent": "Onboarding", "read": "Email read",
+	"wl-sheet": "Sheet", "wl-mail": "Waitlist email", "wl-read": "Email read"}
+var waitOrder = []string{"wl-sheet", "wl-mail", "wl-read"}
 var pillOrder = []string{"headshot", "sheet", "push", "onboarding", "read"}
 
 func (s *Server) cardOf(t *talk) card {
-	c := card{ID: t.ID, Event: t.EventName, EventID: t.EventID, Brand: t.Brand, Source: map[string]string{"fasttrack": "Fast track", "cfpninja": "cfp.ninja", "redo": "Headshot redo", "amend": "Co-speaker"}[t.Source],
+	c := card{ID: t.ID, Event: t.EventName, EventID: t.EventID, Brand: t.Brand, Source: map[string]string{"fasttrack": "Fast track", "cfpninja": "cfp.ninja", "redo": "Headshot redo", "amend": "Co-speaker", "waitlist": "From the waitlist"}[t.Source],
 		Title: t.Title, State: t.State, Step: t.Step, Note: t.Note, At: t.At, Redo: t.Redo, Fixed: t.Fixed,
 		Gmail: "https://mail.google.com/mail/?authuser=mark@sreday.com#all/" + t.Thread}
 	for i, p := range t.People {
@@ -136,6 +143,23 @@ func (s *Server) cardOf(t *talk) card {
 			c.Face = "speakers/pic/" + t.ID + "/" + readyFile
 		}
 	}
+	c.CanWait = canWaitlist(t)
+	if t.Moved != nil && t.State != tDone {
+		c.Moved = "Asked by mail: a move here from the waitlist of " + t.Moved.Event + ". One click adds the talk as usual."
+	}
+	if t.Wait != nil && strings.HasPrefix(t.Step, "wl-") {
+		order = waitOrder
+	}
+	if t.State == tWaitlist {
+		c.WaitNote = "email sent"
+		if t.Wait != nil && t.Wait.Msg == "none" {
+			c.WaitNote = "no email sent"
+		}
+		c.At = t.Updated
+		if t.Wait != nil && !t.Wait.At.IsZero() {
+			c.At = t.Wait.At
+		}
+	}
 	if t.Proposal {
 		c.Proposal = "speakers/pic/" + t.ID + "/proposal.png"
 	}
@@ -144,7 +168,7 @@ func (s *Server) cardOf(t *talk) card {
 	}
 	cur := -1
 	for k, st := range order {
-		if st == t.Step || (t.Step == "live" && st == "push") || (t.Step == "sent" && st == "onboarding") {
+		if st == t.Step || (t.Step == "live" && st == "push") || (t.Step == "sent" && st == "onboarding") || (t.Step == "wl-sent" && st == "wl-mail") {
 			cur = k
 		}
 	}
@@ -183,6 +207,9 @@ func (s *Server) speakersData() speakersView {
 		case tDone:
 			v.Added = append(v.Added, s.cardOf(t))
 			continue
+		case tWaitlist:
+			v.Waitlist = append(v.Waitlist, s.cardOf(t))
+			continue
 		}
 		g := groups[t.EventID]
 		if g == nil {
@@ -206,6 +233,10 @@ func (s *Server) speakersData() speakersView {
 		v.Waiting = append(v.Waiting, *groups[id])
 	}
 	sort.SliceStable(v.Added, func(a, b int) bool { return v.Added[a].At.After(v.Added[b].At) })
+	sort.SliceStable(v.Waitlist, func(a, b int) bool { return v.Waitlist[a].At.After(v.Waitlist[b].At) })
+	if len(v.Waitlist) > waitlistShown {
+		v.Waitlist = v.Waitlist[:waitlistShown]
+	}
 	if len(v.Added) > 20 {
 		v.Added = v.Added[:20]
 	}
@@ -310,6 +341,8 @@ func (s *Server) handleSpeakersSkip(w http.ResponseWriter, r *http.Request) {
 		why = "Nothing was skipped: that card is no longer on the tab."
 	case t.State == tDone:
 		why = "Nothing was skipped: this speaker is already on the website."
+	case t.Wait != nil && t.State == tWorking && strings.HasPrefix(t.Step, "wl-"):
+		why = "Nothing was skipped: the card is on its way to the waitlist. To stop the email, delete its draft in Gmail."
 	case t.State == tSkipped:
 		why = "Nothing was skipped: the card was skipped before."
 	default:

@@ -231,6 +231,28 @@ func routeCases() map[string]routeCase {
 			body, ct = formData(map[string][]string{"id": {"gone"}}, nil)
 			admin(t, s, "/admin/speakers/skip", body, ct, 422)
 		}},
+		"/admin/speakers/waitlist": {"formdata", func(t *testing.T) {
+			s, _, mail, sheet, _, _ := speakerWorld(t)
+			id := waitingCard(t, s, mail, "m21w")
+			body, ct := formData(map[string][]string{"id": {id}}, nil)
+			admin(t, s, "/admin/speakers/waitlist", body, ct, 200)
+			s.runSteps()
+			sheet.mu.Lock()
+			last := sheet.rows[len(sheet.rows)-1]
+			sheet.mu.Unlock()
+			if c := cardNow(s, id); c.State != tWorking || c.Step != "wl-sent" || last[1] != "draft" || len(mail.made) != 1 {
+				t.Fatalf("the waitlist left the card %s %s, row status %q, %d drafts", c.State, c.Step, last[1], len(mail.made))
+			}
+			for _, f := range []map[string][]string{{"id": {id}}, {"id": {"gone"}}, {}} {
+				body, ct = formData(f, nil)
+				rec := admin(t, s, "/admin/speakers/waitlist", body, ct, 422)
+				var got map[string]any
+				json.Unmarshal(rec.Body.Bytes(), &got)
+				if why, _ := got["error"].(string); !strings.HasPrefix(why, "Nothing was moved: ") {
+					t.Fatalf("%v: no plain reason: %s", f, rec.Body.String())
+				}
+			}
+		}},
 		"/admin/speakers/use": {"formdata", func(t *testing.T) {
 			s, _, mail, _, _, _ := speakerWorld(t)
 			id := needsCard(t, s, mail, "m22", "needs")

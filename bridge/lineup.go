@@ -21,6 +21,10 @@ type Lineups interface {
 	// abstract) somebody asked for, for a talk that is on the lineup. Nothing
 	// changes until the card is clicked there. The same Key is the same card.
 	ProposeTalk(c TalkChange) (id string, err error)
+	// ProposeMove puts a card on Snort's Speakers tab: a talk on Snort's
+	// waitlist, for another event its speaker asked to move to. Nothing
+	// changes until the card is clicked there. The same Key is the same card.
+	ProposeMove(c TalkMove) (id string, err error)
 	// ProposalState: waiting, working, needs, done, skipped; "" = no such card.
 	ProposalState(id string) string
 }
@@ -33,6 +37,16 @@ type TalkChange struct {
 	Thread   string // the mail thread, for the card's Gmail link
 	Title    string
 	Abstract string // "" = the abstract stays
+}
+
+// TalkMove is a waitlisted speaker's wish to speak at another event.
+type TalkMove struct {
+	Key     string // the asker's side's own key for this ask
+	EventID string // the event they would like to move to
+	Speaker string // as the waitlist email named them
+	Thread  string // the mail thread, for the card's Gmail link
+	Asker   string // the address that asked: it must be the speaker's own
+	Team    bool   // the asker is on the organisers' team
 }
 
 // CoSpeaker is a second speaker to add to a talk, as the mail gave it.

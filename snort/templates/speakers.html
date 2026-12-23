@@ -29,6 +29,10 @@
     .steps span.now { background: #fef3c7; color: #92400e; }
     .steps span.bad { background: #fee2e2; color: #991b1b; }
     .acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+    /* three buttons beside the text leave it a narrow strip on a tablet: there they go under it */
+    @media (min-width: 701px) and (max-width: 1000px) { .sp.three { grid-template-columns: 72px 1fr; } .sp.three .acts { grid-column: 1 / -1; justify-content: flex-start; } }
+    .wlacts { white-space: nowrap; text-align: right; }
+    .wlacts button + button { margin-left: 6px; }
     .note { font-size: .76rem; font-weight: 700; margin-top: 5px; }
     .note.bad { color: #991b1b; }
     /* A talk change asked by mail: the new abstract, to read before the click. */
@@ -143,6 +147,12 @@
         .acts:empty { display: none; }
         .acts button { min-height: 48px; }
         .acts button:first-child { flex: 1; }
+        .acts.three { flex-wrap: wrap; }  /* Add on its own row, the waitlist and Skip under it */
+        .acts.three button:first-child { flex: 1 0 100%; }
+        .acts.three button { flex: 1; }
+        .wlacts { white-space: normal; }
+        .wlacts button { min-height: 48px; flex: 1; }
+        .wlacts button + button { margin-left: 0; }
         .talks { gap: 12px; margin-top: 6px; }
         .talkrow .t { flex-basis: 100%; }
         .talkrow button { min-height: 48px; flex: 1; }
@@ -203,6 +213,10 @@
     <section class="panel glass" id="rowsbox" hidden>
         <h2>Check in the sheets</h2>
         <table class="added" id="rows"></table>
+    </section>
+    <section class="panel glass" id="waitbox" hidden>
+        <h2>On the waitlist</h2>
+        <table class="added" id="waitlist"></table>
     </section>
     <section class="panel glass" id="addedbox" hidden>
         <h2>Added</h2>
@@ -265,8 +279,8 @@
     }
     // A phone: the same 700 px the styles turn at.
     var phone = window.matchMedia ? matchMedia('(max-width: 700px)') : { matches: false };
-    var stateWords = { waiting: 'waiting', working: 'working', needs: 'needs you', done: 'added' };
-    var stateCls = { waiting: 'off', working: 'wait', needs: 'bad', done: 'ok' };
+    var stateWords = { waiting: 'waiting', working: 'working', needs: 'needs you', done: 'added', waitlist: 'on the waitlist' };
+    var stateCls = { waiting: 'off', working: 'wait', needs: 'bad', done: 'ok', waitlist: 'off' };
 
     // The photo's progress bar. The start comes from the server, so its clock counts, not this device's.
     var ahead = 0; // how far this device's clock is ahead of the server's, ms
@@ -314,11 +328,13 @@
             return p.LinkedIn ? '<a class="src" href="' + esc(p.LinkedIn) + '" target="_blank" rel="noopener">LinkedIn' + who + ' ↗</a>'
                 : '<span class="src">no LinkedIn' + who + '</span>';
         }).join('');
+        // a new speaker who was not added yet can go to the waitlist instead (one talk: with several, one is picked first)
+        var wait = c.CanWait && !twins && !c.Twins ? '<button class="ghost" data-wait="' + esc(c.ID) + '">Move to the waitlist</button>' : '';
         var acts = '';
         if (c.State === 'waiting' && c.Redo) acts = '<button class="ghost" data-skip="' + esc(c.ID) + '">Skip</button>';
         else if (twins) acts = '<button class="ghost" data-skip="' + esc([c].concat(twins).map(function (x) { return x.ID; }).join(',')) + '">Skip</button>';
-        else if (c.State === 'waiting') acts = '<button class="open" data-add="' + esc(c.ID) + '">' + (talk ? 'Change the talk' : c.Amend ? 'Add co-speaker' : 'Add to the website') + '</button><button class="ghost" data-skip="' + esc(c.ID) + '">Skip</button>';
-        else if (c.State === 'needs') acts = '<button class="ghost" data-retry="' + esc(c.ID) + '">Try again</button><button class="ghost" data-skip="' + esc(c.ID) + '">Skip</button>';
+        else if (c.State === 'waiting') acts = '<button class="open" data-add="' + esc(c.ID) + '">' + (talk ? 'Change the talk' : c.Amend ? 'Add co-speaker' : 'Add to the website') + '</button>' + wait + '<button class="ghost" data-skip="' + esc(c.ID) + '">Skip</button>';
+        else if (c.State === 'needs') acts = '<button class="ghost" data-retry="' + esc(c.ID) + '">Try again</button>' + wait + '<button class="ghost" data-skip="' + esc(c.ID) + '">Skip</button>';
         var steps = c.State === 'waiting' ? '' : '<div class="steps">' + c.Steps.map(function (s) { return '<span class="' + s.State + '">' + esc(s.Name) + '</span>'; }).join('') + '</div>';
         // the bar says it better than the note
         var note = c.Editing ? editBar(c.Editing) : '';
@@ -328,6 +344,7 @@
         if (twins) note += '<div class="note">' + (twins.length + 1) + ' talks. Add one: the other' + (twins.length > 1 ? 's are' : ' is') + ' set aside and marked read.</div>';
         else if (c.Twins) note += '<div class="note">' + (c.Twins + 1) + ' talks from ' + (c.People.length > 1 ? 'these speakers' : 'this speaker') + '. Add one: the other' + (c.Twins > 1 ? 's are' : ' is') + ' set aside and marked read.</div>';
         if (c.Amend && c.State !== 'done') note = '<div class="note">' + esc(c.Amend) + '</div>' + (talk && c.Abstract ? '<details class="abs" data-abs="' + esc(c.ID) + '"' + (absOpen[c.ID] ? ' open' : '') + '><summary>New abstract</summary><p>' + esc(c.Abstract) + '</p></details>' : '') + note;
+        if (c.Moved) note = '<div class="note">' + esc(c.Moved) + '</div>' + note;
         if (c.Fixed && c.Fixed.length) note += '<div class="note">Fixed: ' + c.Fixed.map(esc).join(' ') + '</div>';
         var needs = '';
         c.People.forEach(function (p, i) {
@@ -342,14 +359,15 @@
         // the finished headshot, to look at before Add pushes it
         if (c.Ready) needs += '<div class="needs ready"><div class="pics"><figure><img src="' + esc(c.Ready) + '" alt="" tabindex="0" role="button" aria-label="Enlarge the headshot of ' + esc(c.People.map(function (p) { return p.Name; }).join(' & ')).replace(/"/g, '&quot;') + '"><figcaption>Headshot on the sites</figcaption></figure></div></div>';
         if (c.Proposal && c.State === 'needs') needs += '<div class="needs"><div class="pics"><figure><img src="' + esc(c.Proposal) + '" alt=""><figcaption>Proposed headshot</figcaption><button class="ghost" data-proposal="' + esc(c.ID) + '">Use it</button></figure></div></div>';
-        return '<div class="pill sp" data-card="' + esc(c.ID) + '"><div class="faces">' + faces + '</div><div>' +
+        var three = wait && acts.indexOf('data-wait') >= 0;
+        return '<div class="pill sp' + (three ? ' three' : '') + '" data-card="' + esc(c.ID) + '"><div class="faces">' + faces + '</div><div>' +
             '<div class="pn">' + names + '</div>' + (twins ? '<div class="talks">' + [c].concat(twins).map(function (x) {
                 return '<div class="talkrow"><div class="t">' + esc(x.Title) + '</div><a class="src" href="' + esc(x.Gmail) + '" target="_blank" rel="noopener">Gmail ↗</a>' +
                     '<button class="open" data-add="' + esc(x.ID) + '">Add to the website</button></div>';
             }).join('') + '</div>' : '<div class="t">' + esc(c.Title) + '</div>') +
             '<div class="meta"><span class="src">' + esc(c.Source) + '</span>' + (c.Redo || twins ? '' : '<a class="src" href="' + esc(c.Gmail) + '" target="_blank" rel="noopener">Gmail ↗</a>') + links +
             '<span class="phase ' + (stateCls[c.State] || 'off') + '">' + esc(stateWords[c.State] || c.State) + '</span></div>' + steps + note + '</div>' +
-            '<div class="acts">' + acts + '</div>' + needs + '</div>';
+            '<div class="acts' + (three ? ' three' : '') + '">' + acts + '</div>' + needs + '</div>';
     }
 
     // tiles: an event's cards, the waiting talks of the same speakers folded into one tile.
@@ -396,6 +414,13 @@
         document.getElementById('rows').innerHTML = rows.map(function (f) {
             return '<tr><td><b>' + esc(f.Name) + '</b></td><td>' + esc(f.Event) + '</td><td>' + esc(f.Field) + ': “' + esc(f.Before) + '” (' + esc(f.Why) + ')' + (f.After ? '<br>Should be: <b>' + esc(f.After) + '</b>' : '') + '</td><td>' +
                 (f.After ? '<button class="ghost" data-fixrow="' + esc(f.ID) + '">Fix</button>' : '<span class="src" style="white-space:nowrap">fix in the sheet</span>') + '</td></tr>';
+        }).join('');
+        // On the waitlist: a draft row in the sheet, the email out. Add brings the talk to the lineup after all.
+        var wl = v.Waitlist || [];
+        document.getElementById('waitbox').hidden = !wl.length;
+        document.getElementById('waitlist').innerHTML = wl.map(function (c) {
+            return '<tr><td><b>' + c.People.map(function (p) { return esc(p.Name); }).join(' & ') + '</b></td><td>' + esc(c.Event) + '</td><td><span class="phase off">draft in the sheet</span> <span class="phase ' + (c.WaitNote === 'email sent' ? 'ok' : 'off') + '">' + esc(c.WaitNote) + '</span></td><td class="wlacts">' +
+                '<button class="ghost" data-add="' + esc(c.ID) + '">Add to the website</button><button class="ghost" data-skip="' + esc(c.ID) + '">Remove</button></td></tr>';
         }).join('');
         var added = v.Added || [];
         document.getElementById('addedbox').hidden = !added.length;
@@ -494,14 +519,15 @@
     document.addEventListener('click', function (e) {
         var pic = e.target.closest('.needs.ready figure img') || phone.matches && e.target.closest('.needs figure img');
         if (pic) { openViewer(pic); return; }
-        var b = e.target.closest('[data-add],[data-addall],[data-skip],[data-retry],[data-fixrow],[data-use],[data-proposal],[data-photo]');
+        var b = e.target.closest('[data-add],[data-addall],[data-skip],[data-wait],[data-retry],[data-fixrow],[data-use],[data-proposal],[data-photo]');
         if (!b) return;
         var a = b.dataset;
         if (a.photo) { photoFor = { id: a.photo, person: a.person }; document.getElementById('photopick').click(); return; }
         b.disabled = true;
         var req = a.add ? post('admin/speakers/add', { id: a.add }).then(function () { toast(b.textContent === 'Change the talk' ? 'Changing the talk' : 'Adding to the website'); })
             : a.addall ? post('admin/speakers/add', { event: a.addall }).then(function (j) { toast('Adding ' + j.added + ' speakers'); })
-            : a.skip ? Promise.all(a.skip.split(',').map(function (id) { return post('admin/speakers/skip', { id: id }); })).then(function () { toast('Skipped'); })
+            : a.wait ? post('admin/speakers/waitlist', { id: a.wait }).then(function () { toast('Moving to the waitlist'); })
+            : a.skip ? Promise.all(a.skip.split(',').map(function (id) { return post('admin/speakers/skip', { id: id }); })).then(function () { toast(b.textContent === 'Remove' ? 'Off the list' : 'Skipped'); })
             : a.retry ? post('admin/speakers/retry', { id: a.retry }).then(function () { toast('Trying again'); })
             : a.fixrow ? post('admin/speakers/fixrow', { id: a.fixrow }).then(function (j) { toast(j.ok); })
             : a.proposal ? post('admin/speakers/use', { id: a.proposal, proposal: '1' }).then(function () { toast('Using the proposed headshot'); })

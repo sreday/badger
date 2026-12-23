@@ -1,10 +1,13 @@
 package snap
 
 import (
+	"bytes"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"log"
+	"mime"
+	"mime/quotedprintable"
 	"net/http"
 	"net/mail"
 	"net/url"
@@ -189,9 +192,10 @@ func (s *Server) MailIDs(q string, max int) ([]string, error) {
 	return ids, nil
 }
 
-// WaitingDraft finds the draft whose subject holds subjectHas and whose Bcc
-// holds every one of bcc ("" = none). The onboarding form leaves such a
-// draft; Snort sends it at the due time (SendDraft) and is the only sender:
+// WaitingDraft finds the draft whose subject holds subjectHas and whose
+// recipients (To, Cc and Bcc together) hold every one of bcc ("" = none).
+// The onboarding form leaves such a draft, with the speakers in Bcc, and
+// Snort's waitlist email is one with the speaker in To (DraftMail); Snort sends it at the due time (SendDraft) and is the only sender:
 // the form's own timer did not run on 2026-12-03 and the mail went out 3.5
 // hours late.
 func (s *Server) WaitingDraft(subjectHas string, bcc []string) (string, error) {
@@ -270,7 +274,8 @@ func holdsAll(have, want []string) bool {
 	return true
 }
 
-// DraftSubjectBcc: a draft's subject and its Bcc addresses, lower case.
+// DraftSubjectBcc: a draft's subject and the addresses it goes to (To, Cc
+// and Bcc), lower case.
 func (g *Gmail) DraftSubjectBcc(id string) (subject string, bcc []string) {
 	var d struct {
 		Message gMessage `json:"message"`
@@ -282,7 +287,7 @@ func (g *Gmail) DraftSubjectBcc(id string) (subject string, bcc []string) {
 		switch strings.ToLower(h.Name) {
 		case "subject":
 			subject = h.Value
-		case "bcc":
+		case "to", "cc", "bcc":
 			if as, err := mail.ParseAddressList(h.Value); err == nil {
 				for _, a := range as {
 					bcc = append(bcc, strings.ToLower(a.Address))
@@ -291,6 +296,59 @@ func (g *Gmail) DraftSubjectBcc(id string) (subject string, bcc []string) {
 		}
 	}
 	return subject, bcc
+}
+
+// plainMail is a new plain-text mail, ready for Gmail.
+func plainMail(from string, m bridge.NewMail) ([]byte, error) {
+	var to []string
+	for _, a := range m.To {
+		p, err := mail.ParseAddress(strings.TrimSpace(a))
+		if err != nil || p.Address != strings.TrimSpace(a) {
+			return nil, fmt.Errorf("%q is not an email address.", a)
+		}
+		to = append(to, (&mail.Address{Address: p.Address}).String())
+	}
+	subject := strings.Join(strings.Fields(m.Subject), " ")
+	if len(to) == 0 || subject == "" || strings.TrimSpace(m.Text) == "" {
+		return nil, fmt.Errorf("The mail has no recipient, no subject or no text.")
+	}
+	var b bytes.Buffer
+	b.WriteString("From: " + from + "\r\n")
+	b.WriteString("To: " + strings.Join(to, ", ") + "\r\n")
+	b.WriteString("Subject: " + mime.QEncoding.Encode("utf-8", subject) + "\r\n")
+	b.WriteString("MIME-Version: 1.0\r\n")
+	b.WriteString("Content-Type: text/plain; charset=\"UTF-8\"\r\n")
+	b.WriteString("Content-Transfer-Encoding: quoted-printable\r\n\r\n")
+	w := quotedprintable.NewWriter(&b)
+	w.Write([]byte(strings.ReplaceAll(strings.ReplaceAll(m.Text, "\r\n", "\n"), "\n", "\r\n")))
+	w.Close()
+	return b.Bytes(), nil
+}
+
+// DraftMail leaves a new mail in Drafts (bridge.SpeakerMail): Snort's
+// waitlist email, in words Marek set (snort/waitlist.go). Nothing is sent
+// here. It waits in Drafts, where it can be read, changed or deleted, until
+// Snort sends it through SendDraft and the outbox's gate.
+func (s *Server) DraftMail(m bridge.NewMail) (string, error) {
+	if !s.google.Allowed(scopeModify) {
+		return "", fmt.Errorf("Reconnect Google in Snap and allow sending mail.")
+	}
+	raw, err := plainMail(s.cfg.Account, m)
+	if err != nil {
+		return "", err
+	}
+	var out struct {
+		ID string `json:"id"`
+	}
+	in := map[string]any{"message": map[string]string{"raw": base64.URLEncoding.EncodeToString(raw)}}
+	if err := s.gmail.post("/drafts", in, &out); err != nil {
+		return "", err
+	}
+	if out.ID == "" {
+		return "", fmt.Errorf("Gmail made no draft.")
+	}
+	log.Printf("Snap: a mail for a speaker waits in Drafts (asked by Snort)")
+	return out.ID, nil
 }
 
 // MarkThreadRead takes the unread mark off a thread (never archives).

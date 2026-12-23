@@ -26,7 +26,7 @@ type SpeakerMail interface {
 	// most max.
 	MailIDs(query string, max int) ([]string, error)
 	// WaitingDraft finds the draft whose subject holds subjectHas and whose
-	// Bcc holds every one of bcc. "" = there is none (sent already, or
+	// recipients (To, Cc, Bcc) hold every one of bcc. "" = there is none (sent already, or
 	// deleted = cancelled).
 	WaitingDraft(subjectHas string, bcc []string) (draftID string, err error)
 	// SendDraft sends that draft as it is, files its thread out of the
@@ -34,10 +34,20 @@ type SpeakerMail interface {
 	// gone (somebody else sent it, or it was deleted). A draft goes out
 	// once: sending it again finds it gone.
 	SendDraft(draftID string) (messageID string, sent bool, err error)
+	// DraftMail leaves a new plain-text mail in Mark's name in Drafts, to the
+	// people it names. Nothing is sent: SendDraft does that, later.
+	DraftMail(m NewMail) (draftID string, err error)
 	// MarkThreadRead takes the unread mark off a thread. Never archives.
 	MarkThreadRead(threadID string) error
 	// MailReady says why the mail can't be read ("" = it can).
 	MailReady() string
+}
+
+// NewMail is a mail to write: plain text, no attachments.
+type NewMail struct {
+	To      []string
+	Subject string
+	Text    string
 }
 
 // SpeakerMessage is one message, as Snort reads it.

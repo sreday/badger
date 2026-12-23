@@ -157,6 +157,7 @@ type fakeMail struct {
 	findErr   error  // WaitingDraft fails (Snap may not send mail)
 	byHand    string // an onboarding sent from the site's page before Add (the query without after:)
 	byHandQ   string
+	made      []bridge.NewMail // drafts Snort asked for (the waitlist email)
 	bounces   []string // addresses a mail server refused
 	onboarded []string // addresses the onboarding went to by hand, in To
 }
@@ -235,6 +236,13 @@ func (f *fakeMail) SendDraft(id string) (string, bool, error) {
 	}
 	return msg, true, nil
 }
+func (f *fakeMail) DraftMail(m bridge.NewMail) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.made = append(f.made, m)
+	f.draft = true
+	return "draft-w", nil
+}
 func (f *fakeMail) MarkThreadRead(th string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -247,11 +255,15 @@ type fakeSheet struct {
 	mu     sync.Mutex
 	header []string
 	rows   [][]string
+	other  map[string][][]string // read-only tabs of other events, by event id
 }
 
 func (f *fakeSheet) TalkRows(id string) ([]string, [][]string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if r, ok := f.other[id]; ok {
+		return f.header, append([][]string(nil), r...), nil
+	}
 	return f.header, append([][]string(nil), f.rows...), nil
 }
 func (f *fakeSheet) AppendTalk(id string, cells map[string]string) (int, error) {
