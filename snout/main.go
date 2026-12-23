@@ -126,6 +126,8 @@ type Config struct {
 	SMTPUser      string
 	SMTPPassword  string
 	ReplyTo       string
+	// StatusPushKey: the site builds' key for PUT /status/push/<brand> (statuspages.go); empty = that address is off.
+	StatusPushKey string
 }
 
 func loadConfig() Config {
@@ -137,6 +139,7 @@ func loadConfig() Config {
 		AdminUser:     os.Getenv("ADMIN_USER"),
 		AdminPassword: os.Getenv("ADMIN_PASSWORD"),
 		PublicURL:     strings.TrimRight(os.Getenv("PUBLIC_URL"), "/"),
+		StatusPushKey: strings.TrimSpace(os.Getenv("STATUS_PUSH_KEY")),
 		FullAnswers:   os.Getenv("FULL_ANSWERS") == "1" || os.Getenv("FULL_ANSWERS") == "true",
 		SMTPAddr:      envOr("SMTP_ADDR", "smtp.gmail.com:587"),
 		SMTPUser:      os.Getenv("SMTP_USER"),
@@ -1728,6 +1731,11 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /s/{token}/all-leads.csv", web.Private(s.handleAllLeads))
 	mux.HandleFunc("GET /s/{token}/team", web.Private(s.handleTeam))
 	mux.HandleFunc("POST /s/{token}/email", web.Private(s.handleEmail))
+	// The sites' organiser pages, behind the admin sign-in (statuspages.go).
+	mux.HandleFunc("PUT /status/push/{brand}", web.Private(s.handleStatusPush))
+	mux.HandleFunc("GET /status/{brand}", s.requireAdmin(web.Private(s.handleStatusPage)))
+	mux.HandleFunc("GET /status/{$}", s.requireAdmin(web.Private(s.handleStatusIndex)))
+	mux.HandleFunc("GET /status", movedTo("/status/"))
 	mux.HandleFunc("GET /healthz", s.handleHealthz) // no login: tool names, times and the build only (health.go)
 	mux.HandleFunc("GET /robots.txt", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -1794,6 +1802,11 @@ func main() {
 	if u := os.Getenv("LUMA_BASE_URL"); u != "" {
 		luma.BaseURL = strings.TrimRight(u, "/") // for local testing against a fake Luma
 		pkg.SetLumaBaseURL(u)                    // and Snug's
+	}
+
+	// Which sponsor keeps one PIN for good, and which numbers are out of use: the server's settings, not the code.
+	if bad := setPINSettings(os.Getenv("SNOUT_STABLE_PINS"), os.Getenv("SNOUT_RETIRED_PINS")); bad > 0 {
+		log.Printf("SNOUT_STABLE_PINS / SNOUT_RETIRED_PINS: %d entries do not fit and were left out", bad)
 	}
 
 	srv, err := newServer(cfg)

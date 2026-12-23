@@ -56,7 +56,7 @@ func toolOf(rel string) string {
 		return top
 	case "checkins":
 		return "snug"
-	case "events", "faces", "sponsors.json", "secret":
+	case "events", "faces", "sponsors.json", "secret", "status":
 		return "snout"
 	}
 	if strings.HasPrefix(top, "sniff_") {

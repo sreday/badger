@@ -460,7 +460,64 @@ func (s *Store) refreshEvent(ev luma.Event) bool {
 
 // stablePINs are sponsors whose PIN is the same on every event, for good:
 // every link of theirs gets it, New PIN keeps it, and nobody else gets it.
-var stablePINs = map[string]string{"reliaburger": "2137"}
+// retiredPINs are numbers nobody is ever given again. Both come from the
+// server's settings at start (setPINSettings), never from this file: the
+// repo is public and a PIN is half of a sponsor's sign-in.
+var (
+	stablePINs  = map[string]string{}
+	retiredPINs = map[string]bool{}
+)
+
+// setPINSettings reads SNOUT_STABLE_PINS ("name:1234,other name:5678") and
+// SNOUT_RETIRED_PINS ("1111,2222"). An entry that does not fit is left out
+// and counted: a name without a 4-digit number, a number given twice, a
+// stable number that is also retired. The numbers are never logged.
+func setPINSettings(stable, retired string) (bad int) {
+	st, rt := map[string]string{}, map[string]bool{}
+	for _, f := range strings.Split(retired, ",") {
+		f = strings.TrimSpace(f)
+		if f == "" {
+			continue
+		}
+		if !isPIN(f) {
+			bad++
+			continue
+		}
+		rt[f] = true
+	}
+	used := map[string]bool{}
+	for _, f := range strings.Split(stable, ",") {
+		f = strings.TrimSpace(f)
+		if f == "" {
+			continue
+		}
+		i := strings.LastIndex(f, ":")
+		if i <= 0 {
+			bad++
+			continue
+		}
+		name, pin := strings.ToLower(strings.TrimSpace(f[:i])), strings.TrimSpace(f[i+1:])
+		if _, twice := st[name]; twice || name == "" || !isPIN(pin) || rt[pin] || used[pin] {
+			bad++
+			continue
+		}
+		st[name], used[pin] = pin, true
+	}
+	stablePINs, retiredPINs = st, rt
+	return bad
+}
+
+func isPIN(s string) bool {
+	if len(s) != 4 {
+		return false
+	}
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
+}
 
 func stablePIN(name string) string {
 	return stablePINs[strings.ToLower(strings.TrimSpace(name))]
@@ -475,13 +532,17 @@ func (s *Store) pinFor(name, eventID string, now time.Time) (string, error) {
 	return s.uniquePIN(eventID, now)
 }
 
-// uniquePIN picks a 4-digit PIN no other link uses. A PIN frees up once its
+// uniquePIN picks a 4-digit PIN no other link uses, never a stable or a
+// retired one. A PIN frees up once its
 // link has been inactive for 100 days and has no leads (event-less or deleted). The caller
 // holds s.mu.
 func (s *Store) uniquePIN(eventID string, now time.Time) (string, error) {
 	taken := make(map[string]bool)
 	inEvent := make(map[string]bool)
 	for _, pin := range stablePINs {
+		taken[pin], inEvent[pin] = true, true
+	}
+	for pin := range retiredPINs {
 		taken[pin], inEvent[pin] = true, true
 	}
 	for _, sp := range s.sponsors {

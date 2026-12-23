@@ -841,42 +841,110 @@ func TestPurchasedLeads(t *testing.T) {
 	}
 }
 
-// Reliaburger's PIN is 2137 on every event: new links, New PIN, and old
-// links at startup. Nobody else gets 2137.
+// A sponsor named in SNOUT_STABLE_PINS has that PIN on every event: new
+// links, New PIN, and old links at startup. Nobody else gets the number.
+// (The values here are made up: the real ones live in the server's settings.)
 func TestStablePIN(t *testing.T) {
+	t.Cleanup(func() { setPINSettings("", "") })
+	if bad := setPINSettings("Stable Co: 4821, no number, short:12, twin:4821, late:7310", "7310, nope"); bad != 5 {
+		t.Fatalf("entries left out = %d, want 5 (no number, short, twin, late, nope)", bad)
+	}
+	if len(stablePINs) != 1 || stablePIN(" stable co ") != "4821" || len(retiredPINs) != 1 || !retiredPINs["7310"] {
+		t.Fatalf("settings read as %d stable, %d retired", len(stablePINs), len(retiredPINs))
+	}
 	st, err := OpenStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	ev := luma.Event{APIId: "evt-1", Name: "SREday Test"}
-	rb, err := st.AddSponsor("Reliaburger", ev)
-	if err != nil || rb.PIN != "2137" {
-		t.Fatalf("Reliaburger PIN %q, %v", rb.PIN, err)
+	rb, err := st.AddSponsor("Stable Co", ev)
+	if err != nil || rb.PIN != "4821" {
+		t.Fatalf("stable sponsor's PIN %q, %v", rb.PIN, err)
 	}
-	if _, _, err := st.SyncSiteSponsors(luma.Event{APIId: "evt-2", Name: "SREday Two"}, []string{"reliaburger "}, false); err != nil {
+	if _, _, err := st.SyncSiteSponsors(luma.Event{APIId: "evt-2", Name: "SREday Two"}, []string{"stable co "}, false); err != nil {
 		t.Fatal(err)
 	}
-	if again, _ := st.NewPIN(rb.Token); again.PIN != "2137" {
+	if again, _ := st.NewPIN(rb.Token); again.PIN != "4821" {
 		t.Errorf("New PIN gave %q", again.PIN)
 	}
 	for i := 0; i < 300; i++ {
 		sp, err := st.AddSponsor(fmt.Sprint("Acme ", i), ev)
-		if err != nil || sp.PIN == "2137" {
+		if err != nil || sp.PIN == "4821" || sp.PIN == "7310" {
 			t.Fatalf("Acme %d: PIN %q, %v", i, sp.PIN, err)
 		}
 	}
-	// A link made before: its PIN becomes 2137 at startup.
+	// A link made before: its PIN becomes the stable one at startup.
 	st.mu.Lock()
 	cp := *st.sponsors[rb.Token]
-	cp.PIN = "0042"
+	cp.PIN = "0000"
 	st.sponsors[rb.Token] = &cp
 	st.mu.Unlock()
 	if err := st.EnsurePINs(); err != nil {
 		t.Fatal(err)
 	}
 	for _, sp := range st.Sponsors() {
-		if strings.EqualFold(strings.TrimSpace(sp.Name), "reliaburger") != (sp.PIN == "2137") {
+		if strings.EqualFold(strings.TrimSpace(sp.Name), "stable co") != (sp.PIN == "4821") {
 			t.Errorf("%s on %s: PIN %s", sp.Name, sp.EventID, sp.PIN)
 		}
+	}
+
+	// The number changes in the settings: at the next start every link of that sponsor follows, nobody else moves.
+	before := map[string]string{}
+	for _, sp := range st.Sponsors() {
+		before[sp.Token] = sp.PIN
+	}
+	setPINSettings("stable co:5930", "4821")
+	if err := st.EnsurePINs(); err != nil {
+		t.Fatal(err)
+	}
+	moved := 0
+	for _, sp := range st.Sponsors() {
+		stable := strings.EqualFold(strings.TrimSpace(sp.Name), "stable co")
+		if stable && sp.PIN != "5930" || !stable && sp.PIN != before[sp.Token] {
+			t.Errorf("%s on %s after the change: PIN %s", sp.Name, sp.EventID, sp.PIN)
+		}
+		if sp.PIN != before[sp.Token] {
+			moved++
+		}
+	}
+	if moved != 2 {
+		t.Errorf("%d links changed PIN, want the stable sponsor's 2", moved)
+	}
+	// Without the setting nobody is stable: the link keeps its number and New PIN gives a new one.
+	setPINSettings("", "5930")
+	if err := st.EnsurePINs(); err != nil {
+		t.Fatal(err)
+	}
+	if sp, _ := st.Sponsor(rb.Token); sp.PIN != "5930" {
+		t.Errorf("without the setting the link's PIN became %q", sp.PIN)
+	}
+	if again, _ := st.NewPIN(rb.Token); again.PIN == "5930" || len(again.PIN) != 4 {
+		t.Errorf("New PIN without the setting gave %q, want a fresh number (5930 is retired)", again.PIN)
+	}
+}
+
+// A retired number is never given out again, however few are left.
+func TestRetiredPINNeverGiven(t *testing.T) {
+	t.Cleanup(func() { setPINSettings("", "") })
+	retired := make([]string, 0, 9998)
+	for i := 0; i < 10000; i++ {
+		if p := fmt.Sprintf("%04d", i); p != "0007" && p != "4821" {
+			retired = append(retired, p)
+		}
+	}
+	if bad := setPINSettings("Stable Co:4821", strings.Join(retired, ",")); bad != 0 {
+		t.Fatalf("%d entries left out", bad)
+	}
+	st, err := OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev := luma.Event{APIId: "evt-1", Name: "SREday Test"}
+	sp, err := st.AddSponsor("Acme", ev)
+	if err != nil || sp.PIN != "0007" {
+		t.Fatalf("the one free number is 0007, got %q, %v", sp.PIN, err)
+	}
+	if sp2, err := st.AddSponsor("Globex", ev); err == nil {
+		t.Fatalf("no number is free, yet Globex got %q", sp2.PIN)
 	}
 }

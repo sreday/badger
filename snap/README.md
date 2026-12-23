@@ -22,7 +22,7 @@ No API key and no bill (Marek 2026-11-11: "these flows live inside my Claude sub
 
 **Snout, every 15 minutes (free):**
 
-1. Lists a year of threads through the Gmail API, with Snap's own Google connection (Gmail read-only, `google.go`). Only the **Primary** tab (`category:primary`): Promotions, Social, Updates and Forums never reach Snap, nor do chats, spam and drafts. Threads that leave the list (moved out of Primary, deleted, past a year) leave Snap too, unless they're an open loose end.
+1. Lists a year of threads through the Gmail API, with Snap's own Google connection (`google.go`: it reads Gmail; what it may also do there since 2026-11-29 is described under "Simple fixes" and "Drafts and the mail Snap sends by itself" below). Only the **Primary** tab (`category:primary`): Promotions, Social, Updates and Forums never reach Snap, nor do chats, spam and drafts. Threads that leave the list (moved out of Primary, deleted, past a year) leave Snap too, unless they're an open loose end.
 2. Reads only the headers and snippets of threads that are new or changed since the last read (Gmail's history id). It drops:
    - threads with no reply from a person: newsletters, notifications (`List-Unsubscribe`, `Precedence: bulk`, auto-replies, `noreply@`, Luma, Calendly, bookings...), calendar answers ("Accepted:", "Geweigerd:"...), Luma host copies, other people's emoji reactions, and Mark's own outreach that nobody answered.
 3. Sorts what's left into tabs by rules (never shown: only Claude's read is) and queues a thread for Claude once it's **ripe**. Fresh mail from a person (under 7 days old, someone else wrote last) is ripe after **2 minutes**: that is the fast lane behind the Hot tab. Everything else keeps the relaxed rules: someone has waited on Mark **24 hours**, a speaker thread where Mark wrote last has sat **48 hours**, or the thread has been quiet **2 weeks** (a deal gone cold). The excerpt is short: who, when, and only the new text of each message (quoted replies and signatures cut), the first message and the last five.
@@ -137,7 +137,7 @@ Who is written to, past sponsors first: the book (`DATA_DIR/snap/book.json`: `{"
 
 ## Data
 
-- `DATA_DIR/snap/threads.json` holds one entry per thread: subject, people, dates, the rules' and Claude's read, and Mark's done, snooze and ticks. Mail bodies are never stored; the queue's excerpts live in memory only.
+- `DATA_DIR/snap/threads.json` holds one entry per thread: subject, people, dates, the rules' and Claude's read, and Mark's done, snooze and ticks. The bodies of incoming mail are never stored; the queue's excerpts live in memory only. Two texts are kept: Claude's drafts next to what Mark sent in their place (`sends.json`, the newest 80 pairs), and the style notes made from them (`style.json`).
 - `runs.json` holds the last 20 Gmail reads, and `claude.json` the routine's last visit.
 - `jobs.json` is the draft-job ledger; `outbox.json`, `outbox.jsonl` and `sponsors.json` belong to the gate for automatic sends (see above).
 - `mail.jsonl`, `mailflows.json` and `mailkey` are the mail log; `dueledger.json`, `checkins.jsonl`, `triggers.json` and `mailacks.json` are what was due, the check-ins, Snap's job starts and handled alerts (see above).
