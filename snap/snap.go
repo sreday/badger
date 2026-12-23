@@ -325,6 +325,8 @@ func New(cfg Config) (*Server, error) {
 	s.rereadFlagged("2026-11-13-you") // cards talk to Mark as "you", not about "Mark"
 	// no budget = always low stakes for sponsors: the sponsor cards that are not low yet
 	s.rereadWhere("2026-11-14-nobudget", func(t *Thread) bool { return t.Category == "sponsors" && t.Priority != "low" })
+	// a new talk asked by mail becomes a card in Snort: the open speaker cards read before that rule
+	s.rereadWhere("2026-12-23-talk-change", func(t *Thread) bool { return t.Category == "speakers" })
 	return s, nil
 }
 
