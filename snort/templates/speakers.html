@@ -69,7 +69,7 @@
     /* The cards come first, on every screen (the three panels follow the lists). On a phone
        each card's actions are one full-width row, and the pictures to pick
        from sit side by side in a row that swipes; a tap on one opens it as
-       wide as the screen (the viewer below). */
+       wide as the screen (the viewer, at the end of these styles). */
     /* Headshots: one drop zone. */
     .drop { display: block; margin-top: 12px; border: 2px dashed rgba(20,28,37,.18); border-radius: 18px; padding: 26px 18px; text-align: center; color: var(--muted); font-weight: 700;
             background: rgba(255,255,255,.45); cursor: pointer; transition: background-color .2s, border-color .2s; }
@@ -164,22 +164,26 @@
         form.redo .found { grid-template-columns: 64px minmax(0, 1fr); }
         form.redo .found img, form.redo .nophoto { width: 64px; height: 64px; }
         form.redo .swap { display: grid; gap: 4px; margin-top: 8px; font-size: .875rem; }
-
-        /* The viewer: one picture as wide as the screen, the others a swipe or
-           a tap away, and Use under it in its own row. */
-        .viewer { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; height: 100vh; height: 100dvh; background: #f0f6fa;
-                  padding: max(8px, env(safe-area-inset-top)) 0 max(12px, env(safe-area-inset-bottom)); }
-        .viewer .vbar { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 0 max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left)); }
-        .viewer .vwho { min-width: 0; font-weight: 800; font-size: .875rem; align-self: center; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
-        .viewer .viewseg { align-self: center; max-width: calc(100% - 20px); margin-bottom: 8px; }
-        .viewer .viewseg a { display: flex; align-items: center; min-height: 44px; padding: 8px 14px; font-size: .875rem; white-space: nowrap; }
-        .viewer .vpics { flex: 1; min-height: 0; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; scrollbar-width: none; }
-        .viewer .vpics::-webkit-scrollbar { display: none; }
-        .viewer .vpics figure { flex: 0 0 100%; min-width: 0; min-height: 0; scroll-snap-align: center; display: flex; align-items: center; justify-content: center; }
-        .viewer .vpics img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; background: #dde3ea; }
-        .viewer .vact { padding: 10px max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left)); min-height: 62px; }
-        .viewer .vact .open { width: 100%; min-height: 52px; font-size: 1rem; }
     }
+    /* The viewer: one picture as wide as the screen, the others a swipe or
+       a tap away, and Use under it in its own row. */
+    .viewer { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; height: 100vh; height: 100dvh; background: #f0f6fa;
+              padding: max(8px, env(safe-area-inset-top)) 0 max(12px, env(safe-area-inset-bottom)); }
+    .viewer .vbar { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 0 max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left)); }
+    .viewer .vwho { min-width: 0; font-weight: 800; font-size: .875rem; align-self: center; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+    .viewer .viewseg { align-self: center; max-width: calc(100% - 20px); margin-bottom: 8px; }
+    .viewer .viewseg a { display: flex; align-items: center; min-height: 44px; padding: 8px 14px; font-size: .875rem; white-space: nowrap; }
+    .viewer .vpics { flex: 1; min-height: 0; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; scrollbar-width: none; }
+    .viewer .vpics::-webkit-scrollbar { display: none; }
+    .viewer .vpics figure { flex: 0 0 100%; min-width: 0; min-height: 0; scroll-snap-align: center; display: flex; align-items: center; justify-content: center; }
+    .viewer .vpics img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; background: #dde3ea; }
+    .viewer .vact { padding: 10px max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left)); min-height: 62px; }
+    .viewer .vact .open { width: 100%; min-height: 52px; font-size: 1rem; }
+    /* The finished headshot: click (or Enter) to enlarge it, on every screen. */
+    .needs.ready figure img { cursor: zoom-in; }
+    .needs.ready figure img:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+    .viewer.ready .vpics figure { padding: 0 12px; cursor: zoom-out; }
+    .viewer.ready .vpics img { cursor: default; }
 </style>
 </head>
 <body>
@@ -229,7 +233,7 @@
     </div>
 </main>
 <input type="file" id="photopick" accept="image/*" hidden>
-{{/* On a phone: a tapped picture, as wide as the screen. */}}
+{{/* A picture, large: on a phone any picture of a card, on a computer the finished headshot. */}}
 <div id="viewer" class="viewer" role="dialog" aria-modal="true" aria-label="Headshot pictures" hidden>
     <div class="vbar"><div class="vwho" id="vwho"></div><button type="button" class="ghost" id="vclose">Close</button></div>
     <nav class="viewseg kinds" id="vtabs"></nav>
@@ -323,7 +327,7 @@
             if (!p.Creations.length && p.Reasons && c.State === 'needs') needs += '<div class="needs"><div class="who">' + esc(p.Name) + ': ' + esc(p.Reasons) + '</div></div>';
         });
         // the finished headshot, to look at before Add pushes it
-        if (c.Ready) needs += '<div class="needs ready"><div class="pics"><figure><img src="' + esc(c.Ready) + '" alt=""><figcaption>Headshot on the sites</figcaption></figure></div></div>';
+        if (c.Ready) needs += '<div class="needs ready"><div class="pics"><figure><img src="' + esc(c.Ready) + '" alt="" tabindex="0" role="button" aria-label="Enlarge the headshot of ' + esc(c.People.map(function (p) { return p.Name; }).join(' & ')).replace(/"/g, '&quot;') + '"><figcaption>Headshot on the sites</figcaption></figure></div></div>';
         if (c.Proposal && c.State === 'needs') needs += '<div class="needs"><div class="pics"><figure><img src="' + esc(c.Proposal) + '" alt=""><figcaption>Proposed headshot</figcaption><button class="ghost" data-proposal="' + esc(c.ID) + '">Use it</button></figure></div></div>';
         return '<div class="pill sp" data-card="' + esc(c.ID) + '"><div class="faces">' + faces + '</div><div>' +
             '<div class="pn">' + names + '</div>' + (twins ? '<div class="talks">' + [c].concat(twins).map(function (x) {
@@ -399,10 +403,11 @@
     setInterval(function () { if (!document.hidden) load(); }, 10000);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) load(); });
 
-    // --- The viewer (phones): a tapped picture as wide as the screen; swipe or
-    // tap a tab for the others; Use is the card's own button, under the picture.
+    // --- The viewer: a tapped picture as wide as the screen; swipe or tap a tab
+    // for the others; Use is the card's own button, under the picture. Phones open
+    // it from any picture of a card, a computer from the finished headshot only.
     var viewer = document.getElementById('viewer'), vpics = document.getElementById('vpics'), vtabs = document.getElementById('vtabs'), vuse = document.getElementById('vuse');
-    var vItems = [], vAt = -1;
+    var vItems = [], vAt = -1, vFrom = null; // vFrom: the finished headshot it was opened from, to give the focus back
     function vShow(i) {
         if (i < 0 || i >= vItems.length || i === vAt) return;
         vAt = i;
@@ -426,6 +431,8 @@
         vtabs.innerHTML = vItems.map(function (it, n) { return '<a href="#" data-view="' + n + '">' + esc(it.cap) + '</a>'; }).join('');
         vtabs.hidden = vItems.length < 2;
         vpics.innerHTML = vItems.map(function (it) { return '<figure><img src="' + esc(it.src) + '" alt="' + esc(it.cap) + '"></figure>'; }).join('');
+        vFrom = img.closest('.needs.ready') ? { img: img, card: card.dataset.card } : null;
+        viewer.classList.toggle('ready', !!vFrom);
         viewer.hidden = false;
         document.body.style.overflow = 'hidden';
         vAt = -1; vShow(start);
@@ -434,11 +441,26 @@
         try { history.pushState({ viewer: 1 }, ''); } catch (e) {}
         document.getElementById('vclose').focus();
     }
-    function hideViewer() { if (viewer.hidden) return; viewer.hidden = true; document.body.style.overflow = ''; vpics.innerHTML = ''; }
+    function hideViewer() {
+        if (viewer.hidden) return;
+        viewer.hidden = true; document.body.style.overflow = ''; vpics.innerHTML = '';
+        if (!vFrom) return;
+        // the list may have been drawn again meanwhile: then it is the same card's new picture
+        var back = document.contains(vFrom.img) ? vFrom.img : document.querySelector('[data-card="' + CSS.escape(vFrom.card) + '"] .needs.ready img');
+        if (back) back.focus({ preventScroll: true });
+        vFrom = null;
+    }
     function closeViewer() { if (viewer.hidden) return; if (history.state && history.state.viewer) history.back(); else hideViewer(); }
     window.addEventListener('popstate', hideViewer);
     document.getElementById('vclose').addEventListener('click', closeViewer);
-    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeViewer(); });
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') closeViewer();
+        else if ((e.key === 'Enter' || e.key === ' ') && viewer.hidden && e.target.matches('.needs.ready figure img')) { e.preventDefault(); openViewer(e.target); }
+        // Close is the only control over the finished headshot: Tab stays on it
+        else if (e.key === 'Tab' && !viewer.hidden && vFrom) { e.preventDefault(); document.getElementById('vclose').focus(); }
+    });
+    // The finished headshot: a click beside the picture closes it.
+    viewer.addEventListener('click', function (e) { if (vFrom && !e.target.closest('img,button,a')) closeViewer(); });
     vtabs.addEventListener('click', function (e) {
         var a = e.target.closest('[data-view]');
         if (!a) return;
@@ -457,7 +479,7 @@
 
     var photoFor = null;
     document.addEventListener('click', function (e) {
-        var pic = phone.matches && e.target.closest('.needs figure img');
+        var pic = e.target.closest('.needs.ready figure img') || phone.matches && e.target.closest('.needs figure img');
         if (pic) { openViewer(pic); return; }
         var b = e.target.closest('[data-add],[data-addall],[data-skip],[data-retry],[data-fixrow],[data-use],[data-proposal],[data-photo]');
         if (!b) return;

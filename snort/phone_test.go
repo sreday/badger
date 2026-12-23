@@ -87,3 +87,19 @@ func TestAddHeadshotsIsNotOnAPhone(t *testing.T) {
 		t.Fatal("the Add headshots panel must be hidden on a phone")
 	}
 }
+
+// The finished headshot opens large on every screen, by click or by keyboard,
+// so the viewer's styles are not inside the phone's media query.
+func TestReadyHeadshotEnlarges(t *testing.T) {
+	b, err := os.ReadFile("templates/speakers.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := strings.ReplaceAll(string(b), "\r\n", "\n")
+	for _, want := range []string{`aria-label="Enlarge the headshot of `, "cursor: zoom-in", "e.target.closest('.needs.ready figure img')",
+		"e.target.matches('.needs.ready figure img')", "\n    .viewer { position: fixed;"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("speakers page lacks %q", want)
+		}
+	}
+}
