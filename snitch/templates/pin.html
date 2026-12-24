@@ -11,6 +11,7 @@
     #pin { font-size: 2rem; letter-spacing: .3em; text-align: center; font-weight: 800; padding: 12px; }
     .open { width: 100%; padding: 14px; font-size: 1rem; }
     .err { color: #b42318; font-weight: 700; font-size: .9rem; }
+    .card .sub, .err { text-wrap: balance; }
 </style>
 </head>
 <body>
@@ -18,13 +19,14 @@
 <form class="card glass" method="post" action="{{.Base}}/{{.Token}}/pin">
     {{template "brandplain" (tool "snitch" "by badger")}}
     <h1>Hi {{.Name}}</h1>
-    {{if .Locked}}<div class="err">Too many wrong tries. Try again in 10 minutes.</div>
+    {{if .Locked}}<div class="err">Too many wrong tries. Try&nbsp;again in 10&nbsp;minutes.</div>
     {{else}}
     {{if .Error}}<div class="err">{{.Error}}</div>{{end}}
     <input type="text" id="pin" name="pin" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="4" required autofocus aria-label="PIN">
     <button class="open">Open my week</button>
-    <div class="sub">Enter your PIN. This phone or computer remembers it for 30 days.</div>
+    <div class="sub">Enter your PIN. This&nbsp;phone or computer remembers it for 30&nbsp;days.</div>
     {{end}}
+    <a class="aboutlink" href="{{.Base}}/{{.Token}}/about">About this tool</a>
 </form>
 </body>
 </html>

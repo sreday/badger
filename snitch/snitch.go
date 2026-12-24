@@ -101,7 +101,7 @@ func New(cfg Config) (*Server, error) {
 		},
 	}
 	tmpls := map[string]*template.Template{}
-	for _, page := range []string{"admin.html", "me.html", "pin.html", "humans.html", "review.html"} {
+	for _, page := range []string{"admin.html", "me.html", "pin.html", "humans.html", "review.html", "about.html"} {
 		t, err := template.New(page).Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/"+page)
 		if err == nil {
 			t, err = ui.Parse(t)
@@ -237,6 +237,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /sandbox.txt", s.requireAdmin(s.handleTestLog))
 	mux.HandleFunc("GET /review.txt", s.requireAdmin(s.handleReview))
 	mux.HandleFunc("GET /review.pdf", s.requireAdmin(s.handleReview))
+	mux.HandleFunc("GET /about", s.requireAdmin(s.handleAbout))
 	mux.HandleFunc("GET /static/llama.webp", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "image/webp")
 		w.Header().Set("Cache-Control", "public, max-age=86400")
@@ -247,6 +248,9 @@ func (s *Server) Handler() http.Handler {
 	// The workers' pages: the link is the secret, the PIN opens it.
 	mux.HandleFunc("GET /{token}", web.Private(s.handleMe))
 	mux.HandleFunc("POST /{token}/{act}", web.Private(s.handleMeAct))
+	// What Snitch records, for the people who log their hours: readable with
+	// their own link before the PIN is entered.
+	mux.HandleFunc("GET /{token}/about", web.Private(s.handleAbout))
 	return mux
 }
 
@@ -260,6 +264,39 @@ func (s *Server) render(w http.ResponseWriter, page, name string, data any) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Write(buf.Bytes())
+}
+
+// aboutView: the numbers on the About page are the code's own, so the page
+// can't say one thing while Snitch does another.
+type aboutView struct {
+	Back, BackLabel      string
+	CookieDays           int // the PIN is remembered this long
+	PinTries, PinLockMin int
+	OpenMin, AwayMin     int // "opened the page" at most this often; silence that counts as the page closed
+	HumansHours          int // how often the humans app is read
+	HumansPadMin         int // a click there counts this much before and after
+	HumansTop            int // notes kept per account and week
+}
+
+// handleAbout: GET /about (the board's sign-in) and GET /{token}/about (a
+// worker's own link, no PIN needed): what Snitch records, who reads it and
+// whom to ask. Opening it is not logged and is no sign of the worker's page.
+func (s *Server) handleAbout(rw http.ResponseWriter, r *http.Request) {
+	v := aboutView{Back: s.cfg.Base + "/", BackLabel: "Back to the board",
+		CookieDays: cookieDays, PinTries: pinTries, PinLockMin: int(pinLockFor.Minutes()),
+		OpenMin: int(openLogEach.Minutes()), AwayMin: int(awayAfter.Minutes()),
+		HumansHours: int(humansEvery.Hours()), HumansPadMin: int(humansPad.Minutes()), HumansTop: humansTop}
+	if token := r.PathValue("token"); token != "" {
+		s.mu.Lock()
+		p, ok := s.st.byToken(token)
+		s.mu.Unlock()
+		if !ok {
+			http.NotFound(rw, r)
+			return
+		}
+		v.Back, v.BackLabel = s.cfg.Base+"/"+p.Token, "Back to my week"
+	}
+	s.render(rw, "about.html", "about.html", v)
 }
 
 // personTZ is the clock that decides the person's "today".

@@ -1689,3 +1689,62 @@ func TestKeysErrText(t *testing.T) {
 		t.Fatalf("the same refusal should read the same: %q, %q", a, b)
 	}
 }
+
+// The About page says what Snitch records. A worker reads it with their own
+// link before any PIN; the board's copy sits behind the sign-in. Its numbers
+// are the code's own, and opening it leaves no trace in the log.
+func TestAbout(t *testing.T) {
+	s, h, _ := testServer(t)
+	p := s.st.people[0]
+	if r := call(t, h, "GET", "/about", nil, nil); r.code != 401 {
+		t.Fatalf("the board's About page without the password: %d", r.code)
+	}
+	r := call(t, h, "GET", "/about", nil, admin)
+	if r.code != 200 || !strings.Contains(r.body, "About this tool") || !strings.Contains(r.body, `href="/snitch/"`) || !strings.Contains(r.body, "Back to the board") {
+		t.Fatalf("the board's About page: %d", r.code)
+	}
+	r = call(t, h, "GET", "/"+p.Token+"/about", nil, nil)
+	if r.code != 200 || !strings.Contains(r.body, `href="/snitch/`+p.Token+`"`) || !strings.Contains(r.body, "Back to my week") {
+		t.Fatalf("a worker's About page before the PIN: %d", r.code)
+	}
+	if got := r.hdr.Get("X-Robots-Tag"); !strings.Contains(got, "noindex") || !strings.Contains(r.body, `content="noindex, nofollow"`) {
+		t.Fatalf("the About page should stay out of search engines: %q", got)
+	}
+	for _, want := range []string{
+		"remembers you for 30&nbsp;days", "after more than 10&nbsp;minutes away", "5&nbsp;wrong tries lock the page for 10&nbsp;minutes",
+		"After more than 10&nbsp;silent minutes", "every 6&nbsp;hours", "5&nbsp;minutes before and after", "the 3&nbsp;longest notes",
+	} {
+		if !strings.Contains(r.body, want) {
+			t.Fatalf("the About page should say %q", want)
+		}
+	}
+	if strings.Contains(strings.ToLower(r.body), "mission") {
+		t.Fatal("they are tasks, never missions, in what a person reads")
+	}
+	if _, err := os.Stat(filepath.Join(s.dir, "log", p.ID+".jsonl")); err == nil || len(s.lastSeen) != 0 {
+		t.Fatal("opening the About page was logged")
+	}
+	if r := call(t, h, "GET", "/nobody/about", nil, nil); r.code != 404 {
+		t.Fatalf("an unknown link's About page: %d", r.code)
+	}
+	// The way in: on the PIN screen (also while it is locked), on the worker's week and on the board.
+	link := `href="/snitch/` + p.Token + `/about"`
+	if r := call(t, h, "GET", "/"+p.Token, nil, nil); !strings.Contains(r.body, "Open my week") || !strings.Contains(r.body, link) {
+		t.Fatal("the PIN screen should link to the About page")
+	}
+	for i := 0; i < pinTries; i++ {
+		call(t, h, "POST", "/"+p.Token+"/pin", url.Values{"pin": {"x"}}, nil)
+	}
+	if r := call(t, h, "GET", "/"+p.Token, nil, nil); !strings.Contains(r.body, "Too many wrong tries") || !strings.Contains(r.body, link) {
+		t.Fatal("the locked PIN screen should link to the About page")
+	}
+	cookie := func(r *http.Request) {
+		r.AddCookie(&http.Cookie{Name: s.cookieName(p), Value: s.cookieValue(p)})
+	}
+	if r := call(t, h, "GET", "/"+p.Token, nil, cookie); r.code != 200 || !strings.Contains(r.body, link) {
+		t.Fatalf("the worker's week should link to the About page: %d", r.code)
+	}
+	if r := call(t, h, "GET", "/", nil, admin); r.code != 200 || !strings.Contains(r.body, `href="/snitch/about"`) {
+		t.Fatalf("the board should link to the About page: %d", r.code)
+	}
+}

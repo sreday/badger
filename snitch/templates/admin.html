@@ -439,6 +439,7 @@
                 </form>
                 {{if .Lessons.Lines}}<div class="sub"><b>What Claude learnt</b> ({{when .Lessons.At}}):</div><ul class="lessons">{{range .Lessons.Lines}}<li>{{.}}</li>{{end}}</ul>{{end}}
                 <div class="sub">{{.EventsN}} events from the websites{{if .EventsErr}} · problem: {{.EventsErr}}{{end}} · snitch {{.Version}}</div>
+                <a class="aboutlink" href="{{.Base}}/about" style="justify-self:start">About this tool</a>
             </div>
         </details>
         <span class="testpill" title="Test mode: change anything, on any day. None of it is saved or seen by anyone. Switch Test off and everything goes back to how it was.">Test mode: sandbox to test stuff, nothing is saved <a href="{{.Base}}/sandbox.txt" target="_blank" rel="noopener">Log</a></span>

@@ -26,6 +26,7 @@ Kept dirt simple on purpose: one calendar, one shelf of missions, drag, lock, do
 - Only today's missions can be started or finished. One mission runs at a time. Five seconds between clicks.
 - Finish needs a short note on what was done; a link is optional.
 - While a clock runs the page pings once a minute; more than 10 minutes of silence is logged as the page closed. A clock still running when the week ends is stopped.
+- **About this tool** (`/snitch/<token>/about`): what Snitch records, who reads it and whom to ask, in plain words for the people who log their hours. Linked on the PIN screen and at the foot of the week; readable before the PIN, and opening it is not logged. The board's copy is `/snitch/about` (in the Claude menu). Its numbers are the code's own. When Snitch starts to record, read or keep something else, the page changes in the same commit.
 
 ## Humans (`/snitch/humans`)
 

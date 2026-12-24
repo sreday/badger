@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+{{template "head"}}
+<title>About Snitch</title>
+<style>
+    {{template "css"}}
+    .top { grid-template-columns: auto 1fr; padding: 10px 20px; }
+    .back { justify-self: end; }
+    .back .short { display: none; }
+    main { max-width: 720px; padding: 26px 16px 70px; }
+    h1 { font-weight: 800; font-size: 1.6rem; letter-spacing: -.01em; margin: 0 6px 4px; }
+    .lead { margin: 0 6px 20px; font-size: .95rem; text-wrap: balance; }
+    .panel { padding: 20px 22px; margin-bottom: 14px; }
+    .panel h2 { font-size: 1.1rem; text-wrap: balance; }
+    .panel ul { list-style: none; display: grid; gap: 8px; }
+    .panel li { position: relative; padding-left: 18px; font-size: .92rem; font-weight: 500; text-wrap: balance; }
+    /* Two short sentences in one line of the list: each stays whole, so no line ends on the first words of the next. */
+    .panel li .s { display: inline-block; }
+    .panel li::before { content: ""; position: absolute; left: 2px; top: .58em; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); opacity: .5; }
+    @media (max-width: 480px) { .back .lbl { display: none; } .back .short { display: inline; } }
+</style>
+</head>
+<body>
+<div class="sweep"></div>
+<header class="top glass">
+    {{template "brandplain" (tool "snitch" "by badger")}}
+    <a class="ghost btn back" href="{{.Back}}"><span class="lbl">{{.BackLabel}}</span><span class="short">Back</span></a>
+</header>
+{{/* The rules of the tool, for the people who log their hours (Marek
+     2026-12-23). Every line says what the code does; the numbers are the
+     code's own (aboutView). When Snitch starts to record, read or keep
+     something else, this page changes in the same commit. They are tasks
+     here, as everywhere a person reads. */}}
+<main>
+    <h1>About this tool</h1>
+    <p class="sub lead">What Snitch records about your work, and who reads it.</p>
+
+    <section class="panel glass">
+        <h2>What you enter</h2>
+        <ul>
+            <li>Your PIN. This&nbsp;phone&nbsp;or&nbsp;computer then remembers you for {{.CookieDays}}&nbsp;days.</li>
+            <li>Start, Pause, Resume and Finish on each task.</li>
+            <li>On Finish: what was done, a link if there is one, and a number if the task asks.</li>
+            <li>Your time zone, when you confirm a new one.</li>
+        </ul>
+    </section>
+
+    <section class="panel glass">
+        <h2>What Snitch records by itself</h2>
+        <ul>
+            <li>The time of each Start, Pause, Resume and Finish.</li>
+            <li>Each time you open your page after more than {{.OpenMin}}&nbsp;minutes away.</li>
+            <li><span class="s">Every PIN entry, right or wrong.</span> <span class="s">{{.PinTries}}&nbsp;wrong tries lock the page for {{.PinLockMin}}&nbsp;minutes.</span></li>
+            <li>While a task runs, your page sends a signal once a&nbsp;minute.</li>
+            <li>After more than {{.AwayMin}}&nbsp;silent minutes the log says &ldquo;page&nbsp;closed&rdquo;. The&nbsp;clock keeps running.</li>
+            <li>A clock still running when the week ends is stopped at your page&rsquo;s last signal, or at the week&rsquo;s end.</li>
+            <li>Not your screen, not&nbsp;your&nbsp;keyboard, not&nbsp;other pages or apps.</li>
+        </ul>
+    </section>
+
+    <section class="panel glass">
+        <h2>From the Humans app</h2>
+        <ul>
+            <li>Snitch reads it every {{.HumansHours}}&nbsp;hours, account by account.</li>
+            <li>The time there, counted from clicks: {{.HumansPadMin}}&nbsp;minutes before and after each one.</li>
+            <li>The tags set, and the {{.HumansTop}}&nbsp;longest notes of the week.</li>
+            <li>The people reached, graded by their LinkedIn headline, and the tickets they booked.</li>
+        </ul>
+    </section>
+
+    <section class="panel glass">
+        <h2>How it is read</h2>
+        <ul>
+            <li>At the end of each week Snitch compares time given and time logged, task&nbsp;by&nbsp;task. Fixed rules, no&nbsp;AI.</li>
+            <li><span class="s">It proposes changes to later plans.</span> <span class="s">Mark can turn each one down.</span></li>
+            <li>An AI (Claude, by&nbsp;Anthropic) reads each&nbsp;week: your&nbsp;name, the&nbsp;tasks, the&nbsp;times, your&nbsp;notes and links, and the&nbsp;log.</li>
+            <li>It writes a summary, answers Mark&rsquo;s questions about&nbsp;a&nbsp;log, and notes who is quick or reliable at what.</li>
+            <li>It points out things such as a clock running on a closed page, work at unusual hours or several wrong PINs.</li>
+            <li>It never changes your logged time or your notes.</li>
+            <li><span class="s">The AI writes and suggests.</span> <span class="s">Mark decides what follows.</span></li>
+        </ul>
+    </section>
+
+    <section class="panel glass">
+        <h2>Who sees it, and for how long</h2>
+        <ul>
+            <li>You see your own current week, with your link and your PIN.</li>
+            <li>The board with every week, log, summary and review opens with the admin password.</li>
+            <li>It is kept as long as it is needed to plan the work and look back on past weeks.</li>
+            <li>Snitch deletes nothing by itself, and the nightly backups hold copies.</li>
+        </ul>
+    </section>
+
+    <section class="panel glass">
+        <h2>If something is wrong</h2>
+        <ul>
+            <li>A wrong time, a note to change, an entry to remove or a copy of your log: ask&nbsp;Mark.</li>
+            <li>The log has no edit button, so it is done by&nbsp;hand.</li>
+        </ul>
+    </section>
+</main>
+</body>
+</html>
