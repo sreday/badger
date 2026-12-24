@@ -36,23 +36,9 @@ type Config struct {
 	Now func() time.Time
 }
 
-// GuestList is an event's approved Luma guests, for matching typed names.
-// Name indexes are cached per GuestList value, so the host should hand out
-// the same comparable value (a pointer) until the list changes.
-type GuestList interface {
-	Guests() []luma.Guest
-}
-
-// Host is what Sniff borrows from the server that hosts it.
-type Host interface {
-	// EventGuests returns the event's guest list, from the host's cache.
-	EventGuests(eventID string) GuestList
-}
-
 // Server is Sniff's state: its store, pages and rate limits.
 type Server struct {
 	cfg   Config
-	host  Host
 	tmpls map[string]*template.Template
 	now   func() time.Time // the clock; tests move it
 
@@ -63,7 +49,7 @@ type Server struct {
 }
 
 // New opens Sniff's store in cfg.DataDir and parses its pages.
-func New(cfg Config, host Host) (*Server, error) {
+func New(cfg Config) (*Server, error) {
 	pin, err := loadPIN(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("the speakers' PIN: %w", err)
@@ -86,7 +72,7 @@ func New(cfg Config, host Host) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{cfg: cfg, host: host, tmpls: tmpls, now: cfg.Now, sniff: store, sniffLimit: newLimiter(), strikes: newStrikes(), asked: newQuota()}
+	s := &Server{cfg: cfg, tmpls: tmpls, now: cfg.Now, sniff: store, sniffLimit: newLimiter(), strikes: newStrikes(), asked: newQuota()}
 	go func() { // test posts last an hour (like test scans in Snout): sweep their files
 		for web.Sleep(10 * time.Minute) { // false: the server is stopping
 			store.ExpireTestPosts(time.Now())
@@ -152,14 +138,6 @@ func (s *Server) render(w http.ResponseWriter, name string, data map[string]any)
 }
 
 func (s *Server) baseURL(r *http.Request) string { return web.BaseURL(s.cfg.PublicURL, r) }
-
-// guestsOf is the list's guests; none without a list.
-func guestsOf(ix GuestList) []luma.Guest {
-	if ix == nil {
-		return nil
-	}
-	return ix.Guests()
-}
 
 type sniffEventRow struct {
 	ID, Name, Path string

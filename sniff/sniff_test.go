@@ -16,7 +16,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -26,50 +25,11 @@ import (
 	"github.com/sreday/badger/sites"
 )
 
-func TestSniffMatchName(t *testing.T) {
-	ix := &guestList{guests: []luma.Guest{
-		{ID: "gst-1", FirstName: "Peter", LastName: "Smith", Name: "Peter Smith", Company: "Acme", Title: "SRE"},
-		{ID: "gst-2", FirstName: "Peter", LastName: "Jones", Name: "Peter Jones"},
-		{ID: "gst-3", FirstName: "Ada", LastName: "Lovelace", Name: "Ada Lovelace", Company: "Analytical", LinkedIn: "https://www.linkedin.com/in/ada"},
-		{ID: "gst-4", FirstName: "José", LastName: "Álvarez", Name: "José Álvarez"},
-		{ID: "gst-5", FirstName: "Łukasz", LastName: "Nowak", Name: "Łukasz Nowak"},
-		{ID: "gst-6", Name: "Mary Jane Watson"}, // no first/last split from Luma
-		{ID: "gst-7", FirstName: "Grace", LastName: "Hopper", Name: "Grace Hopper", Company: "Navy"},
-	}}
-	speakers := []Who{{Name: "Grace Hopper", Company: "Navy", Title: "Speaker"}, {Name: "Linus Torvalds", Company: "Linux", Title: "Speaker"}}
-	cases := []struct{ typed, want string }{
-		{"Ada", "gst-3"},
-		{"  ada  ", "gst-3"},
-		{"Peter", ""}, // two Peters: nobody
-		{"Peter Smith", "gst-1"},
-		{"peter s", "gst-1"},
-		{"Peter J", "gst-2"},
-		{"Peter X", ""},
-		{"Jose", "gst-4"},
-		{"jose alvarez", "gst-4"},
-		{"Lukasz", "gst-5"},
-		{"Mary", "gst-6"},
-		{"Mary Watson", "gst-6"},
-		{"Grace", "gst-7"}, // a speaker who registered is one person, the guest
-		{"Linus", "speaker:Linus Torvalds"},
-		{"Nobody", ""},
-		{"", ""},
-	}
-	for _, c := range cases {
-		w := matchName(c.typed, ix, speakers)
-		got := ""
-		if w != nil {
-			got = w.Guest
-			if got == "" {
-				got = "speaker:" + w.Name
-			}
+func TestFoldName(t *testing.T) {
+	for in, want := range map[string]string{"  José Álvarez ": "jose alvarez", "Łukasz": "lukasz", "O'Neil": "o neil"} {
+		if got := foldName(in); got != want {
+			t.Errorf("foldName(%q) = %q, want %q", in, got, want)
 		}
-		if got != c.want {
-			t.Errorf("matchName(%q) = %q, want %q", c.typed, got, c.want)
-		}
-	}
-	if w := matchName("Ada", ix, nil); w == nil || w.Company != "Analytical" || w.LinkedIn == "" {
-		t.Errorf("Ada's details = %+v", w)
 	}
 }
 
@@ -91,9 +51,6 @@ func TestSniffParseLiveSchedule(t *testing.T) {
 	if items[1].Key != "Ada_L_Acme_Two_people" || items[1].Start.Hour() != 10 {
 		t.Errorf("second = %+v", items[1])
 	}
-	if sp := speakersOf(items[1].Who, items[1].Org); len(sp) != 2 || sp[1].Name != "Grace H" {
-		t.Errorf("speakers = %+v", sp)
-	}
 	csv := "YouTube,status,name,track,day,organization,title\n,keynote,Ada L,1,1,Acme,\"Hello, world\"\n,draft,X,1,1,Y,Z\n,talk,_Lunch,1,1,,\n,talk,Bo B,2,1,Co,Long\n,talk,Bo B,2,1,Co,Long\n"
 	got := parseTalksSchedule([]byte(csv))
 	if len(got) != 2 || got[0].Key != "Ada_L_Acme_Hello__world" || got[0].Kind != "keynote" {
@@ -102,41 +59,6 @@ func TestSniffParseLiveSchedule(t *testing.T) {
 	if v := metaValue("brand_domain: \"sreday.com\"\nbase_path: \"https://www.sreday.com/\" # site\n", "base_path"); v != "https://www.sreday.com/" {
 		t.Errorf("metaValue = %q", v)
 	}
-}
-
-// guestList is a fixed guest list.
-type guestList struct{ guests []luma.Guest }
-
-func (g *guestList) Guests() []luma.Guest {
-	if g == nil {
-		return nil
-	}
-	return g.guests
-}
-
-// testHost lends Sniff the event's guests from the fake Luma, fetched once
-// per event, the way Snout's cache does.
-type testHost struct {
-	key   string
-	mu    sync.Mutex
-	lists map[string]*guestList
-}
-
-func (h *testHost) EventGuests(eventID string) GuestList {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if gl, ok := h.lists[eventID]; ok {
-		return gl
-	}
-	guests, err := luma.GetGuests(eventID, h.key)
-	if err != nil {
-		return (*guestList)(nil)
-	}
-	if h.lists == nil {
-		h.lists = map[string]*guestList{}
-	}
-	h.lists[eventID] = &guestList{guests: guests}
-	return h.lists[eventID]
 }
 
 // testAdmin is Snout's admin login: Basic auth with the password, any user.
@@ -202,7 +124,7 @@ func newSniffTest(t *testing.T) *sniffTest {
 	luma.BaseURL = fake.URL
 
 	st := &sniffTest{t: t}
-	srv, err := New(Config{DataDir: t.TempDir(), LumaAPIKey: "test-key", Admin: testAdmin("pw")}, &testHost{key: "test-key"})
+	srv, err := New(Config{DataDir: t.TempDir(), LumaAPIKey: "test-key", Admin: testAdmin("pw")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -295,13 +217,13 @@ type feedOut struct {
 		ID, T, N   string
 		V          int
 		A, X, I, H bool
-		Who        *attendee
+		Who        json.RawMessage // must never come back
 	}
 	Rs []struct {
 		S   int
 		C   string
 		N   string
-		Who *attendee
+		Who json.RawMessage
 	}
 	Mine []string
 }
@@ -374,11 +296,12 @@ func TestSniffLifecycle(t *testing.T) {
 			t.Errorf("anonymous shows a name: %q", q.N)
 		}
 	}
-	// The speaker sees who asked right away (the attendee the name matched).
+	// The speaker sees the name as typed and nothing from the registration,
+	// although exactly one Ada is registered.
 	_, sf := st.feed("/sniff/" + st.ss.Token + "/feed")
 	for _, q := range sf.Qs {
-		if q.ID == "q-ada-00001" && (q.Who == nil || q.Who.First != "Ada" || q.Who.Last != "Lovelace" || q.Who.Company != "Analytical" || q.Who.Email != "ada@example.com") {
-			t.Errorf("speaker sees %+v", q.Who)
+		if q.ID == "q-ada-00001" && (q.Who != nil || q.N != "Ada") {
+			t.Errorf("speaker sees %+v", q)
 		}
 		if q.ID == "q-anon-0001" && (q.Who != nil || q.N != "") {
 			t.Errorf("anonymous to the speaker: %+v", q)
@@ -433,7 +356,7 @@ func TestSniffLifecycle(t *testing.T) {
 		t.Fatalf("ratings = %+v", sf.Rs)
 	}
 	for _, r := range sf.Rs {
-		if r.S == 3 && (r.C != "great" || r.N != "Ada") || r.S == 2 && (r.Who != nil || r.N != "") || r.S == 1 {
+		if r.S == 3 && (r.C != "great" || r.N != "Ada" || r.Who != nil) || r.S == 2 && (r.Who != nil || r.N != "") || r.S == 1 {
 			t.Errorf("rating %+v", r)
 		}
 	}
@@ -474,7 +397,21 @@ func TestSniffLifecycle(t *testing.T) {
 		t.Error("deleted question still in the file")
 	}
 
-	// Everything survives a restart.
+	// A line from before December 24 2026 still holds the matched guest.
+	file := filepath.Join(st.srv.cfg.DataDir, "events", "evt-1", "sniff.jsonl")
+	old24, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withWho := strings.ReplaceAll(string(old24), `"name":"Ada"`, `"name":"Ada","who":{"guest":"gst-1","name":"Ada Lovelace","title":"CTO","company":"Analytical","linkedin":"https://www.linkedin.com/in/ada"}`)
+	if withWho == string(old24) {
+		t.Fatal("no named line to age")
+	}
+	if err := os.WriteFile(file, []byte(withWho), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Everything survives a restart, and the old match is not shown.
 	re, err := OpenSniffStore(st.srv.cfg.DataDir)
 	if err != nil {
 		t.Fatal(err)
@@ -484,8 +421,20 @@ func TestSniffLifecycle(t *testing.T) {
 		t.Fatalf("after reload: %d questions, %d ratings", len(v.Questions), len(v.Ratings))
 	}
 	for _, q := range v.Questions {
-		if q.ID == "q-ada-00001" && (!q.Important || q.Who == nil) {
+		if q.ID == "q-ada-00001" && (!q.Important || q.Name != "Ada") {
 			t.Errorf("reloaded %+v", q)
+		}
+	}
+	aged := *st.srv
+	aged.sniff = re
+	sheet, err := aged.writeSniffCSV(re.Sessions("evt-1"))
+	page, _ := json.Marshal(aged.speakerFeed(st.ss))
+	if err != nil || !strings.Contains(string(sheet), "Ada") || !strings.Contains(string(page), "Ada") {
+		t.Fatalf("the typed name is gone: %v %s %s", err, sheet, page)
+	}
+	for _, detail := range []string{"Lovelace", "Analytical", "CTO", "linkedin", "example.com"} {
+		if strings.Contains(string(sheet), detail) || strings.Contains(string(page), detail) {
+			t.Errorf("an old post still shows %q", detail)
 		}
 	}
 
@@ -599,7 +548,7 @@ func TestSniffPagesAndWeight(t *testing.T) {
 		}
 		if p == "/export.csv" {
 			b, _ := io.ReadAll(resp.Body)
-			if !strings.Contains(string(b), "Ada,Lovelace") || !strings.Contains(string(b), "From a form") || !strings.Contains(string(b), "Peter") {
+			if !strings.Contains(string(b), ",Ada") || strings.Contains(string(b), "Lovelace") || strings.Contains(string(b), "ada@example.com") || !strings.Contains(string(b), "From a form") || !strings.Contains(string(b), "Peter") {
 				t.Errorf("export = %s", b)
 			}
 			rows, err := csv.NewReader(strings.NewReader(strings.TrimPrefix(string(b), "\xef\xbb\xbf"))).ReadAll()
@@ -802,7 +751,7 @@ func TestSniffFilterIsQuiet(t *testing.T) {
 func TestSniffImportant(t *testing.T) {
 	st := newSniffTest(t)
 	now := st.srv.now()
-	if err := st.srv.sniff.Ask(st.ss.Code, now, "qqqqqqqqqqqq", "Why eBPF?", "", nil, "", 0); err != nil {
+	if err := st.srv.sniff.Ask(st.ss.Code, now, "qqqqqqqqqqqq", "Why eBPF?", "", "", 0); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.srv.sniff.Mod(st.ss.Code, now, "qqqqqqqqqqqq", "important"); err != nil {
@@ -1080,7 +1029,7 @@ func TestSniffTestPostsSurviveRestart(t *testing.T) {
 	}
 	code := st.Sessions("evt-future")[0].Code
 	now := time.Now()
-	if err := st.Ask(code, now, "q-test-000001", "Does this survive?", "Ada", nil, "sec-1", 0); err != nil {
+	if err := st.Ask(code, now, "q-test-000001", "Does this survive?", "Ada", "sec-1", 0); err != nil {
 		t.Fatal(err)
 	}
 	re, err := OpenSniffStore(dir)
@@ -1112,8 +1061,8 @@ func TestSniffTestPostsLastAnHour(t *testing.T) {
 	}
 	code := st.Sessions("evt-hour")[0].Code
 	now := time.Now()
-	st.Ask(code, now.Add(-50*time.Minute), "q-old-000001", "Asked 50 min ago", "", nil, "s1", 0)
-	st.Ask(code, now, "q-new-000001", "Asked now", "", nil, "s2", 0)
+	st.Ask(code, now.Add(-50*time.Minute), "q-old-000001", "Asked 50 min ago", "", "s1", 0)
+	st.Ask(code, now, "q-new-000001", "Asked now", "", "s2", 0)
 	if v := st.View(code, now); len(v.Questions) != 2 {
 		t.Fatalf("both within the hour: %d", len(v.Questions))
 	}

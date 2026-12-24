@@ -101,7 +101,6 @@ main>*{min-width:0;min-height:0}
 .dq i{display:block;height:4px;width:70%;border-radius:2px;background:#dde1e6}
 .dq .dwho{display:block;position:relative;overflow:hidden;height:10px;margin-top:3px;font-weight:600;color:#5b6876}
 .dq .dwho span{position:absolute;left:0;top:0;white-space:nowrap}
-.dq .w2{opacity:0;color:var(--accent);font-weight:800}
 .desk .dl{margin-top:4px;text-align:center;background:var(--accent);color:#fff;border-radius:5px;padding:4px;font-weight:800}
 /* Steps 2-5 loop together, all the time, on one 5 s cycle. Step 1 (the
    real QR) never moves. */
@@ -113,8 +112,6 @@ main>*{min-width:0;min-height:0}
 .s3 .ph-pin span{animation:lD1 5s infinite}
 .s3 .ph-pin span:nth-child(2){animation-name:lD2}.s3 .ph-pin span:nth-child(3){animation-name:lD3}.s3 .ph-pin span:nth-child(4){animation-name:lD4}
 .s3 .ph-open{animation:lOpen 5s infinite}
-.s5 .w1{animation:lOut 5s infinite}
-.s5 .w2{animation:lIn 5s infinite}
 .s5 .dl{animation:lPress 5s infinite}
 @keyframes lType{0%,8%{max-width:0}44%,49%{max-width:80px}50%,100%{max-width:0}}
 @keyframes lSend{0%,44%,52%,100%{transform:scale(1)}48%{transform:scale(.88);filter:brightness(1.2)}}
@@ -126,8 +123,6 @@ main>*{min-width:0;min-height:0}
 @keyframes lD3{0%,41%{color:transparent;border-color:#d4d4d8}43%,92%{color:#141c25;border-color:var(--accent)}94%,100%{color:transparent;border-color:#d4d4d8}}
 @keyframes lD4{0%,49%{color:transparent;border-color:#d4d4d8}51%,92%{color:#141c25;border-color:var(--accent)}94%,100%{color:transparent;border-color:#d4d4d8}}
 @keyframes lOpen{0%,58%,68%,100%{transform:scale(1)}63%{transform:scale(.88);filter:brightness(1.2)}}
-@keyframes lOut{0%,20%{opacity:1}28%,88%{opacity:0}96%,100%{opacity:1}}
-@keyframes lIn{0%,24%{opacity:0}34%,88%{opacity:1}96%,100%{opacity:0}}
 @keyframes lPress{0%,52%,62%,100%{transform:scale(1)}57%{transform:scale(.88);filter:brightness(1.2)}}
 /* Step 4: five questions; the speaker taps ♥ on two (they rise to the top)
    and the eye on two (they sink to the bottom, dimmed). A row is 17 px. */
@@ -186,7 +181,6 @@ main>*{min-width:0;min-height:0}
 .seg .sn .who{margin-top:0}
 .seg .sr{color:#e2971d;font-size:1rem;letter-spacing:-.05em;text-align:center}
 .seg .acts{flex-direction:row}
-.who a{color:var(--accent);font-weight:800;text-decoration:none}
 .tag{display:inline-block;font-size:.62rem;font-weight:800;padding:2px 7px;border-radius:6px;margin-left:6px;background:#fef3c7;color:#92400e;vertical-align:1px}
 .acts{display:flex;flex-direction:column;gap:6px;flex:none}
 .acts button{padding:6px 10px;border-radius:10px;font-size:.74rem;font-weight:700;background:rgba(255,255,255,.85);border:1px solid rgba(20,28,37,.1);color:var(--ink)}
@@ -243,9 +237,9 @@ main>*{min-width:0;min-height:0}
 <div class="film phone" aria-hidden="true"><div class="ph-top"><i></i><b>Speaker view</b></div>
 <div class="ph-list" style="margin-top:6px"><div class="ph-row r1"><i></i><em class="h">♥</em><b class="e"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg><s></s></b></div><div class="ph-row r2"><i></i><em class="h">♥</em><b class="e"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg><s></s></b></div><div class="ph-row r3"><i></i><em class="h">♥</em><b class="e"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg><s></s></b></div><div class="ph-row r4"><i></i><em class="h">♥</em><b class="e"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg><s></s></b></div><div class="ph-row r5"><i></i><em class="h">♥</em><b class="e"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg><s></s></b></div></div></div></div>
 <div class="step s5"><div class="k"><b>5</b>Follow up after your talk</div>
-<p>This dashboard matches each question with the attendee, so you can continue the conversation after the conference. Download the list any time.</p>
+<p>This dashboard keeps every question and rating, with the name as typed. Download the list any time.</p>
 <div class="film desk" aria-hidden="true"><div class="bar"></div>
-<div class="dq">How do you test this?<span class="dwho"><span class="w1">Mark</span><span class="w2">Mark Pawlikowski - Nerd</span></span></div>
+<div class="dq">How do you test this?<span class="dwho"><span>Mark</span></span></div>
 <div class="dq"><i></i></div><div class="dl">Download (.CSV)</div></div></div>
 </div></div></div>
 <div class="setup-foot"><span class="sp"></span><a class="csv" id="csv" href="/sniff/{{.S.Token}}/export.csv">Download questions + ratings (.CSV)</a></div>
@@ -290,15 +284,8 @@ function el(t,c,txt){var e=document.createElement(t);if(c)e.className=c;if(txt!=
 function toast(t){var x=$('toast');x.textContent=t;x.className='on';clearTimeout(toast.t);toast.t=setTimeout(function(){x.className=''},1800)}
 function req(method,url,body,ms){return new Promise(function(ok,no){var x=new XMLHttpRequest();x.open(method,url);x.timeout=ms||8000;
   if(body)x.setRequestHeader('Content-Type','application/json');x.onload=function(){ok(x)};x.onerror=x.ontimeout=no;x.send(body?JSON.stringify(body):null)})}
-// Who asked: the attendee the typed name matched; else what they typed.
-function who(x){var w=el('div','who');
-  if(x.who){var nm=[x.who.fn,x.who.ln].filter(Boolean).join(' ')||x.n;w.appendChild(el('b',null,nm));
-    var rest=[x.who.t,x.who.c].filter(Boolean).join(', ');if(rest)w.appendChild(document.createTextNode(' · '+rest));
-    if(x.who.e){w.appendChild(document.createTextNode(' · '));var m=el('a',null,x.who.e);m.href='mailto:'+x.who.e;w.appendChild(m)}
-    if(x.who.li){w.appendChild(document.createTextNode(' · '));var a=el('a',null,'LinkedIn');a.href=x.who.li;a.target='_blank';a.rel='noopener';w.appendChild(a)}
-    if(x.n&&x.n!=nm)w.title='They typed "'+x.n+'"'}
-  else w.appendChild(document.createTextNode(x.n||'Anonymous'));
-  return w}
+// Who asked: the name as they typed it.
+function who(x){var w=el('div','who',x.n?null:'Anonymous');if(x.n)w.appendChild(el('b',null,x.n));return w}
 var FLAG={hide:['h',true],show:['h',false],important:['i',true],unimportant:['i',false],answered:['a',true],unanswered:['a',false]};
 function mod(q,m){q[FLAG[m][0]]=FLAG[m][1];if(m=='important')q.h=false;if(m=='hide')q.i=false;render();
   req('POST','/sniff/'+TOK+'/mod',{q:q.id,mod:m}).then(function(x){if(x.status!=200)toast('That didn\'t save');poll(true)},function(){toast('No connection, try again')})}

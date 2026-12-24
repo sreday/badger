@@ -26,7 +26,9 @@ import (
 // their own lock, so a busy room never slows the sponsors' scanners down.
 //
 // Privacy: an anonymous post carries no name, no guest and nothing about the
-// phone. Votes and ratings use random keys the phone makes per session, so
+// phone. A named post carries the name as typed and nothing else: it is never
+// matched to the guest list (older lines may hold a match; it is not read).
+// Votes and ratings use random keys the phone makes per session, so
 // nothing links one post to another. Test posts (before the event goes live)
 // are kept in memory only and vanish when it does. A question its author
 // deletes is taken out of the file too.
@@ -74,16 +76,12 @@ func (s SniffSession) Open(now time.Time) bool {
 	return now.Before(closesAt.Add(event.LateSync))
 }
 
-// Speakers are the session's speakers, for name matching.
-func (s SniffSession) Speakers() []Who { return speakersOf(s.Who, s.Org) }
-
 // Question is one audience question.
 type Question struct {
 	ID        string          `json:"id"`
 	At        time.Time       `json:"at"`
 	Text      string          `json:"text"`
 	Name      string          `json:"name,omitempty"` // as typed; empty = anonymous
-	Who       *Who            `json:"who,omitempty"`  // the one guest the name matched
 	Stars     int             `json:"stars,omitempty"` // the asker's rating sent with it (0: none)
 	Votes     int             `json:"votes"`
 	Answered  bool            `json:"answered,omitempty"`
@@ -101,7 +99,6 @@ type Rating struct {
 	Stars   int       `json:"stars"`
 	Comment string    `json:"comment,omitempty"`
 	Name    string    `json:"name,omitempty"`
-	Who     *Who      `json:"who,omitempty"`
 	Test    bool      `json:"test,omitempty"`
 }
 
@@ -115,7 +112,6 @@ type sniffRec struct {
 	At    time.Time `json:"at"`
 	Text  string    `json:"text,omitempty"`
 	Name  string    `json:"name,omitempty"`
-	Who   *Who      `json:"who,omitempty"`
 	Del   string    `json:"del,omitempty"`
 	Q     string    `json:"q,omitempty"`
 	K     string    `json:"k,omitempty"`
@@ -244,7 +240,7 @@ func (s *SniffStore) apply(d *sniffData, rec sniffRec, test bool) {
 		if d.byID[rec.ID] != nil {
 			return
 		}
-		q := &Question{ID: rec.ID, At: rec.At, Text: rec.Text, Name: rec.Name, Who: rec.Who, Stars: rec.Stars, Test: test, del: rec.Del, voters: map[string]bool{}}
+		q := &Question{ID: rec.ID, At: rec.At, Text: rec.Text, Name: rec.Name, Stars: rec.Stars, Test: test, del: rec.Del, voters: map[string]bool{}}
 		d.byID[q.ID] = q
 		d.qs = append(d.qs, q)
 	case "v":
@@ -257,7 +253,7 @@ func (s *SniffStore) apply(d *sniffData, rec sniffRec, test bool) {
 			q.Votes = len(q.voters)
 		}
 	case "r":
-		d.ratings[rec.ID] = &Rating{Key: rec.ID, At: rec.At, Stars: rec.Stars, Comment: rec.Text, Name: rec.Name, Who: rec.Who, Test: test}
+		d.ratings[rec.ID] = &Rating{Key: rec.ID, At: rec.At, Stars: rec.Stars, Comment: rec.Text, Name: rec.Name, Test: test}
 	case "m":
 		if q := d.byID[rec.Q]; q != nil {
 			switch rec.Mod {
@@ -776,14 +772,14 @@ func hashSecret(secret string) string {
 // Ask stores a question with the stars its asker gave the talk with it
 // (0: none): "How does it work?" with three stars wants more, with one the
 // talk didn't explain it.
-func (s *SniffStore) Ask(code string, now time.Time, id, text, name string, who *Who, secret string, stars int) error {
+func (s *SniffStore) Ask(code string, now time.Time, id, text, name, secret string, stars int) error {
 	if !s.openAt(code, now) {
 		return errClosed
 	}
 	if stars < 1 || stars > 3 {
 		stars = 0
 	}
-	rec := sniffRec{T: "q", ID: id, At: now.UTC(), Text: text, Name: name, Who: who, Stars: stars}
+	rec := sniffRec{T: "q", ID: id, At: now.UTC(), Text: text, Name: name, Stars: stars}
 	if secret != "" {
 		rec.Del = hashSecret(secret)
 	}
@@ -810,11 +806,11 @@ func (s *SniffStore) Vote(code string, now time.Time, qid, voter string, on bool
 }
 
 // Rate keeps a phone's rating of the session (a new one replaces it).
-func (s *SniffStore) Rate(code string, now time.Time, key string, stars int, comment, name string, who *Who) error {
+func (s *SniffStore) Rate(code string, now time.Time, key string, stars int, comment, name string) error {
 	if !s.openAt(code, now) {
 		return errClosed
 	}
-	return s.post(code, now, sniffRec{T: "r", ID: key, At: now.UTC(), Stars: stars, Text: comment, Name: name, Who: who})
+	return s.post(code, now, sniffRec{T: "r", ID: key, At: now.UTC(), Stars: stars, Text: comment, Name: name})
 }
 
 // Mod is the speaker's answered / unanswered / hide / show / important /

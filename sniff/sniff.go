@@ -255,14 +255,6 @@ func (s *Server) sniffGate(w http.ResponseWriter, r *http.Request, kind string) 
 	return ss, in, true
 }
 
-// sniffWho matches a typed name to the one guest or speaker it can only be.
-func (s *Server) sniffWho(ss SniffSession, name string) *Who {
-	if name == "" {
-		return nil
-	}
-	return matchName(name, s.host.EventGuests(ss.EventID), ss.Speakers())
-}
-
 func (s *Server) handleSniffAsk(w http.ResponseWriter, r *http.Request) {
 	ss, in, ok := s.sniffGate(w, r, "ask")
 	if !ok {
@@ -274,7 +266,7 @@ func (s *Server) handleSniffAsk(w http.ResponseWriter, r *http.Request) {
 		if harmful(name) {
 			name = ""
 		}
-		if err := s.sniff.Rate(ss.Code, s.now(), randomID(), in.Stars, "", name, s.sniffWho(ss, name)); err != nil {
+		if err := s.sniff.Rate(ss.Code, s.now(), randomID(), in.Stars, "", name); err != nil {
 			sniffReply(w, r, in, http.StatusInternalServerError, "That didn't save, please try again.")
 			return
 		}
@@ -342,7 +334,7 @@ func (s *Server) handleSniffAsk(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{"ok": true, "filtered": true, "strike": n, "of": strikesToBlock}) // "Ban warning n/3"
 		return
 	}
-	if err := s.sniff.Ask(ss.Code, s.now(), in.ID, in.Text, in.Name, s.sniffWho(ss, in.Name), in.Secret, in.Stars); err != nil {
+	if err := s.sniff.Ask(ss.Code, s.now(), in.ID, in.Text, in.Name, in.Secret, in.Stars); err != nil {
 		sniffReply(w, r, in, http.StatusInternalServerError, "That didn't save, please try again.")
 		return
 	}
@@ -394,7 +386,7 @@ func (s *Server) handleSniffRate(w http.ResponseWriter, r *http.Request) {
 	if harmful(in.Name) {
 		in.Name = ""
 	}
-	if err := s.sniff.Rate(ss.Code, s.now(), in.Key, in.Stars, in.Text, in.Name, s.sniffWho(ss, in.Name)); err != nil {
+	if err := s.sniff.Rate(ss.Code, s.now(), in.Key, in.Stars, in.Text, in.Name); err != nil {
 		sniffReply(w, r, in, http.StatusInternalServerError, "That didn't save, please try again.")
 		return
 	}
@@ -417,7 +409,7 @@ func (s *Server) handleSniffDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 // audienceQ is a question as the room sees it: the text, the first name the
-// asker typed (never the matched surname or company), votes, and the
+// asker typed, votes, and the
 // presenter's heart. The presenter's phone also gets the hidden ones.
 type audienceQ struct {
 	ID       string `json:"id"`
@@ -514,7 +506,6 @@ func (s *Server) handleSniffAudience(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/q/"+ss.Code, http.StatusMovedPermanently) // typed in lower case
 		return
 	}
-	go s.host.EventGuests(ss.EventID) // warm the guest list for name matching
 	now := s.now()
 	presenter := hasSpeakerPIN(r)
 	init := s.audienceFeed(ss, "", presenter, nil)
@@ -762,80 +753,39 @@ func sessionWhen(ss SniffSession) string {
 	return strings.Join(parts, " · ")
 }
 
-// attendee is who asked, as the speaker gets it after the event: the
-// registration's details, the same as sponsors get.
-type attendee struct {
-	First    string `json:"fn,omitempty"`
-	Last     string `json:"ln,omitempty"`
-	Email    string `json:"e,omitempty"`
-	Title    string `json:"t,omitempty"`
-	Company  string `json:"c,omitempty"`
-	LinkedIn string `json:"li,omitempty"`
-}
-
-// attendeeOf is a matched asker's details (T&C 16.1(b)(ix): name, email,
-// job title, company, LinkedIn, the same as sponsors get).
-func (s *Server) attendeeOf(ss SniffSession, w *Who, guests map[string]luma.Guest) *attendee {
-	if w == nil {
-		return nil
-	}
-	a := &attendee{Title: w.Title, Company: w.Company, LinkedIn: w.LinkedIn}
-	a.First, a.Last, _ = strings.Cut(w.Name, " ")
-	if g, ok := guests[w.Guest]; ok && w.Guest != "" {
-		if g.FirstName != "" || g.LastName != "" {
-			a.First, a.Last = g.FirstName, g.LastName
-		}
-		a.Email = g.Email
-	}
-	return a
-}
-
-// guestsByID is the event's guest list by guest id.
-func (s *Server) guestsByID(eventID string) map[string]luma.Guest {
-	m := map[string]luma.Guest{}
-	for _, g := range guestsOf(s.host.EventGuests(eventID)) {
-		m[g.ID] = g
-	}
-	return m
-}
-
-// speakerQ is a question as the speaker's desktop page sees it: who asked
-// (the attendee the typed name matched), votes, the heart, answered live.
+// speakerQ is a question as the speaker's desktop page sees it: the name as
+// typed (never checked, never matched to a guest), votes, the heart, answered live.
 type speakerQ struct {
-	ID       string    `json:"id"`
-	Text     string    `json:"t"`
-	Name     string    `json:"n,omitempty"`
-	Who      *attendee `json:"who,omitempty"`
-	Votes    int       `json:"v"`
-	Hidden   bool      `json:"h,omitempty"`
-	Heart    bool      `json:"i,omitempty"`
-	Answered bool      `json:"a,omitempty"`
-	Stars    int       `json:"s,omitempty"`
-	Test     bool      `json:"x,omitempty"`
-	At       int64     `json:"at"`
+	ID       string `json:"id"`
+	Text     string `json:"t"`
+	Name     string `json:"n,omitempty"`
+	Votes    int    `json:"v"`
+	Hidden   bool   `json:"h,omitempty"`
+	Heart    bool   `json:"i,omitempty"`
+	Answered bool   `json:"a,omitempty"`
+	Stars    int    `json:"s,omitempty"`
+	Test     bool   `json:"x,omitempty"`
+	At       int64  `json:"at"`
 }
 
 type speakerR struct {
-	Stars   int       `json:"s"`
-	Comment string    `json:"c,omitempty"`
-	Name    string    `json:"n,omitempty"`
-	Who     *attendee `json:"who,omitempty"`
-	Test    bool      `json:"x,omitempty"`
-	At      int64     `json:"at"`
+	Stars   int    `json:"s"`
+	Comment string `json:"c,omitempty"`
+	Name    string `json:"n,omitempty"`
+	Test    bool   `json:"x,omitempty"`
+	At      int64  `json:"at"`
 }
 
 func (s *Server) speakerFeed(ss SniffSession) map[string]any {
 	now := s.now()
 	v := s.sniff.View(ss.Code, now)
-	guests := s.guestsByID(ss.EventID)
-	who := func(w *Who) *attendee { return s.attendeeOf(ss, w, guests) }
 	qs := []speakerQ{}
 	for _, q := range v.Questions {
-		qs = append(qs, speakerQ{ID: q.ID, Text: q.Text, Name: q.Name, Who: who(q.Who), Stars: q.Stars, Hidden: q.Hidden, Heart: q.Important, Answered: q.Answered, Test: q.Test, At: q.At.Unix()})
+		qs = append(qs, speakerQ{ID: q.ID, Text: q.Text, Name: q.Name, Stars: q.Stars, Hidden: q.Hidden, Heart: q.Important, Answered: q.Answered, Test: q.Test, At: q.At.Unix()})
 	}
 	rs := []speakerR{}
 	for _, x := range v.Ratings {
-		rs = append(rs, speakerR{Stars: x.Stars, Comment: x.Comment, Name: x.Name, Who: who(x.Who), Test: x.Test, At: x.At.Unix()})
+		rs = append(rs, speakerR{Stars: x.Stars, Comment: x.Comment, Name: x.Name, Test: x.Test, At: x.At.Unix()})
 	}
 	return map[string]any{"v": strconv.FormatInt(v.Version, 36), "phase": ss.Phase(now), "qs": qs, "rs": rs}
 }
@@ -941,8 +891,7 @@ func fileSafe(s string) string {
 }
 
 var sniffCSVHeader = []string{"Speaker(s)", "Session title", "Question", "Date asked", "Time asked (local)",
-	"Replied live?", "Attendee talk rating", "Hearted / Hidden", "Asked as",
-	"First name", "Last name", "Email", "Job title", "Company", "LinkedIn"}
+	"Replied live?", "Attendee talk rating", "Hearted / Hidden", "Asked as"}
 
 // ratingWords are the stars as the phone shows them.
 var ratingWords = []string{"", "OK", "Good", "Loved it"}
@@ -976,8 +925,8 @@ func yesNo(b bool) string {
 // schedule with breaks in them).
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
-// writeSniffCSV writes sessions' questions and ratings with who asked: the
-// sponsor-ready fields of the matched attendee, at any time. One row per
+// writeSniffCSV writes sessions' questions and ratings with the name as
+// typed, at any time. One row per
 // question, in the dashboard's order (hearted, the rest, replied live, the
 // hidden ones; oldest first within each), then one row per talk rating
 // (no question: just the rating).
@@ -987,21 +936,10 @@ func (s *Server) writeSniffCSV(sessions []SniffSession) ([]byte, error) {
 	cw := csv.NewWriter(&buf)
 	cw.Write(sniffCSVHeader)
 	now := s.now()
-	guests := map[string]map[string]luma.Guest{}
 	for _, ss := range sessions {
 		loc, err := time.LoadLocation(ss.EventTZ)
 		if err != nil || ss.EventTZ == "" {
 			loc = time.UTC
-		}
-		if guests[ss.EventID] == nil {
-			guests[ss.EventID] = s.guestsByID(ss.EventID)
-		}
-		who := func(w *Who) []string {
-			a := s.attendeeOf(ss, w, guests[ss.EventID])
-			if a == nil {
-				return []string{"", "", "", "", "", ""}
-			}
-			return []string{web.CSVSafe(a.First), web.CSVSafe(a.Last), web.CSVSafe(a.Email), web.CSVSafe(a.Title), web.CSVSafe(a.Company), a.LinkedIn}
 		}
 		asked := func(name string) string {
 			if name == "" {
@@ -1031,13 +969,13 @@ func (s *Server) writeSniffCSV(sessions []SniffSession) ([]byte, error) {
 		})
 		for _, q := range qs {
 			at := q.At.In(loc)
-			cw.Write(append([]string{spk, title, web.CSVSafe(q.Text), at.Format("2006-01-02"), at.Format("15:04"),
-				yesNo(q.Answered), ratingWord(q.Stars), pick(q), asked(q.Name)}, who(q.Who)...))
+			cw.Write([]string{spk, title, web.CSVSafe(q.Text), at.Format("2006-01-02"), at.Format("15:04"),
+				yesNo(q.Answered), ratingWord(q.Stars), pick(q), asked(q.Name)})
 		}
 		for _, x := range v.Ratings {
 			at := x.At.In(loc)
-			cw.Write(append([]string{spk, title, "", at.Format("2006-01-02"), at.Format("15:04"),
-				"", ratingWord(x.Stars), "", asked(x.Name)}, who(x.Who)...))
+			cw.Write([]string{spk, title, "", at.Format("2006-01-02"), at.Format("15:04"),
+				"", ratingWord(x.Stars), "", asked(x.Name)})
 		}
 	}
 	cw.Flush()

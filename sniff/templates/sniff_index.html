@@ -201,7 +201,7 @@
     </div>
     <div class="ev-acts">
         <a class="btn open" href="{{.Path}}">{{if .Sessions}}Open event page{{else}}Set up{{end}}</a>
-        {{if .Sessions}}<a class="btn ghost" href="/admin/sniff/{{.ID}}/feedback.csv" title="Every question and rating of this event, with who asked">Download all questions</a>{{end}}
+        {{if .Sessions}}<a class="btn ghost" href="/admin/sniff/{{.ID}}/feedback.csv" title="Every question and rating of this event, with the name as typed">Download all questions</a>{{end}}
     </div>
 </article>
 {{end}}

@@ -196,17 +196,6 @@ func talkURL(name, org, title string) string {
 	return u
 }
 
-// speakersOf splits "Ada Lovelace & Grace Hopper" into people.
-func speakersOf(who, org string) []Who {
-	var out []Who
-	for _, n := range sites.SplitNames(who) {
-		if n = strings.TrimSpace(n); n != "" {
-			out = append(out, Who{Name: n, Company: org, Title: "Speaker"})
-		}
-	}
-	return out
-}
-
 // readCSV reads a whole CSV file leniently (BOM, ragged rows, stray quotes).
 func readCSV(data []byte) [][]string {
 	r := csv.NewReader(bytes.NewReader(bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf})))

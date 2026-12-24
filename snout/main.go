@@ -229,7 +229,7 @@ func newServer(cfg Config) (*Server, error) {
 		mailSent: make(map[string][]time.Time),
 	}
 	// Sniff: its files stay in Snout's data dir, its admin pages behind
-	// Snout's login, and it runs on Snout's clock and guest lists.
+	// Snout's login, and it runs on Snout's clock.
 	srv.sniff, err = sniff.New(sniff.Config{
 		DataDir:    cfg.DataDir,
 		LumaAPIKey: cfg.LumaAPIKey,
@@ -237,7 +237,7 @@ func newServer(cfg Config) (*Server, error) {
 		PIN:        os.Getenv("SNIFF_PIN"),
 		Admin:      srv.requireAdmin,
 		Now:        func() time.Time { return srv.now() },
-	}, srv)
+	})
 	if err != nil {
 		return nil, fmt.Errorf("opening Sniff: %w", err)
 	}
@@ -379,10 +379,6 @@ func (s *Server) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 }
 
 func (s *Server) baseURL(r *http.Request) string { return web.BaseURL(s.cfg.PublicURL, r) }
-
-// EventGuests is the event's guest list for Sniff's name matching: the
-// same cached index the scanners use.
-func (s *Server) EventGuests(eventID string) sniff.GuestList { return s.guests.Index(eventID) }
 
 type sponsorRow struct {
 	Sponsor
@@ -1678,7 +1674,7 @@ func (s *Server) handleJSQR(w http.ResponseWriter, r *http.Request) {
 	w.Write(jsQR)
 }
 
-func (s *Server) routes() *http.ServeMux {
+func (s *Server) routes() http.Handler {
 	mux := http.NewServeMux()
 	// Every app lives at scan.sreday.com/<app>: /snout, /snug, /sniff,
 	// /snoop. The old homes (/admin, /badger, /snoop/admin) redirect; the
@@ -1772,7 +1768,7 @@ Disallow: /
 	mux.HandleFunc("GET /assets/badger-favicon.png", pngHandler(badgerFavicon))
 	mux.HandleFunc("GET /assets/badger-logo-word.webp", assetHandler("image/webp", badgerLogoWord))
 	mux.HandleFunc("GET /assets/head/{file...}", handleHeadAsset)
-	return mux
+	return web.OwnPages(mux) // every tool above: a signed-in change must come from Badger's own pages
 }
 
 func main() {
