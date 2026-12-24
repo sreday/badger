@@ -8,12 +8,12 @@ import (
 
 func TestRowLine(t *testing.T) {
 	for in, want := range map[string]string{
-		"Aleksandra and Raymond":                         "Aleksandra <> Raymond",
-		"Rod and Kyndryl":                                "Rod <> Kyndryl",
-		"Aleksandra (SREday) and Raymond Smith, Kyndryl": "Aleksandra <> Raymond",
-		"Anna & the venue":                               "Anna <> venue",
-		"Miko, Anna and Jo":                              "Miko <> Anna",
-		"":                                               "",
+		"Aleksandra and Raymond":                        "Aleksandra <> Raymond",
+		"Rod and Globex":                                "Rod <> Globex",
+		"Aleksandra (SREday) and Raymond Jones, Globex": "Aleksandra <> Raymond",
+		"Anna & the venue":                              "Anna <> venue",
+		"Miko, Anna and Jo":                             "Miko <> Anna",
+		"":                                              "",
 	} {
 		if got := betweenShort(in); got != want {
 			t.Errorf("betweenShort(%q) = %q, want %q", in, got, want)

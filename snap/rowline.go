@@ -21,7 +21,7 @@ func confName(event string) string {
 	return strings.Join(strings.Fields(pecName.ReplaceAllString(event, "PEC")), " ")
 }
 
-// betweenShort turns "Aleksandra (SREday) and Raymond Smith at Kyndryl" into
+// betweenShort turns "Aleksandra (SREday) and Raymond Jones at Globex" into
 // "Aleksandra <> Raymond".
 func betweenShort(s string) string {
 	var names []string

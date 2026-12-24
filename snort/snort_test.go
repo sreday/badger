@@ -729,3 +729,26 @@ func TestLineupFileSkipsNamelessRows(t *testing.T) {
 		t.Fatalf("n=%d err=%v file=%q", n, err, got)
 	}
 }
+
+// A row with the status noshow stays in the sheet: who did not turn up is
+// not kept in the website's repo.
+func TestLineupFileSkipsNoShowRows(t *testing.T) {
+	for _, status := range []string{"noshow", "No show", " no-show (told us on the day)"} {
+		gone := sheetRow("Sam Example", "Gone", "B")
+		gone[1] = status
+		got, n, err := lineupFile(siteHeader, sheetHeader(), [][]string{gone, sheetRow("Jane Example", "T", "A")})
+		if err != nil || n != 1 || strings.Contains(string(got), "Sam Example") || !strings.Contains(string(got), "Jane Example") {
+			t.Fatalf("status %q: n=%d err=%v file=%q", status, n, err, got)
+		}
+	}
+	show := sheetRow("Showcase Sam", "T", "A")
+	show[1] = "showcase"
+	if _, n, err := lineupFile(siteHeader, sheetHeader(), [][]string{show}); err != nil || n != 1 {
+		t.Fatalf("a status that only contains the word must stay: n=%d err=%v", n, err)
+	}
+	only := sheetRow("Sam Example", "Gone", "B")
+	only[1] = "noshow"
+	if _, _, err := lineupFile(siteHeader, sheetHeader(), [][]string{only}); err != errEmpty {
+		t.Fatalf("only no-show rows: want errEmpty, got %v", err)
+	}
+}

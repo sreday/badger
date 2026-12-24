@@ -79,6 +79,8 @@ var (
 	// A phone number: a + and at least nine digits, maybe split by spaces,
 	// dots, dashes or brackets. Years and counts in abstracts don't start with +.
 	phoneRe = regexp.MustCompile(`\+\s?\(?\d[\d\s().\-]{7,}\d`)
+	// The status of a speaker who did not turn up: noshow, "no show", "no-show".
+	noShowRe = regexp.MustCompile(`(?i)^\s*no[\s_-]*show\b`)
 )
 
 // lineupFile turns the feed's cells into the site's file, or refuses.
@@ -101,16 +103,22 @@ func lineupFile(want, header []string, rows [][]string) ([]byte, int, error) {
 	// A row without a name is a slot kept in the sheet (a keynote to come):
 	// on the site it would build a talk page named ".html", which made an
 	// event's page download instead of opening (2026-12-02).
-	nc := -1
+	// A row with the status noshow stays in the sheet too: who did not turn up
+	// is not kept in the website's repo (2026-12-23). The site hides such a
+	// row anyway.
+	nc, sc := -1, -1
 	for i, h := range want {
-		if h == "name" {
+		switch h {
+		case "name":
 			nc = i
+		case "status":
+			sc = i
 		}
 	}
 	var keep [][]string
 	for _, r := range rows {
 		r = fit(r, len(want))
-		if blank(r) || nc >= 0 && strings.TrimSpace(r[nc]) == "" {
+		if blank(r) || nc >= 0 && strings.TrimSpace(r[nc]) == "" || sc >= 0 && noShowRe.MatchString(r[sc]) {
 			continue
 		}
 		keep = append(keep, r)

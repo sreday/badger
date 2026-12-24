@@ -883,8 +883,8 @@ func TeamNotes(sp *Sponsor, leads []Lead, ix *GuestIndex, domain string) map[str
 
 // WriteCSV writes a sponsor's leads, oldest conversation first. The
 // scanners' names and emails come from the sponsor's registrants (domain
-// is the sponsor's website domain, or ""): "Peter" is Peter Marshall when
-// he's the only registered Peter from the sponsor. With full set it adds
+// is the sponsor's website domain, or ""): "Sam" is Sam Rivers when
+// he's the only registered Sam from the sponsor. With full set it adds
 // the lead's email and phone and one column per other registration
 // question.
 func WriteCSV(w io.Writer, sp *Sponsor, leads []Lead, ix *GuestIndex, domain string, full bool) error {

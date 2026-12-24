@@ -193,8 +193,8 @@ type Rater struct {
 // FindRater matches a phone's "Scanning as" name to the event's
 // registrants from the same sponsor: their company is the sponsor's name,
 // or their email is on the sponsor's domain, and their first name (or full
-// name, when the phone has one) matches. Peter on the Imply phone at an
-// event where Peter Marshall from Imply registered is Peter Marshall.
+// name, when the phone has one) matches. Sam on the Acme phone at an
+// event where Sam Rivers from Acme registered is Sam Rivers.
 func FindRater(by, sponsor, domain string, guests []luma.Guest) Rater {
 	want := normName(by)
 	if want == "" || want == normName(noName) || want == "dashboard" || want == "team" {
