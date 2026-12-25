@@ -145,8 +145,9 @@
         .top .brand img { height: 44px; }
         .top .brand .bn { font-size: 1.6rem; }
         .top .brand .by { font-size: .68rem; }
-        .seg.big { grid-column: auto; grid-template-columns: auto auto auto; width: 100%; margin: 0; padding: 4px; border-radius: 18px; }
-        .seg.big a { display: flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 6px; border-radius: 14px; font-size: 1rem; }
+        .seg.big { grid-column: auto; grid-template-columns: repeat(4, auto); width: 100%; margin: 0; padding: 4px; border-radius: 18px; }
+        .seg.big a { display: flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 4px; border-radius: 14px; font-size: 1rem; }
+        @media (max-width: 400px) { .seg.big a { font-size: .9rem; } }
         .seg.big .navlong { display: none; }
         .seg.big .navshort { display: inline; }
         .seg.big .slide { top: 4px; bottom: 4px; border-radius: 14px; }

@@ -10,7 +10,8 @@
     .why { margin-top: 12px; padding: 12px 16px; border-radius: 14px; background: #fef3c7; color: #92400e; font-weight: 700; font-size: .86rem; }
     .bar { position: sticky; top: 74px; z-index: 10; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 20px; margin-bottom: 14px; }
     .bar b { font-size: 1.15rem; font-weight: 800; }
-    .talk { display: grid; grid-template-columns: 30px 64px minmax(0, 1fr) auto; gap: 16px; align-items: start; padding: 16px 20px; margin-bottom: 10px; border-radius: 18px; cursor: pointer; }
+    .talk { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 16px; align-items: start; padding: 16px 20px; margin-bottom: 10px; border-radius: 18px; }
+    .pick { display: flex; align-items: flex-start; gap: 16px; cursor: pointer; }
     .talk.on { background: linear-gradient(140deg, rgba(230,214,248,.85), rgba(255,255,255,.6)); }
     .talk input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent); cursor: pointer; margin-top: 2px; }
     .score { font-size: 1.35rem; font-weight: 800; line-height: 1.2; }
@@ -28,9 +29,11 @@
     .unlock { display: flex; gap: 10px; max-width: 420px; margin-top: 14px; }
     @media (max-width: 700px) {
         .bar { top: 66px; padding: 12px 14px; }
-        .talk { grid-template-columns: 28px minmax(0, 1fr) auto; gap: 10px 12px; padding: 14px; }
+        .talk { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 8px 14px 14px; }
+        .pick, .key { min-height: 44px; align-items: center; }
+        .pick input[type=checkbox] { margin-top: 0; }
         .talk .body { grid-column: 1 / -1; grid-row: 2; }
-        .key { min-height: 44px; grid-column: 3; grid-row: 1; }
+        
         .t { font-size: .98rem; } .r, .w { font-size: .88rem; }
         summary { min-height: 44px; display: flex; align-items: center; }
     }
@@ -56,16 +59,16 @@
     <div class="bar glass"><span><b id="count">{{.Picked}}</b> selected</span></div>
     {{$e := .Event.EventID}}
     {{range .Rows}}
-    <label class="talk glass{{if .Picked}} on{{end}}" data-key="{{.Key}}">
-        <input type="checkbox" data-what="picked" aria-label="Select {{.Names}}"{{if .Picked}} checked{{end}}>
-        <span class="score">{{if .Score}}{{.Score}}{{else}}<small>scoring</small>{{end}}</span>
+    <div class="talk glass{{if .Picked}} on{{end}}" data-key="{{.Key}}">
+        <label class="pick"><input type="checkbox" data-what="picked" aria-label="Select {{.Names}}"{{if .Picked}} checked{{end}}>
+        <span class="score">{{if .Score}}{{.Score}}{{else}}<small>scoring</small>{{end}}</span></label>
         <div class="body"><div class="t">{{.Title}}</div>
             <div class="w">{{.Names}}{{with .Roles}} · {{.}}{{end}}</div>
             {{with .Reason}}<div class="r">{{.}}</div>{{end}}
             {{if or .Tags .AI .NoPhoto}}<div class="tags">{{range .Tags}}<span class="tag">{{.}}</span>{{end}}{{if .AI}}<span class="tag">AI-written text</span>{{end}}{{if .NoPhoto}}<span class="tag">no photo</span>{{end}}</div>{{end}}
             <details><summary>Abstract</summary><p>{{.Abstract}}</p></details></div>
-        <span class="key"><input type="checkbox" data-what="keynote" aria-label="Keynote: {{.Names}}"{{if .Keynote}} checked{{end}}>Keynote</span>
-    </label>
+        <label class="key"><input type="checkbox" data-what="keynote" aria-label="Keynote: {{.Names}}"{{if .Keynote}} checked{{end}}>Keynote</label>
+    </div>
     {{end}}{{end}}
 {{end}}
 </main>
