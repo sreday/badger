@@ -20,3 +20,13 @@ Three users: Ultra, SREday, Filmforum. Badger's shared admin password opens noth
 - Asked again after five minutes away, after half a day at most, and after a server restart. Adding or removing a phone needs a check made in the last two minutes; jobs that send or change real data will use the same `just()`.
 - Another phone: an Ultra phone makes a code for it (Phones, Add a phone), good once, for ten minutes. A stranger has nothing to ask or to ring. All phones lost: a new code from the computer.
 - Stored in `DATA_DIR/snuffle/auth.json`: cookies and codes as hashes, passkeys as public keys. `store` is an interface, ready to move to a database.
+
+## The voice (`voice.go`, `app/voice.js`)
+
+As little waiting as possible. Each phrase comes from the first place that has it:
+
+1. **The base:** `voice/phrases.json`, 36 phrases in both voices, on the phone after opening. More: add a list, make one long take per voice with pauses of over a second, `voice/cut.py <folder>`.
+2. **Kept:** every new phrase is saved on the phone (the last 600) and costs nothing the next time. Whole short phrases, not words: glued words sound chopped.
+3. **New:** the phone talks to ElevenLabs directly and plays while the rest is still being made. The server only hands an open phone a one-time pass, so the words never reach it and the key never leaves it. `warm()` opens the line early, for when the button goes down.
+
+`say()` gets no names or contact details; whoever calls it leaves them for the screen. Without a key the base still speaks and new phrases stay silent. The key: copy it, then `tools/snuffle-voice-key.sh` (clipboard to server, never printed, no restart). `SNUFFLE_VOICE_URL` points tests elsewhere.

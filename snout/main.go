@@ -307,7 +307,7 @@ func newServer(cfg Config) (*Server, error) {
 		return nil, fmt.Errorf("starting Snort: %w", err)
 	}
 	// Snuffle: its own lock (one-time code, Face ID); the shared login opens nothing there.
-	if srv.snuffle, err = snuffle.New(snuffle.Config{Base: "/snuffle", DataDir: cfg.DataDir, PublicURL: cfg.PublicURL}); err != nil {
+	if srv.snuffle, err = snuffle.New(snuffle.Config{Base: "/snuffle", DataDir: cfg.DataDir, PublicURL: cfg.PublicURL, VoiceURL: os.Getenv("SNUFFLE_VOICE_URL")}); err != nil {
 		return nil, fmt.Errorf("starting Snuffle: %w", err)
 	}
 	srv.snap.SetLineups(srv.snort)                           // Snap's fixes reach the websites through Snort's push

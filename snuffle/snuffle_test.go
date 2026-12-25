@@ -321,7 +321,7 @@ func TestOnlyOurPagePosts(t *testing.T) {
 func TestPageAndDamage(t *testing.T) {
 	r := newRig(t)
 	p := r.phone()
-	for _, f := range []string{"", "a/app.js", "a/app.css", "a/head.js", "a/three.module.min.js", "a/app.webmanifest"} {
+	for _, f := range []string{"", "a/app.js", "a/app.css", "a/head.js", "a/voice.js", "a/voice-f.json", "a/voice-m.json", "a/three.module.min.js", "a/app.webmanifest"} {
 		if code, b := p.raw("GET", f, ""); code != 200 || len(b) == 0 {
 			t.Errorf("%q: %d", f, code)
 		}
@@ -332,5 +332,64 @@ func TestPageAndDamage(t *testing.T) {
 	os.WriteFile(filepath.Join(r.dir, "snuffle", "auth.json"), []byte("{"), 0o600)
 	if _, err := New(Config{DataDir: r.dir}); err == nil {
 		t.Error("a damaged file came up as an empty one")
+	}
+}
+
+func TestVoicePass(t *testing.T) {
+	r := newRig(t)
+	asked := 0
+	eleven := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		asked++
+		if q.Header.Get("xi-api-key") != "secret-key" || q.URL.Path != "/v1/single-use-token/tts_websocket" {
+			w.WriteHeader(401)
+			return
+		}
+		io.WriteString(w, `{"token":"one-time"}`)
+	}))
+	defer eleven.Close()
+	r.s.cfg.VoiceURL = eleven.URL
+	p := r.boss()
+	if code, _ := p.raw("POST", "api/voice", "{}"); code != 503 {
+		t.Errorf("without a key: %d", code)
+	}
+	os.WriteFile(filepath.Join(r.dir, "snuffle", "voice.key"), []byte("secret-key\n"), 0o600)
+	code, b := p.raw("POST", "api/voice", "{}")
+	if code != 200 || !strings.Contains(string(b), "one-time") || strings.Contains(string(b), "secret-key") {
+		t.Errorf("%d %s", code, b)
+	}
+	p.step("in")
+	n := asked
+	p.post(200, "lock", "{}")
+	p.post(403, "voice", "{}")
+	r.phone().post(403, "voice", "{}")
+	if asked != n {
+		t.Error("a closed phone reached the voice service")
+	}
+}
+
+func TestPhrasesMatch(t *testing.T) {
+	var lists [][]string
+	b, _ := os.ReadFile("voice/phrases.json")
+	if err := json.Unmarshal(b, &lists); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []string{"f", "m"} {
+		var pack map[string][]byte
+		b, _ := os.ReadFile("voice/" + v + ".json")
+		if err := json.Unmarshal(b, &pack); err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, l := range lists {
+			for _, p := range l {
+				n++
+				if len(pack[p]) < 2000 {
+					t.Errorf("%s: no sound for %q", v, p)
+				}
+			}
+		}
+		if n != len(pack) {
+			t.Errorf("%s: %d phrases, %d sounds", v, n, len(pack))
+		}
 	}
 }

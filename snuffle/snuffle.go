@@ -50,13 +50,14 @@ const (
 	cookie   = "snuffle"
 )
 
-//go:embed app face/head.js face/logo.json face/three.module.min.js
+//go:embed app face/head.js face/logo.json face/three.module.min.js voice/f.json voice/m.json
 var content embed.FS
 
 type Config struct {
 	Base      string // "/snuffle"
 	DataDir   string
 	PublicURL string
+	VoiceURL  string // ElevenLabs; the tests point it elsewhere
 	Now       func() time.Time
 }
 
@@ -84,6 +85,9 @@ type Server struct {
 func New(cfg Config) (*Server, error) {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
+	}
+	if cfg.VoiceURL == "" {
+		cfg.VoiceURL = elevenLabs
 	}
 	if cfg.PublicURL == "" {
 		cfg.PublicURL = "http://localhost:8080"
@@ -116,6 +120,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/state", s.locked(s.state))
 	mux.HandleFunc("POST /api/setup", s.locked(s.setup))
 	mux.HandleFunc("POST /api/code", s.locked(s.makeCode))
+	mux.HandleFunc("POST /api/voice", s.voicePass)
 	mux.HandleFunc("POST /api/lock", s.locked(s.lock))
 	mux.HandleFunc("POST /api/face/add", s.locked(s.addStart))
 	mux.HandleFunc("POST /api/face/add/done", s.locked(s.addDone))
@@ -140,7 +145,8 @@ func loadAssets() (map[string]asset, error) {
 	head := bytes.Replace(read("face/head.js"), []byte("/*LOGO*/null"), read("face/logo.json"), 1)
 	head = bytes.Replace(head, []byte("from 'three'"), []byte("from './three.module.min.js'"), 1)
 	all := map[string][]byte{
-		"index.html": read("app/index.html"), "app.css": read("app/app.css"), "app.js": read("app/app.js"),
+		"index.html": read("app/index.html"), "app.css": read("app/app.css"), "app.js": read("app/app.js"), "voice.js": read("app/voice.js"),
+		"voice-f.json": read("voice/f.json"), "voice-m.json": read("voice/m.json"),
 		"app.webmanifest": read("app/app.webmanifest"), "head.js": head, "three.module.min.js": read("face/three.module.min.js"),
 	}
 	for name, raw := range all {
@@ -186,7 +192,7 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request, name string) {
 }
 
 func (s *Server) page(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' "+voiceSocket(s.cfg.VoiceURL)+"; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 	s.send(w, r, "index.html")
 }
 
