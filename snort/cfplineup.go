@@ -79,7 +79,7 @@ type lineupTalk struct {
 	AI       bool      `json:"ai,omitempty"`
 	Keywords []string  `json:"keywords,omitempty"`
 	Given    bool      `json:"given,omitempty"` // already delivered at an earlier Conf42
-	Earlier  []earlier `json:"earlier,omitempty"`
+	Earlier  []earlier `json:"earlier"`
 	Tags     []string  `json:"tags,omitempty"`
 	Out      time.Time `json:"out,omitempty"` // handed to the routine then
 
