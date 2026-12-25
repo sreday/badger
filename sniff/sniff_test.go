@@ -147,7 +147,7 @@ func newSniffTest(t *testing.T) *sniffTest {
 	// The tests' default client is a speaker phone that has the PIN.
 	jar, _ := cookiejar.New(nil)
 	u, _ := url.Parse(st.ts.URL)
-	jar.SetCookies(u, []*http.Cookie{{Name: sniffCookie, Value: sniffCookieValue(), Path: "/"}})
+	jar.SetCookies(u, []*http.Cookie{{Name: sniffCookie, Value: sniffCookieValue(sniffPIN), Path: "/"}})
 	old := http.DefaultClient.Jar
 	http.DefaultClient.Jar = jar
 	t.Cleanup(func() { http.DefaultClient.Jar = old })
@@ -958,10 +958,10 @@ func TestSniffNiceLinks(t *testing.T) {
 	if err != nil || r.StatusCode != http.StatusSeeOther || r.Header.Get("Location") != nice {
 		t.Errorf("PIN: %v %v", r, err)
 	}
-	if resp := get(nice, false, sniffCookieValue()); resp.StatusCode != 200 {
+	if resp := get(nice, false, sniffCookieValue(sniffPIN)); resp.StatusCode != 200 {
 		t.Errorf("speaker page by name: %d", resp.StatusCode)
 	}
-	if resp := get("/sniff/"+sec+"/nobody", false, sniffCookieValue()); resp.StatusCode != 404 {
+	if resp := get("/sniff/"+sec+"/nobody", false, sniffCookieValue(sniffPIN)); resp.StatusCode != 404 {
 		t.Errorf("unknown name: %d", resp.StatusCode)
 	}
 	// The old token link moves to the name link.

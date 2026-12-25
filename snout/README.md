@@ -60,6 +60,8 @@ Scans are saved on the phone first and sent when there's signal.
 | `FULL_ANSWERS` | off | `1` adds the phone number and every other registration answer to the lead card and CSV. Covered by the T&C since 2026-10-26 |
 | `SNOUT_STABLE_PINS` | (none) | `name:PIN,name:PIN`: sponsors whose PIN is the same on every event. Set on the server only |
 | `SNOUT_RETIRED_PINS` | (none) | `PIN,PIN`: numbers that are never given out again |
+| `SNIFF_PIN` | made on first start | The speakers' PIN for Sniff, 4 digits. Set on the server only |
+| `SNIFF_PIN_OLD` | (none) | The PIN before it. It opens only the events listed in `oldPINEvents` (`sniff/sniff.go`), whose speakers already had it by email. Remove it when they are over |
 | `STATUS_PUSH_KEY` | off | The key the site builds send with `PUT /status/push/<brand>`: the sites' organiser pages are kept here, behind the admin sign-in, at `/status/<brand>` |
 | `SMTP_USER`, `SMTP_PASSWORD` | (off) | Gmail account + app password for "Email CSV"; the button is hidden without them |
 | `SMTP_ADDR` | `smtp.gmail.com:587` | SMTP server |

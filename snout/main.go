@@ -235,6 +235,7 @@ func newServer(cfg Config) (*Server, error) {
 		LumaAPIKey: cfg.LumaAPIKey,
 		PublicURL:  cfg.PublicURL,
 		PIN:        os.Getenv("SNIFF_PIN"),
+		OldPIN:     os.Getenv("SNIFF_PIN_OLD"),
 		Admin:      srv.requireAdmin,
 		Now:        func() time.Time { return srv.now() },
 	})

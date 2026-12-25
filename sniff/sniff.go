@@ -51,6 +51,30 @@ import (
 // PIN on its first start and keeps it in its data folder (loadPIN).
 var sniffPIN string
 
+// sniffOldPIN is the speakers' PIN from before December 24 2026 (Snout's
+// SNIFF_PIN_OLD; empty: none). It opens only the events whose speakers
+// already had it in their onboarding email.
+var sniffOldPIN string
+
+// oldPINEvents are those events, by their readable name (eventSlug).
+var oldPINEvents = map[string]bool{
+	"sreday-warsaw-2027-q1":      true,
+	"sreday-nyc-2027-q1":         true,
+	"sreday-london-2027-q1":      true,
+	"platformday-london-2027-q2": true,
+	"sreday-katowice-2027-q2":    true,
+}
+
+// pinsFor are the PINs that open a session: the speakers' PIN, and the old
+// one at the events that still take it.
+func pinsFor(ss SniffSession) []string {
+	pins := []string{sniffPIN}
+	if sniffOldPIN != "" && oldPINEvents[eventSlug(ss.EventName)] {
+		pins = append(pins, sniffOldPIN)
+	}
+	return pins
+}
+
 // loadPIN: the configured PIN, else the one kept in DataDir/sniff_pin, made
 // on first start.
 func loadPIN(cfg Config) (string, error) {
@@ -480,7 +504,7 @@ func (s *Server) handleSniffFeed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(s.audienceFeed(ss, r.URL.Query().Get("k"), r.URL.Query().Get("p") != "" && hasSpeakerPIN(r), myIDs(r)))
+	json.NewEncoder(w).Encode(s.audienceFeed(ss, r.URL.Query().Get("k"), r.URL.Query().Get("p") != "" && hasSpeakerPIN(r, ss), myIDs(r)))
 }
 
 func (s *Server) handleSniffAudience(w http.ResponseWriter, r *http.Request) {
@@ -507,7 +531,7 @@ func (s *Server) handleSniffAudience(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := s.now()
-	presenter := hasSpeakerPIN(r)
+	presenter := hasSpeakerPIN(r, ss)
 	init := s.audienceFeed(ss, "", presenter, nil)
 	s.render(w, "sniff_ask.html", map[string]any{
 		"S":         ss,
@@ -534,11 +558,10 @@ func (s *Server) handleSniffPin(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if strings.TrimSpace(r.FormValue("pin")) != sniffPIN {
+	if !enterSpeakerPIN(w, r, ss) {
 		http.Redirect(w, r, "/q/"+ss.Code+"?pin="+url.QueryEscape("That's not the speakers' PIN.")+"#presenter", http.StatusSeeOther)
 		return
 	}
-	setSpeakerPIN(w, r)
 	http.Redirect(w, r, "/q/"+ss.Code, http.StatusSeeOther)
 }
 
@@ -548,13 +571,13 @@ func (s *Server) handleSniffPin(w http.ResponseWriter, r *http.Request) {
 var presenterMods = map[string]bool{"important": true, "unimportant": true, "hide": true, "show": true, "answered": true, "unanswered": true}
 
 func (s *Server) handleSniffPresenterMod(w http.ResponseWriter, r *http.Request) {
-	if !hasSpeakerPIN(r) {
-		http.Error(w, "Enter the speakers' PIN first", http.StatusForbidden)
-		return
-	}
 	ss, ok := s.sniff.Session(r.PathValue("code"))
 	if !ok {
 		http.NotFound(w, r)
+		return
+	}
+	if !hasSpeakerPIN(r, ss) {
+		http.Error(w, "Enter the speakers' PIN first", http.StatusForbidden)
 		return
 	}
 	var in struct{ Q, Mod string }
@@ -579,23 +602,49 @@ func conferenceName(eventName string) string {
 
 // The speaker's page asks for the PIN once per phone: entering it (there
 // or under "I'm the speaker") leaves a cookie that opens every speaker's
-// page for a year. Its value follows the PIN, so a new PIN asks again.
+// page for a year. Its value follows the PIN, so a new PIN asks again, and
+// the old PIN's cookie opens only the events the old PIN opens.
 const sniffCookie = "sniff_speaker"
 
-func sniffCookieValue() string {
-	h := sha256.Sum256([]byte("sniff-speaker:" + sniffPIN))
+func sniffCookieValue(pin string) string {
+	h := sha256.Sum256([]byte("sniff-speaker:" + pin))
 	return hex.EncodeToString(h[:12])
 }
 
-func hasSpeakerPIN(r *http.Request) bool {
-	c, err := r.Cookie(sniffCookie)
-	return err == nil && c.Value == sniffCookieValue()
+// speakerPIN is the PIN this browser signed in to the session with; "" when
+// it has not, or with one that does not open this session.
+func speakerPIN(r *http.Request, ss SniffSession) string {
+	if c, err := r.Cookie(sniffCookie); err == nil {
+		for _, pin := range pinsFor(ss) {
+			if c.Value == sniffCookieValue(pin) {
+				return pin
+			}
+		}
+	}
+	return ""
 }
 
-func setSpeakerPIN(w http.ResponseWriter, r *http.Request) {
+func hasSpeakerPIN(r *http.Request, ss SniffSession) bool { return speakerPIN(r, ss) != "" }
+
+// enterSpeakerPIN checks the PIN typed for a session and leaves its cookie.
+// The old PIN never replaces the cookie of the current one, which opens more.
+func enterSpeakerPIN(w http.ResponseWriter, r *http.Request, ss SniffSession) bool {
+	typed := strings.TrimSpace(r.FormValue("pin"))
+	for _, pin := range pinsFor(ss) {
+		if typed == pin {
+			if speakerPIN(r, ss) != sniffPIN {
+				setSpeakerPIN(w, r, pin)
+			}
+			return true
+		}
+	}
+	return false
+}
+
+func setSpeakerPIN(w http.ResponseWriter, r *http.Request, pin string) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     sniffCookie,
-		Value:    sniffCookieValue(),
+		Value:    sniffCookieValue(pin),
 		Path:     "/",
 		MaxAge:   60 * 60 * 24 * 365,
 		HttpOnly: true,
@@ -618,7 +667,7 @@ func (s *Server) sniffByToken(w http.ResponseWriter, r *http.Request) (SniffSess
 // speakerPINGate lets the request through once the PIN is in. Without it
 // the page itself asks for the PIN and anything else is refused.
 func (s *Server) speakerPINGate(w http.ResponseWriter, r *http.Request, ss SniffSession, page bool) (SniffSession, bool) {
-	if !hasSpeakerPIN(r) {
+	if !hasSpeakerPIN(r, ss) {
 		if page {
 			w.WriteHeader(http.StatusUnauthorized)
 			s.render(w, "sniff_pin.html", map[string]any{"S": ss, "Brand": event.Brand(ss.EventName), "Conf": conferenceName(ss.EventName),
@@ -639,11 +688,10 @@ func (s *Server) handleSniffSpeakerPin(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if strings.TrimSpace(r.FormValue("pin")) != sniffPIN {
+	if !enterSpeakerPIN(w, r, ss) {
 		http.Redirect(w, r, s.speakerPath(ss)+"?pin="+url.QueryEscape("That's not the speakers' PIN. The organisers have it."), http.StatusSeeOther)
 		return
 	}
-	setSpeakerPIN(w, r)
 	http.Redirect(w, r, s.speakerPath(ss), http.StatusSeeOther)
 }
 
@@ -732,7 +780,7 @@ func (s *Server) renderSpeaker(w http.ResponseWriter, r *http.Request, ss SniffS
 		"Init":  s.speakerFeed(ss),
 		"Back":  back,
 		"Dash":  s.speakerPath(ss),
-		"PIN":   sniffPIN,
+		"PIN":   speakerPIN(r, ss), // the one they were given
 		"Test":  ss.Phase(now) == event.PhaseTest,
 	})
 }

@@ -11,6 +11,7 @@ import (
 	"log"
 	"net/http"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/sreday/badger/event"
@@ -28,6 +29,7 @@ type Config struct {
 	LumaAPIKey string
 	PublicURL  string // e.g. https://scan.sreday.com; empty: the request's host
 	PIN        string // the speakers' PIN (Snout's SNIFF_PIN); empty: Sniff makes one and keeps it in DataDir/sniff_pin
+	OldPIN     string // the PIN before it (Snout's SNIFF_PIN_OLD), only for oldPINEvents; empty: none
 
 	// Admin guards the organizers' pages (/sniff, /admin/sniff/...):
 	// Snout's admin login.
@@ -54,7 +56,7 @@ func New(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the speakers' PIN: %w", err)
 	}
-	sniffPIN = pin
+	sniffPIN, sniffOldPIN = pin, strings.TrimSpace(cfg.OldPIN)
 	pages := []string{"sniff_ask.html", "sniff_speaker.html", "sniff_admin.html", "sniff_event.html", "sniff_index.html", "sniff_pin.html"}
 	funcs := template.FuncMap{"tool": ui.Tool}
 	tmpls := make(map[string]*template.Template, len(pages))
