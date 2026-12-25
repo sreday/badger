@@ -1059,7 +1059,7 @@ func TestLinkStripAndTimeSensitive(t *testing.T) {
 		return call(t, h, "POST", "/admin/"+action, f, admin)
 	}
 	// Outreach lands time-sensitive: 10:00 in Campinas, in the worker's own time.
-	do("place", "mission", "ip-heroes", "event", campinas.ID, "day", "2", "start", "0")
+	do("place", "mission", "ip-onboard", "event", campinas.ID, "day", "2", "start", "0")
 	w := s.st.week("anya", "2026-W47")
 	a := w.Tasks[0]
 	if !a.TimeOn || a.TimeAt != 10*60 || a.TimeZone != "America/Sao_Paulo" || a.TimePlace != "Campinas" {
@@ -1069,10 +1069,16 @@ func TestLinkStripAndTimeSensitive(t *testing.T) {
 	if got := localClock(a, time.Date(2026, 11, 18, 0, 0, 0, 0, time.UTC), s.personTZ(p)); got != "13:00" {
 		t.Fatalf("10:00 in Campinas on the worker's clock: %s", got)
 	}
+	// A parked mission cannot be placed.
+	for _, id := range []string{"ip-heroes", "ip-approve-heroes"} {
+		if _, ok := s.mission(id); ok {
+			t.Fatalf("%s is parked but still offered", id)
+		}
+	}
 	// A task with no best hour is not; one sent by mail is, mid-morning.
-	do("place", "mission", "ip-approve-heroes", "event", campinas.ID, "day", "4", "start", "0")
+	do("place", "mission", "ip-cards", "event", campinas.ID, "day", "4", "start", "0")
 	if c := w.Tasks[1]; c.TimeOn {
-		t.Fatalf("approving guests has no best hour: %+v", c)
+		t.Fatalf("making cards has no best hour: %+v", c)
 	}
 	do("place", "mission", "ip-teasers", "event", campinas.ID, "day", "3", "start", "0")
 	b := w.Tasks[1]

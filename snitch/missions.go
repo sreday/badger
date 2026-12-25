@@ -29,6 +29,9 @@ type Mission struct {
 	// Short is the gist for the pill and the shelf ("LinkedIn follow
 	// invites"); Name stays the whole sentence, for the worker's page.
 	Short string
+	// Parked: kept, but not offered on the board or to the planner
+	// (Community Heroes, since December 25 2026).
+	Parked bool
 	// Where the work happens (Company LinkedIn, Luma, Email): the note
 	// tab's default, editable per mission on the board.
 	Where string
@@ -77,12 +80,12 @@ var catalogue = []Mission{
 	{ID: "ip-teasers", Reach: reachEarly, Short: "Speaker promo emails", Where: "Email", Name: "Share teasers with speakers", Set: "inperson", From: -21, To: -14, Links: []string{"teasers"},
 		How: "Send each speaker their card from the teasers page with a ready-to-post text, and ask them to post it. Schedule it for a Monday morning in the event's city, about three weeks before."},
 	{ID: "ip-speaker-posts", Reach: reachPost, Short: "Speaker posts", Where: "Company LinkedIn", Per30: 3, Unit: "posts", Name: "Separate post for each speaker", Set: "inperson", From: -28, To: 0, Repeat: "daily", Links: []string{"thumbs", "event"}, How: howSpeaker},
-	{ID: "ip-heroes", Short: "Chase Heroes", Where: "Email", Reach: reachMorning, Name: "Chase sleeping Community Heroes", Set: "inperson", From: -28, To: 0, Repeat: "weekly", Links: []string{"status", "communityhero"},
+	{ID: "ip-heroes", Parked: true, Short: "Chase Heroes", Where: "Email", Reach: reachMorning, Name: "Chase sleeping Community Heroes", Set: "inperson", From: -28, To: 0, Repeat: "weekly", Links: []string{"status", "communityhero"},
 		How: "On the status page's Heroes tab: anyone with no form a day after their Luma email needs a nudge."},
 	{ID: "ip-next-week", Reach: reachPost, Short: "\"Next week\" post", Where: "Company LinkedIn", Name: "\"Next week\" post", Set: "inperson", From: -9, To: -5, Links: []string{"event"}, How: "A short LinkedIn post: the conference is next week."},
 	{ID: "ip-this-week", Reach: reachPost, Short: "\"This week\" post", Where: "Company LinkedIn", Name: "\"This week\" post", Set: "inperson", Monday: true, Links: []string{"event"}, How: "A short LinkedIn post on the Monday of the conference week."},
 	{ID: "ip-tomorrow", Reach: reachPost, Short: "\"Tomorrow\" post", Where: "Company LinkedIn", Name: "\"Tomorrow\" post", Set: "inperson", From: -1, To: -1, Links: []string{"event"}, How: "A short LinkedIn post the day before the conference."},
-	{ID: "ip-approve-heroes", Short: "Approve Heroes", Where: "Luma", Name: "Approve Community Heroes on Luma", Set: "inperson", From: 1, To: 3, Links: []string{"luma", "status"}},
+	{ID: "ip-approve-heroes", Parked: true, Short: "Approve Heroes", Where: "Luma", Name: "Approve Community Heroes on Luma", Set: "inperson", From: 1, To: 3, Links: []string{"luma", "status"}},
 	{ID: "ip-decks", Short: "Chase slide decks", Where: "Email", Reach: reachMorning, Name: "Chase missing slide decks", Set: "inperson", From: 1, To: 7, Links: []string{"deckdump", "event"},
 		How: "Ask the speakers whose slides are still missing to upload them on the deck dump page."},
 
@@ -214,10 +217,15 @@ func validTab(k string) bool {
 // sizes it from there (Marek: "all missions start with 30 minutes").
 const startMinutes = 30
 
-// missions is the catalogue plus the ones added by hand.
+// missions is the catalogue, without what is parked, plus the ones added by
+// hand.
 func (s *Server) missions() []Mission {
 	out := make([]Mission, 0, len(catalogue)+len(s.st.custom))
-	out = append(out, catalogue...)
+	for _, m := range catalogue {
+		if !m.Parked {
+			out = append(out, m)
+		}
+	}
 	out = append(out, s.st.custom...)
 	for i := range out {
 		out[i].Minutes = startMinutes
