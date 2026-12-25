@@ -312,6 +312,7 @@ func newServer(cfg Config) (*Server, error) {
 	}
 	srv.snap.SetLineups(srv.snort)                           // Snap's fixes reach the websites through Snort's push
 	srv.snort.SetSpeakerTools(srv.snap, srv.snap, srv.snoop) // the Speakers tab: Snap's mail and sheets, Snoop's Drive
+	srv.snort.SetRules(srv.snoop.ScoringRules)               // the Lineups tab: the scoring rules on Drive
 	// The Certificates tab: who was checked in on Luma, and Snap's mail log.
 	srv.snort.SetCertTools(func(lumaID string) ([]snort.CertGuest, error) {
 		if cfg.LumaAPIKey == "" {

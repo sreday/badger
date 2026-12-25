@@ -25,16 +25,17 @@ type Event struct {
 
 	// What the feed is asked for. In-person: the city, year and quarter, the
 	// feed finds the tab itself. Conf42: the tab, named as the sheet file.
-	City    string
-	Year    int
-	Quarter int
-	Tab     string
-	Tracks  int       // in-person: tracks in the event's metadata.yml (0: not said)
-	Days    int       // in-person: days in the event's metadata.yml (0: not said)
-	Suffix  string    // Conf42: the headshot sky of the event, e.g. obs
-	Luma    string    `json:",omitempty"` // in-person: the Luma event id of the event's metadata.yml (certificates)
-	Start   time.Time `json:",omitempty"` // kick-off: start_time in-person, 17:00 UTC of the day for Conf42 (certificates)
-	Color   string    // Conf42: the event's own colour, #rrggbb ("" for the others)
+	City     string
+	Year     int
+	Quarter  int
+	Tab      string
+	Tracks   int       // in-person: tracks in the event's metadata.yml (0: not said)
+	Days     int       // in-person: days in the event's metadata.yml (0: not said)
+	Suffix   string    // Conf42: the headshot sky of the event, e.g. obs
+	Luma     string    `json:",omitempty"` // in-person: the Luma event id of the event's metadata.yml (certificates)
+	Start    time.Time `json:",omitempty"` // kick-off: start_time in-person, 17:00 UTC of the day for Conf42 (certificates)
+	Sponsors []string  `json:",omitempty"` // Conf42: the event's sponsors, as its metadata names them
+	Color    string    // Conf42: the event's own colour, #rrggbb ("" for the others)
 }
 
 // Brands, in the order of the board's tabs.
@@ -221,6 +222,10 @@ func parseConf42(yml string) []Event {
 		if strings.HasPrefix(line, "  - name:") {
 			flush()
 			cur = &Event{Brand: "conf42", Repo: siteRepos["conf42"], Name: unquote(strings.TrimSpace(strings.TrimPrefix(line, "  - name:")))}
+			continue
+		}
+		if cur != nil && strings.HasPrefix(line, "        - ") {
+			cur.Sponsors = append(cur.Sponsors, unquote(strings.TrimSpace(stripComment(strings.TrimPrefix(line, "        - ")))))
 			continue
 		}
 		if cur == nil || !strings.HasPrefix(line, "    ") || strings.HasPrefix(line, "     ") {

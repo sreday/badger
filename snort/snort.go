@@ -105,6 +105,7 @@ type Server struct {
 
 	sp speakers  // the Speakers tab (speakers.go)
 	ct certState // the Certificates tab (certs.go)
+	lu lineups   // the Lineups tab (cfplineup.go)
 
 	circlesMu sync.Mutex
 	redoMu    sync.Mutex
@@ -137,7 +138,7 @@ func New(cfg Config) (*Server, error) {
 			return s
 		},
 	}
-	t, err := template.New("board.html").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/board.html", "templates/speakers.html", "templates/certificates.html")
+	t, err := template.New("board.html").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/board.html", "templates/speakers.html", "templates/certificates.html", "templates/lineups.html")
 	if err == nil {
 		t, err = ui.Parse(t)
 	}
@@ -158,6 +159,7 @@ func New(cfg Config) (*Server, error) {
 	}
 	s.loadSpeakers()
 	s.loadCerts()
+	s.loadLineups()
 	return s, nil
 }
 
@@ -173,6 +175,7 @@ func (s *Server) Start() {
 	}()
 	s.startSpeakers()
 	s.startCerts()
+	s.startLineups()
 	s.startPublishWatch() // publishwatch.go
 }
 
@@ -262,6 +265,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /shot/{id}", s.requireAdmin(s.handleShot))
 	s.speakerRoutes(mux)
 	s.certRoutes(mux)
+	s.lineupRoutes(mux)
 	return mux
 }
 

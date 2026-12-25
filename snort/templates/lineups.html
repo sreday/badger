@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+{{template "head"}}
+<title>Lineups · Snort by Badger</title>
+<style>
+    {{template "css"}}
+    .lead { color: var(--muted); font-weight: 500; font-size: .92rem; margin-top: 2px; }
+    .tabsrow { overflow-x: auto; margin-bottom: 12px; }
+    .why { margin-top: 12px; padding: 12px 16px; border-radius: 14px; background: #fef3c7; color: #92400e; font-weight: 700; font-size: .86rem; }
+    .bar { position: sticky; top: 74px; z-index: 10; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 20px; margin-bottom: 14px; }
+    .bar b { font-size: 1.15rem; font-weight: 800; }
+    .talk { display: grid; grid-template-columns: 30px 64px minmax(0, 1fr) auto; gap: 16px; align-items: start; padding: 16px 20px; margin-bottom: 10px; border-radius: 18px; cursor: pointer; }
+    .talk.on { background: linear-gradient(140deg, rgba(230,214,248,.85), rgba(255,255,255,.6)); }
+    .talk input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent); cursor: pointer; margin-top: 2px; }
+    .score { font-size: 1.35rem; font-weight: 800; line-height: 1.2; }
+    .score small { display: block; font-size: .72rem; font-weight: 700; color: var(--muted); }
+    .t { font-weight: 800; overflow-wrap: anywhere; }
+    .w { font-weight: 600; font-size: .86rem; }
+    .r { color: var(--muted); font-size: .84rem; font-weight: 500; margin-top: 4px; }
+    .tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+    .tag { padding: 3px 10px; border-radius: 999px; font-size: .72rem; font-weight: 800; background: #e8edf3; color: #334155; }
+    details { margin-top: 8px; font-size: .86rem; }
+    summary { cursor: pointer; font-weight: 700; color: var(--muted); }
+    details p { white-space: pre-line; margin-top: 6px; overflow-wrap: anywhere; }
+    .key { display: flex; align-items: center; gap: 6px; font-size: .78rem; font-weight: 700; color: var(--muted); white-space: nowrap; cursor: pointer; }
+    .key input[type=checkbox] { width: 18px; height: 18px; margin: 0; }
+    .unlock { display: flex; gap: 10px; max-width: 420px; margin-top: 14px; }
+    @media (max-width: 700px) {
+        .bar { top: 66px; padding: 12px 14px; }
+        .talk { grid-template-columns: 28px minmax(0, 1fr) auto; gap: 10px 12px; padding: 14px; }
+        .talk .body { grid-column: 1 / -1; grid-row: 2; }
+        .key { min-height: 44px; grid-column: 3; grid-row: 1; }
+        .t { font-size: .98rem; } .r, .w { font-size: .88rem; }
+        summary { min-height: 44px; display: flex; align-items: center; }
+    }
+</style>
+</head>
+<body>
+<div class="sweep"></div>
+{{template "nav" "lineups"}}
+<main>
+{{if .Locked}}
+    <section class="panel glass"><h2>Lineups</h2>
+        <p class="lead">{{if .Wrong}}That is not the code. Try again.{{else}}Type the lineups code. This browser remembers it.{{end}}</p>
+        <form class="unlock" method="post" action="admin/lineups/unlock"><input type="text" name="code" aria-label="Lineups code" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="open">Open</button></form>
+    </section>
+{{else}}
+    <section class="panel glass">
+        {{if .Tabs}}<div class="tabsrow"><nav class="seg">{{range .Tabs}}<a href="lineups?e={{.ID}}"{{if .On}} class="on"{{end}}>{{.Name}}</a>{{end}}</nav></div>{{end}}
+        {{with .Event}}<h2>{{.Name}}</h2><p class="lead">{{date .Day}} · {{len $.Rows}} speakers from {{$.All}} submissions{{if $.Waiting}} · {{$.Waiting}} still being scored{{end}}</p>{{end}}
+        {{with .Problem}}<div class="why">{{.}}</div>{{end}}
+        {{if not .Event}}<div class="blank">No event is within 60 days, or cfp.ninja has not been read yet.</div>{{end}}
+    </section>
+    {{if .Event}}
+    <div class="bar glass"><span><b id="count">{{.Picked}}</b> selected</span></div>
+    {{$e := .Event.EventID}}
+    {{range .Rows}}
+    <label class="talk glass{{if .Picked}} on{{end}}" data-key="{{.Key}}">
+        <input type="checkbox" data-what="picked" aria-label="Select {{.Names}}"{{if .Picked}} checked{{end}}>
+        <span class="score">{{if .Score}}{{.Score}}{{else}}<small>scoring</small>{{end}}</span>
+        <div class="body"><div class="t">{{.Title}}</div>
+            <div class="w">{{.Names}}{{with .Roles}} · {{.}}{{end}}</div>
+            {{with .Reason}}<div class="r">{{.}}</div>{{end}}
+            {{if or .Tags .AI .NoPhoto}}<div class="tags">{{range .Tags}}<span class="tag">{{.}}</span>{{end}}{{if .AI}}<span class="tag">AI-written text</span>{{end}}{{if .NoPhoto}}<span class="tag">no photo</span>{{end}}</div>{{end}}
+            <details><summary>Abstract</summary><p>{{.Abstract}}</p></details></div>
+        <span class="key"><input type="checkbox" data-what="keynote" aria-label="Keynote: {{.Names}}"{{if .Keynote}} checked{{end}}>Keynote</span>
+    </label>
+    {{end}}{{end}}
+{{end}}
+</main>
+<div id="toast"></div>
+{{if .Event}}<script>
+(function () {
+    var event = {{.Event.EventID}};
+    function toast(t) { var el = document.getElementById('toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(function () { el.classList.remove('on'); }, 5200); }
+    document.addEventListener('change', function (e) {
+        var box = e.target, row = box.closest('.talk');
+        if (!row || !box.dataset.what) return;
+        var want = box.checked;
+        box.disabled = true;
+        fetch('admin/lineups/pick', { method: 'POST', body: new URLSearchParams({ event: event, key: row.dataset.key, what: box.dataset.what, on: want ? '1' : '0' }) })
+            .then(function (r) { return r.json().then(function (a) { if (!r.ok) throw new Error(a.error); return a; }); })
+            .then(function (a) {
+                row.querySelector('[data-what=picked]').checked = a.picked;
+                row.querySelector('[data-what=keynote]').checked = a.keynote;
+                row.classList.toggle('on', a.picked);
+                document.getElementById('count').textContent = a.count;
+            })
+            .catch(function (x) { box.checked = !want; toast(x.message || 'Not saved, try again.'); })
+            .then(function () { box.disabled = false; });
+    });
+})();
+</script>{{end}}
+</body>
+</html>
