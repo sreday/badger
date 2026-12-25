@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Snuffle">
+<title>Snuffle</title>
+<link rel="manifest" href="a/app.webmanifest">
+<link rel="apple-touch-icon" href="/assets/icon-192.png">
+<link rel="icon" href="/assets/badger-favicon.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="a/app.css">
+<script type="module" src="a/app.js"></script>
+</head>
+<body>
+<canvas id="face" aria-hidden="true"></canvas>
+<main>
+  <section data-step="new" hidden>
+    <p id="home-first" class="hint" hidden>First: Share, then Add to Home Screen. Open Snuffle from there.</p>
+    <form id="setup">
+      <h1>Let this phone in</h1>
+      <label>Set-up code<input name="code" required autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+      <button class="main">Continue</button>
+    </form>
+  </section>
+
+  <section data-step="face" hidden>
+    <h1>Turn on <span class="bio"></span></h1>
+    <button class="main" id="face-add">Turn on</button>
+  </section>
+
+  <section data-step="locked" hidden>
+    <h1 id="who"></h1>
+    <button class="main" id="face-open">Open with <span class="bio"></span></button>
+  </section>
+
+  <section data-step="in" hidden>
+    <h1>You are in</h1>
+    <p class="hint">Talking comes next.</p>
+    <details><summary>Phones</summary>
+      <ul id="phones"></ul>
+      <form id="add" hidden>
+        <div class="pick" role="radiogroup" aria-label="User">
+          <label><input type="radio" name="user" value="Ultra" checked><span>Ultra</span></label>
+          <label><input type="radio" name="user" value="SREday"><span>SREday</span></label>
+          <label><input type="radio" name="user" value="Filmforum"><span>Filmforum</span></label>
+        </div>
+        <button class="main">Add a phone</button>
+      </form>
+      <div id="made" hidden><p class="code" id="code"></p><p class="hint">Type this into Snuffle on the new phone. Good for ten minutes.</p></div>
+    </details>
+    <button class="quiet" id="lock">Lock</button>
+  </section>
+
+  <section data-step="off" hidden><h1>No connection</h1><button class="main" id="retry">Try again</button></section>
+  <p id="msg" role="status"></p>
+</main>
+</body>
+</html>

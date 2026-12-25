@@ -50,6 +50,7 @@ import (
 	"github.com/sreday/badger/snoop"
 	"github.com/sreday/badger/snore"
 	"github.com/sreday/badger/snort"
+	"github.com/sreday/badger/snuffle"
 	"github.com/sreday/badger/snug/app"
 	"github.com/sreday/badger/ui"
 	"github.com/sreday/badger/web"
@@ -173,12 +174,13 @@ type Server struct {
 	now  func() time.Time // the clock; tests move it
 	mail Mailer           // nil when SMTP isn't configured
 
-	badger http.Handler   // Snug at /snug, behind the admin password
-	snoop  *snoop.Server  // Snoop at /snoop: a trace of every Meet mark@sreday.com is in
-	snap   *snap.Server   // Snap at /snap: loose ends in mark@sreday.com's mail
-	snitch *snitch.Server // Snitch at /snitch: the team's weekly tasks and work logs
-	snore  *snore.Server  // Snore at /snore: speaker prospects near our cities, scouted on Saturdays
-	snort  *snort.Server  // Snort at /snort: lineups and certificates
+	badger  http.Handler    // Snug at /snug, behind the admin password
+	snoop   *snoop.Server   // Snoop at /snoop: a trace of every Meet mark@sreday.com is in
+	snap    *snap.Server    // Snap at /snap: loose ends in mark@sreday.com's mail
+	snitch  *snitch.Server  // Snitch at /snitch: the team's weekly tasks and work logs
+	snore   *snore.Server   // Snore at /snore: speaker prospects near our cities, scouted on Saturdays
+	snort   *snort.Server   // Snort at /snort: lineups and certificates
+	snuffle *snuffle.Server // Snuffle at /snuffle: the voice remote, behind its own lock
 
 	sniff *sniff.Server // Sniff: questions and feedback per session, at /q, /sniff and /admin/sniff
 
@@ -303,6 +305,10 @@ func newServer(cfg Config) (*Server, error) {
 	nc.AdminUser, nc.AdminPassword, nc.Version = cfg.AdminUser, cfg.AdminPassword, version
 	if srv.snort, err = snort.New(nc); err != nil {
 		return nil, fmt.Errorf("starting Snort: %w", err)
+	}
+	// Snuffle: its own lock (one-time code, Face ID); the shared login opens nothing there.
+	if srv.snuffle, err = snuffle.New(snuffle.Config{Base: "/snuffle", DataDir: cfg.DataDir, PublicURL: cfg.PublicURL}); err != nil {
+		return nil, fmt.Errorf("starting Snuffle: %w", err)
 	}
 	srv.snap.SetLineups(srv.snort)                           // Snap's fixes reach the websites through Snort's push
 	srv.snort.SetSpeakerTools(srv.snap, srv.snap, srv.snoop) // the Speakers tab: Snap's mail and sheets, Snoop's Drive
@@ -1714,6 +1720,8 @@ func (s *Server) routes() http.Handler {
 	// Filmforum practice app (its own data, elsewhere): addresses only, see ff/.
 	mux.Handle("/ff/", http.StripPrefix("/ff", ff.Moved("https://f-network.eu/jury"))) // the app moved to Filmforum's own domain; to go back: ff.Handler(os.Getenv("FF_UPSTREAM"))
 	s.sniff.Register(mux)
+	mux.HandleFunc("GET /snuffle", movedTo("/snuffle/"))
+	mux.Handle("/snuffle/", http.StripPrefix("/snuffle", s.snuffle.Handler()))
 	mux.HandleFunc("GET /snug", movedTo("/snug/"))
 	mux.HandleFunc("GET /t/{event}", web.Private(s.handleTestTicket))
 	mux.HandleFunc("GET /t/{event}/link.png", web.Private(s.handleTestTicketLink))
@@ -1761,7 +1769,7 @@ Disallow: /
 	mux.HandleFunc("POST /p/{secret}/live", web.Private(live.Post))
 	mux.HandleFunc("GET /p/{secret}/live/events", web.Private(live.Events))
 	mux.HandleFunc("GET /p/{secret}/live/log", web.Private(live.Log)) // who changed what, browsers as numbers only (pages/who.go)
-	mux.HandleFunc("GET /{secret}", web.Private(s.snap.OldLink)) // the first anonymized lists' links, sent before they moved under /snap
+	mux.HandleFunc("GET /{secret}", web.Private(s.snap.OldLink))      // the first anonymized lists' links, sent before they moved under /snap
 	mux.HandleFunc("GET /assets/badger-logo.webp", assetHandler("image/webp", badgerLogo))
 	mux.HandleFunc("GET /assets/badger-logo-body.webp", assetHandler("image/webp", badgerLogoBody))
 	mux.HandleFunc("GET /assets/badger-frame.webp", assetHandler("image/webp", badgerFrame))

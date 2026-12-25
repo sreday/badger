@@ -89,7 +89,7 @@ class LinkCheck(unittest.TestCase):
 
     def test_all_fine(self):
         self.assertEqual(self.run_mode("save"), 0)
-        self.assertIn("14 pages noted, 14 answer", self.out)
+        self.assertIn("15 pages noted, 15 answer", self.out)
         self.assertEqual(self.run_mode("verify"), 0)
 
     def test_sniff_door_is_the_page_that_is_served(self):

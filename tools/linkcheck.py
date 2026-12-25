@@ -38,7 +38,7 @@ STATE = DIR + "/linkcheck.json"
 LISTS = DIR + "/data/snap/exports.json"
 HEALTH = "/healthz"
 # Sniff's front door is /sniff (the admin list); /sniff/ was never a page and always said 404.
-DOORS = ["/robots.txt", HEALTH, "/", "/snout", "/snap/", "/sniff", "/snoop/", "/snitch/", "/snore/", "/snort/", "/snug/"]
+DOORS = ["/robots.txt", HEALTH, "/", "/snout", "/snap/", "/sniff", "/snoop/", "/snitch/", "/snore/", "/snort/", "/snug/", "/snuffle/"]
 OLD_LINK = 60  # the first lists' links: 60 characters, with no /snap in front
 START_WAIT = 30  # seconds the new build gets to answer at all
 HEALTH_WAIT = 30  # and to report every tool's lock free (tools load their data first)

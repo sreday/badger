@@ -46,13 +46,13 @@ import (
 // is given: the deploy's log is public.
 
 // checkTools is the order of the lines; "other" is what belongs to no tool.
-var checkTools = []string{"snout", "snug", "sniff", "snoop", "snap", "snitch", "snore", "snort", "other"}
+var checkTools = []string{"snout", "snug", "sniff", "snoop", "snap", "snitch", "snore", "snort", "snuffle", "other"}
 
 // toolOf says whose file a path under the data folder is.
 func toolOf(rel string) string {
 	top, _, _ := strings.Cut(filepath.ToSlash(rel), "/")
 	switch top {
-	case "snoop", "snap", "snitch", "snore", "snort":
+	case "snoop", "snap", "snitch", "snore", "snort", "snuffle":
 		return top
 	case "checkins":
 		return "snug"
@@ -229,7 +229,7 @@ var dirFile = regexp.MustCompile(`<dir>/[^\s:]+:?`)
 // loadTool names the tool a start-up error belongs to (newServer's own words).
 func loadTool(err error) string {
 	msg := err.Error()
-	for _, t := range []string{"Sniff", "Snug", "Snoop", "Snap", "Snitch", "Snore", "Snort"} {
+	for _, t := range []string{"Sniff", "Snug", "Snoop", "Snap", "Snitch", "Snore", "Snort", "Snuffle"} {
 		if strings.Contains(msg, "starting "+t) || strings.Contains(msg, "opening "+t) {
 			return strings.ToLower(t)
 		}

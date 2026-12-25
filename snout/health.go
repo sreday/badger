@@ -42,6 +42,7 @@ func (s *Server) healthChecks() []healthCheck {
 		{"snitch", s.snitch.Healthy},
 		{"snore", s.snore.Healthy},
 		{"snort", s.snort.Healthy},
+		{"snuffle", s.snuffle.Healthy},
 	}
 }
 

@@ -1,0 +1,37 @@
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+body{margin:0;min-height:100dvh;background:#fff;color:#0f0f10;font:500 16px/1.45 Montserrat,system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;padding:calc(12px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom))}
+#face{width:min(100%,360px);height:min(36dvh,320px);flex:none}
+main{width:100%;max-width:360px;margin-top:12px}
+section,form{display:grid;gap:14px}
+h1{font-size:22px;font-weight:700;margin:0;text-align:center;text-wrap:balance}
+label{display:grid;gap:6px;font-size:14px;font-weight:600}
+input:not([type=radio]){font:500 17px/1.2 Montserrat,system-ui,sans-serif;color:inherit;width:100%;height:50px;padding:0 16px;border:1.5px solid #0f0f1026;border-radius:16px;background:#fff;outline:0;transition:border-color .15s}
+input:not([type=radio]):focus{border-color:#ec7030}
+button{font:600 16px/1 Montserrat,system-ui,sans-serif;border:0;border-radius:99px;cursor:pointer;transition:background .15s}
+button:focus-visible,summary:focus-visible,.pick input:focus-visible+span{outline:3px solid #ec703066;outline-offset:2px}
+.main{height:54px;padding:0 24px;width:100%;background:#0f0f10;color:#fff}
+.main:hover{background:#2a2a2d}
+.quiet{height:44px;width:100%;background:none;color:#0f0f10b3}
+.quiet:hover{color:#0f0f10;background:#0f0f100a}
+button:disabled{opacity:.5;cursor:default}
+.hint{margin:0;text-align:center;font-size:14px;color:#0f0f10b3;text-wrap:balance}
+.code{margin:0;text-align:center;font-size:26px;font-weight:700;letter-spacing:.06em;padding-left:.06em;line-height:1.1}
+.pick{display:grid;grid-template-columns:repeat(3,1fr);background:#0f0f100f;border-radius:99px;padding:4px}
+.pick label{display:block}
+.pick input{position:absolute;opacity:0;pointer-events:none}
+.pick span{display:grid;place-items:center;height:42px;border-radius:99px;cursor:pointer}
+.pick input:checked+span{background:#0f0f10;color:#fff}
+details{border-top:1.5px solid #0f0f1014;padding-top:6px}
+summary{list-style:none;text-align:center;font-weight:600;font-size:15px;padding:11px;cursor:pointer;border-radius:99px}
+summary::-webkit-details-marker{display:none}
+ul{list-style:none;margin:0 0 10px;padding:0}
+#made{margin-top:18px}
+#made .hint{margin-top:6px}
+li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;font-size:14px}
+li b{display:block;font-size:15px}
+li span{color:#0f0f10b3}
+li button{flex:none;height:44px;padding:0 16px;font-size:14px;background:#0f0f100f;color:#0f0f10}
+#msg{min-height:23px;margin:14px 0 0;text-align:center;font-size:14px;font-weight:600;color:#b8480f;text-wrap:balance}
+@media(max-height:560px){#face{height:24dvh}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
