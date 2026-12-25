@@ -1,4 +1,5 @@
 import{Voice}from'./voice.js';
+import{Ear,Line}from'./talk.js';
 const $=id=>document.getElementById(id),el=(t,x,c)=>{const e=document.createElement(t);if(x)e.textContent=x;if(c)e.className=c;return e};
 const UA=navigator.userAgent,IOS=/iPhone|iPad/.test(UA);
 const BIO=/iPhone/.test(UA)?'Face ID':/iPad|Macintosh/.test(UA)?'Touch ID':'face or finger';
@@ -18,7 +19,7 @@ const mood={mode:'idle',mouth:0,x:0,y:0,still:matchMedia('(prefers-reduced-motio
   new ResizeObserver(size).observe(c);size();
   addEventListener('pointermove',e=>{mood.x=e.clientX/innerWidth*2-1;mood.y=1-e.clientY/innerHeight*2});
   addEventListener('pointerup',e=>{if(e.pointerType==='touch')mood.x=mood.y=0});
-  let last=performance.now();const frame=n=>{const dt=Math.min(.05,(n-last)/1000);last=n;mood.mouth=voice.level();mood.mode=busy?'think':voice.speaking?'speak':'idle';head.userData.tick(n/1000,dt,mood);r.render(sc,cam);requestAnimationFrame(frame)};requestAnimationFrame(frame);
+  let last=performance.now();const frame=n=>{const dt=Math.min(.05,(n-last)/1000);last=n;mood.mouth=voice.level();mood.mode=ear?'listen':voice.speaking?'speak':busy||sending||waiting()?'think':'idle';head.userData.tick(n/1000,dt,mood);r.render(sc,cam);requestAnimationFrame(frame)};requestAnimationFrame(frame);
 }catch(e){console.error(e);$('face').hidden=true}})(); // no 3D here: the lock works without it
 
 // --- the server ---
@@ -32,6 +33,60 @@ async function call(path,body){
 const voice=new Voice(()=>call('voice',{}));
 const marks=()=>document.querySelectorAll('[data-v]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===voice.who));marks();
 document.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{voice.wake();const cut=voice.speaking&&b.dataset.v!==voice.who;voice.use(b.dataset.v);marks();if(!cut)voice.say('This is how I sound.')});
+
+// --- talking ---
+let ear=null,sending=false,lines=0,loop=0,held=0,lamp=null;
+const line=new Line(call);
+const last=()=>line.list.findLastIndex(m=>m.kind==='ask'||m.kind==='yes'||m.kind==='no');
+// asked, and the last word on it is still to come (an hour at most)
+const waiting=()=>{const i=last();return i>=0&&Date.now()-new Date(line.list[i].at)<36e5&&!line.list.slice(i+1).some(m=>m.kind==='note'||m.kind==='say'&&!m.more)};
+const links=t=>{const p=el('p');for(const s of t.split(/(https:\/\/[^\s<>"')]+[^\s<>"').,;:!?])/)){if(/^https:\/\//.test(s)){const a=el('a',s.replace(/^https:\/\/(www\.)?/,''));a.href=s;a.target='_blank';a.rel='noopener noreferrer';p.append(a)}else p.append(s)}return p};
+function one(m){
+  if(m.kind==='ask')return el('p',m.text.say,'me');
+  if(m.kind==='yes'||m.kind==='no')return line.list.some(x=>x.n===m.for)&&el('p',m.kind==='yes'?'Go ahead':'No','me');
+  if(m.kind==='note')return el('p',m.note,'note');
+  const d=el('div');d.append(links(m.text.show||m.text.say||''));
+  if(m.wait&&!line.list.some(x=>x.for===m.n)&&Date.now()-new Date(m.at)<36e5){const b=el('div','','yes'),n=el('button','No','quiet'),y=el('button','Go ahead','main');
+    n.onclick=()=>act(()=>call('answer',{n:m.n,yes:false}));y.onclick=()=>{voice.wake();act(()=>big('answer',{n:m.n,yes:true}))};b.append(n,y);d.append(b)}
+  return d}
+function draw(){
+  const l=line.list;let i=l.findLastIndex(m=>m.kind==='ask');if(i<0)i=0;
+  $('old').replaceChildren(...l.slice(0,i).map(one).filter(Boolean));$('before').hidden=!$('old').firstChild;
+  $('talk').replaceChildren(...l.slice(i).map(one).filter(Boolean));
+  const w=waiting();if(w&&!lamp)lamp=navigator.wakeLock?.request('screen').catch(()=>null);if(!w&&lamp){lamp.then(x=>x?.release());lamp=null} // the screen stays on until the answer is there
+  button()}
+const button=()=>{const b=$('mic');b.classList.toggle('on',!!ear);b.textContent=ear?(held?'Let go to send':'Tap to send'):voice.speaking?'Tap to stop':sending?'One moment':'Hold to talk'};
+setInterval(button,200);
+const heard=()=>{try{return+localStorage.getItem('heard')||0}catch{return 0}},hear=n=>{try{localStorage.setItem('heard',Math.max(n,heard()))}catch{}};
+// speaks what is new; a pile that waited is shown, only its last line is spoken
+function tell(){
+  const n=line.list.filter(m=>m.n>heard()&&(m.kind==='say'||m.kind==='note'));if(line.last)hear(line.last);
+  const m=n[n.length-1];if(!m||ear||!voice.ctx||voice.ctx.state!=='running')return;
+  voice.say(m.kind==='note'?'That did not work.':(m.text.say||'')+(m.wait?' Shall I go ahead?':''))}
+async function listen(){ // one loop at a time, while the screen is on
+  const me=++loop;let quick=true;line.drawn=false;
+  while(me===loop&&now.step==='in'&&!document.hidden){
+    try{if(!line.key)await line.open();const n=await line.news(quick);if(me!==loop)return;lines=0;quick=false;if(n.length||!line.drawn){const more=line.drawn;line.drawn=true;draw();if(more)$('talk').lastElementChild?.scrollIntoView({block:'nearest',behavior:'smooth'});tell()}}
+    catch(e){if(me!==loop)return;if(e instanceof Refused){loop++;look();return}await new Promise(r=>setTimeout(r,Math.min(15000,1000*2**lines++)))}}}
+async function send(text){
+  sending=true;say();button();
+  try{await line.send(text);voice.say('On it.');return true}catch(e){say(e.message);voice.say(e instanceof Refused?'That did not work.':'There is no connection.')}finally{sending=false;button()}}
+async function press(){
+  voice.wake();if(voice.speaking){voice.stop();button();return}if(sending||busy)return;
+  say();const me=ear=new Ear(()=>call('voice',{hear:true}));held=Date.now();button();voice.warm();clearTimeout(press.end);press.end=setTimeout(()=>{if(ear===me)release()},120000);
+  try{await me.start(t=>{if(ear===me)say(t)})}catch(e){if(ear===me)ear=null;say(e.message);button()}}
+async function release(){
+  const me=ear;if(!me)return;ear=null;held=0;sending=true;button();let t='';
+  try{t=await me.stop();say()}catch(e){say(e.message);sending=false;button();return}
+  sending=false;if(t)await send(t);else{say('I did not hear anything.');voice.say('I could not hear you.');button()}}
+{const b=$('mic');let mine=false;
+  b.onpointerdown=e=>{if(e.button)return;e.preventDefault();if(ear){mine=false;release();return}try{b.setPointerCapture(e.pointerId)}catch{}mine=true;press()};
+  // held: letting go sends. A short tap: it listens until the next tap
+  b.onpointerup=b.onpointercancel=()=>{if(!mine||!ear)return;mine=false;if(Date.now()-held>450&&ear.state==='on')release();else{held=0;button()}};
+  b.onclick=e=>{if(e.detail===0){ear?release():press().then(()=>{held=0;button()})}}; // keyboard and VoiceOver
+  b.oncontextmenu=e=>e.preventDefault()}
+{const f=$('type');f.text.oninput=()=>$('go').hidden=!f.text.value.trim();
+  f.onsubmit=async e=>{e.preventDefault();const t=f.text.value.trim();if(!t||sending)return;voice.wake();if(await send(t)){f.text.value='';$('go').hidden=true;f.text.blur()}}}
 
 // --- Face ID and Touch ID ---
 const bin=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
@@ -54,8 +109,8 @@ function show(s){
   const moved=s.step!==now.step;now=s;
   document.querySelectorAll('[data-step]').forEach(e=>e.hidden=e.dataset.step!==s.step);
   if(moved){say(PASSKEYS||s.step==='off'?'':'This browser has no '+BIO+'.');$('setup').code.value='';$('made').hidden=true;$('code').textContent=''}
-  if(s.step==='new')voice.forget(); // taken out: nothing it said stays here
-  if(s.step!=='in')voice.stop();else if(moved)voice.load();
+  if(s.step==='new'){voice.forget();line.forget()} // taken out: nothing it said stays here
+  if(s.step!=='in'){voice.stop();ear?.close();ear=null;loop++;line.drawn=false;$('talk').replaceChildren();$('old').replaceChildren();if(moved){line.last=0;line.list=[]}}else if(moved){voice.load();listen()}
   if(s.step==='locked')$('who').textContent=s.user;
   if(s.step==='in'){$('add').hidden=!s.boss;
     $('phones').replaceChildren(...s.phones.map(p=>{const l=el('li'),d=el('div'),b=el('button','Remove');d.append(el('b',p.name+(p.here?' (this one)':'')),el('span',(s.boss?p.user+', ':'')+p.added));b.setAttribute('aria-label',`Remove ${p.name}, ${p.user}`);b.disabled=busy;b.onclick=()=>act(()=>big(`phones/${p.id}/remove`,{}));l.append(d,b);return l}))}}
@@ -68,6 +123,6 @@ async function act(f){
 const form=(id,f)=>$(id).addEventListener('submit',e=>{e.preventDefault();const v=Object.fromEntries(new FormData(e.target));act(()=>f(v))});
 form('setup',v=>call('setup',{code:v.code}));
 form('add',async v=>{const a=await big('code',{user:v.user});$('code').textContent=a.code;$('made').hidden=false;return a});
-$('face-open').onclick=()=>act(faceOpen);$('face-add').onclick=()=>act(faceAdd);$('lock').onclick=()=>act(()=>call('lock',{}));
+$('face-open').onclick=()=>{voice.wake();act(faceOpen)};$('face-add').onclick=()=>act(faceAdd);$('lock').onclick=()=>act(()=>call('lock',{}));
 const look=async()=>{if(busy||document.hidden)return;try{const s=await call('state');if(!busy)show(s)}catch{if(!now.step||now.step==='off')show({step:'off'})}};
-$('retry').onclick=look;document.addEventListener('visibilitychange',look);setInterval(()=>{if(now.step==='in')look()},5000);look();
+$('retry').onclick=look;document.addEventListener('visibilitychange',async()=>{if(document.hidden){loop++;ear?.close();ear=null;lamp=null;return}const was=now.step;await look();if(was==='in'&&now.step==='in')listen()});setInterval(()=>{if(now.step==='in')look()},20000);look();

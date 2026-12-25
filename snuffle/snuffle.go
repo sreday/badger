@@ -58,6 +58,7 @@ type Config struct {
 	DataDir   string
 	PublicURL string
 	VoiceURL  string // ElevenLabs; the tests point it elsewhere
+	CloudURL  string // where cloud sessions are started; the same
 	Now       func() time.Time
 }
 
@@ -76,10 +77,12 @@ type Server struct {
 	secure bool
 	assets map[string]asset
 
-	mu   sync.Mutex
-	data *data
-	open map[string]*open
-	next map[string]setupCode // codes made on an Ultra phone, by user; gone after a restart
+	mu    sync.Mutex
+	data  *data
+	open  map[string]*open
+	talks *talks
+	stir  chan struct{}        // closed when something was said
+	next  map[string]setupCode // codes made on an Ultra phone, by user; gone after a restart
 }
 
 func New(cfg Config) (*Server, error) {
@@ -88,6 +91,9 @@ func New(cfg Config) (*Server, error) {
 	}
 	if cfg.VoiceURL == "" {
 		cfg.VoiceURL = elevenLabs
+	}
+	if cfg.CloudURL == "" {
+		cfg.CloudURL = "https://api.anthropic.com"
 	}
 	if cfg.PublicURL == "" {
 		cfg.PublicURL = "http://localhost:8080"
@@ -107,6 +113,10 @@ func New(cfg Config) (*Server, error) {
 	if s.data, err = s.store.load(); err != nil {
 		return nil, err
 	}
+	if s.talks, err = loadTalks(dir); err != nil {
+		return nil, fmt.Errorf("talks.json: %w", err)
+	}
+	s.stir = make(chan struct{})
 	s.assets, err = loadAssets()
 	return s, err
 }
@@ -121,6 +131,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/setup", s.locked(s.setup))
 	mux.HandleFunc("POST /api/code", s.locked(s.makeCode))
 	mux.HandleFunc("POST /api/voice", s.voicePass)
+	mux.HandleFunc("POST /api/key", s.locked(s.putKey))
+	mux.HandleFunc("POST /api/ask", s.locked(s.ask))
+	mux.HandleFunc("POST /api/answer", s.locked(s.answer))
+	mux.HandleFunc("POST /api/news", s.news)
+	mux.HandleFunc("POST /work/next", s.workNext)
+	mux.HandleFunc("POST /work/say", s.workSay)
+	mux.HandleFunc("POST /work/bye", s.workBye)
 	mux.HandleFunc("POST /api/lock", s.locked(s.lock))
 	mux.HandleFunc("POST /api/face/add", s.locked(s.addStart))
 	mux.HandleFunc("POST /api/face/add/done", s.locked(s.addDone))
@@ -145,7 +162,7 @@ func loadAssets() (map[string]asset, error) {
 	head := bytes.Replace(read("face/head.js"), []byte("/*LOGO*/null"), read("face/logo.json"), 1)
 	head = bytes.Replace(head, []byte("from 'three'"), []byte("from './three.module.min.js'"), 1)
 	all := map[string][]byte{
-		"index.html": read("app/index.html"), "app.css": read("app/app.css"), "app.js": read("app/app.js"), "voice.js": read("app/voice.js"),
+		"index.html": read("app/index.html"), "app.css": read("app/app.css"), "app.js": read("app/app.js"), "voice.js": read("app/voice.js"), "box.js": read("app/box.js"), "talk.js": read("app/talk.js"), "mic.js": read("app/mic.js"),
 		"voice-f.json": read("voice/f.json"), "voice-m.json": read("voice/m.json"),
 		"app.webmanifest": read("app/app.webmanifest"), "head.js": head, "three.module.min.js": read("face/three.module.min.js"),
 	}

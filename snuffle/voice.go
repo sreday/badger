@@ -19,6 +19,7 @@ import (
 
 const (
 	elevenLabs = "https://api.elevenlabs.io"
+	earModel   = "scribe_v2_realtime"
 	voiceModel = "eleven_flash_v2_5" // the fastest one
 )
 
@@ -43,7 +44,7 @@ func (s *Server) isOpen(r *http.Request) bool {
 	return q.known() == nil && q.open.unlocked(q.now)
 }
 
-// voicePass gives an open phone one pass for one phrase.
+// voicePass gives an open phone one pass: for one phrase to say, or ({"hear":true}) for one press of the button to be written down.
 func (s *Server) voicePass(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
@@ -56,12 +57,18 @@ func (s *Server) voicePass(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Outside the lock: nobody waits for ElevenLabs.
+	var in struct{ Hear bool }
+	json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&in)
+	kind := "tts_websocket"
+	if in.Hear {
+		kind = "realtime_scribe"
+	}
 	key := s.voiceKey()
 	if key == "" {
 		fail(http.StatusServiceUnavailable, "No voice key on the server yet.")
 		return
 	}
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, s.cfg.VoiceURL+"/v1/single-use-token/tts_websocket", nil)
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, s.cfg.VoiceURL+"/v1/single-use-token/"+kind, nil)
 	if err != nil {
 		fail(http.StatusInternalServerError, "The voice is not reachable.")
 		return
@@ -82,7 +89,7 @@ func (s *Server) voicePass(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusBadGateway, "The voice is not reachable.")
 		return
 	}
-	json.NewEncoder(w).Encode(map[string]any{"pass": pass.Token, "url": voiceSocket(s.cfg.VoiceURL), "model": voiceModel, "voices": voices})
+	json.NewEncoder(w).Encode(map[string]any{"pass": pass.Token, "url": voiceSocket(s.cfg.VoiceURL), "model": voiceModel, "ear": earModel, "voices": voices})
 }
 
 func voiceSocket(u string) string { return "ws" + strings.TrimPrefix(u, "http") }

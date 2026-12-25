@@ -77,7 +77,12 @@ func (f files) save(d *data) error {
 	if err != nil {
 		return err
 	}
-	t, err := os.CreateTemp(f.dir, "auth-*.tmp") // 0600
+	return writeWhole(f.dir, "auth.json", b)
+}
+
+// writeWhole replaces a file in one go: a crash leaves the old one or the new one.
+func writeWhole(dir, name string, b []byte) error {
+	t, err := os.CreateTemp(dir, name+"-*.tmp") // 0600
 	if err != nil {
 		return err
 	}
@@ -92,7 +97,7 @@ func (f files) save(d *data) error {
 	if err != nil {
 		return err
 	}
-	return os.Rename(t.Name(), filepath.Join(f.dir, "auth.json"))
+	return os.Rename(t.Name(), filepath.Join(dir, name))
 }
 
 func (f files) codeFile(user string) string { return filepath.Join(f.dir, "setup-"+user+".json") }

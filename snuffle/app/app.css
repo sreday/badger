@@ -36,5 +36,20 @@ li b{display:block;font-size:15px}
 li span{color:#0f0f10b3}
 li button{flex:none;height:44px;padding:0 16px;font-size:14px;background:#0f0f100f;color:#0f0f10}
 #msg{min-height:23px;margin:14px 0 0;text-align:center;font-size:14px;font-weight:600;color:#b8480f;text-wrap:balance}
+.set{display:grid;gap:14px;padding-top:8px}
+.talk{display:grid;gap:12px;overflow-wrap:anywhere}
+.talk:empty{display:none}
+.talk p{margin:0;white-space:pre-wrap;text-wrap:pretty}
+.talk>*{scroll-margin:12px 0 190px}
+.talk .me{justify-self:end;max-width:88%;padding:10px 16px;border-radius:20px;background:#0f0f100f;font-size:15px}
+.talk .note{text-align:center;font-size:14px;color:#0f0f10b3}
+.talk a{color:#b8480f;text-decoration:none}
+.yes{margin-top:12px;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.yes .quiet{height:54px;background:#0f0f100f;color:#0f0f10}
+.dock{position:sticky;bottom:0;z-index:1;display:grid;gap:10px;padding:10px 0 calc(10px + env(safe-area-inset-bottom));background:#fff}
+.big{height:76px;font-size:19px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.big.on,.big.on:hover{background:#ec7030}
+#type{display:flex;gap:8px}
+#type .main{width:auto;height:50px}
 @media(max-height:560px){#face{height:24dvh}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}

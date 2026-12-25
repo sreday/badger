@@ -18,8 +18,10 @@ sk_*) ;;
 *) echo "The clipboard does not hold an ElevenLabs key (they start with sk_)." >&2; exit 1 ;;
 esac
 
-code="$(printf 'header = "xi-api-key: %s"\n' "$key" | curl -s -o /dev/null -w '%{http_code}' -K - -X POST https://api.elevenlabs.io/v1/single-use-token/tts_websocket)"
-[ "$code" = 200 ] || { echo "ElevenLabs refused the key ($code). It needs access to Text to Speech. Nothing was changed." >&2; exit 1; }
+for need in "tts_websocket:Text to Speech" "realtime_scribe:Speech to Text"; do
+	code="$(printf 'header = "xi-api-key: %s"\n' "$key" | curl -s -o /dev/null -w '%{http_code}' -K - -X POST "https://api.elevenlabs.io/v1/single-use-token/${need%%:*}")"
+	[ "$code" = 200 ] || { echo "ElevenLabs refused the key ($code). It needs access to ${need#*:}. Nothing was changed." >&2; exit 1; }
+done
 
 put="test -d $DIR && umask 077 && cat >$DIR/.voice.tmp && chown --reference=$DIR $DIR/.voice.tmp && mv $DIR/.voice.tmp $DIR/voice.key"
 printf '%s\n' "$key" | gcloud compute ssh "$VM" --zone "$ZONE" --project "$PROJECT" --quiet --command "sudo sh -c '$put'"
