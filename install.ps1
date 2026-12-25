@@ -1,13 +1,13 @@
 # Snug installer for Windows (PowerShell):
 #
-#   irm https://raw.githubusercontent.com/sreday/badger/main/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/sreday/badger-0.1/main/install.ps1 | iex
 #
 # Moves the old Badger (badger-windows-*.exe downloads) to the Recycle Bin,
 # keeps its printer settings, installs badger2 and opens it at
 # http://localhost:8090. Run it again to update.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$repo = 'sreday/badger'
+$repo = 'sreday/badger-0.1'
 Write-Host 'Snug installer'
 
 # The processor, asked of Windows itself: a 32-bit PowerShell on 64-bit

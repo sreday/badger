@@ -12,16 +12,18 @@ The same app is in `snug/app`. The `badger2` binary (built from `snug/`) runs it
 
 ## Snug (beta): one-line install
 
+The installer and the printer builds live in the public repo [sreday/badger-0.1](https://github.com/sreday/badger-0.1). A new Snug release: build it here with a tag, then add its `badger2-*` files to a release there. `install.sh` and `install.ps1` are the same files in both repos.
+
 Mac or Linux, in Terminal:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/sreday/badger/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/sreday/badger-0.1/main/install.sh | sh
 ```
 
 Windows, in PowerShell:
 
 ```powershell
-irm https://raw.githubusercontent.com/sreday/badger/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/sreday/badger-0.1/main/install.ps1 | iex
 ```
 
 It removes the old Badger (`badger-darwin-*` / `badger-linux-*` / `badger-windows-*` downloads, to the Trash or Recycle Bin), keeps its `config.json` printer settings in `~/.badger/`, installs `badger2` and opens it at http://localhost:8090. Next time just type `badger2`; run the install line again to update. Printed badges are saved in `~/.badger/badges/`.
@@ -48,8 +50,8 @@ Snug prints to the printers you switch on in its printer panel (one or more, fro
 ## Quick start (Mac M1+)
 
 ```bash
-VERSION=v0.0.1rc6
-curl -LO https://github.com/sreday/badger/releases/download/${VERSION}/badger-darwin-arm64
+VERSION=v0.0.2
+curl -LO https://github.com/sreday/badger-0.1/releases/download/${VERSION}/badger-darwin-arm64
 chmod +x badger-darwin-arm64
 ./badger-darwin-arm64
 ```
@@ -57,15 +59,15 @@ chmod +x badger-darwin-arm64
 ## Quick start (Mac Intel)
 
 ```bash
-VERSION=v0.0.1rc6
-curl -LO https://github.com/sreday/badger/releases/download/${VERSION}/badger-darwin-amd64
+VERSION=v0.0.2
+curl -LO https://github.com/sreday/badger-0.1/releases/download/${VERSION}/badger-darwin-amd64
 chmod +x badger-darwin-amd64
 ./badger-darwin-amd64
 ```
 
 ## Quick start
 
-Download a binary from [Releases](../../releases), or build from source:
+Download a binary from [Releases](https://github.com/sreday/badger-0.1/releases), or build from source:
 
 ```
 make build

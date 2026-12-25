@@ -1,14 +1,14 @@
 #!/bin/sh
 # Snug installer for Mac and Linux:
 #
-#   curl -fsSL https://raw.githubusercontent.com/sreday/badger/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/sreday/badger-0.1/main/install.sh | sh
 #
 # Removes the old Badger (badger-darwin-* / badger-linux-* downloads; to the
 # Trash on a Mac), keeps its printer settings, installs badger2 and opens it
 # at http://localhost:8090. Run it again to update.
 set -e
 
-REPO="sreday/badger"
+REPO="sreday/badger-0.1"
 echo "Snug installer"
 
 case "$(uname -s)" in
