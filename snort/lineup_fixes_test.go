@@ -302,3 +302,25 @@ func TestTheStoreIsAskedFirstAndFilled(t *testing.T) {
 		}
 	}
 }
+
+// The day's places are taken: who has a picture on file gets the headshot
+// all the same, and one whose picture is still on its way waits for it.
+func TestOnFileNeedsNoPlace(t *testing.T) {
+	s, ev := pool42(t, "1")
+	s.sp.raw = &fakeRaw{saved: map[string][]byte{"Ada Example": []byte("ada on file")}}
+	s.noteFaceLocked("Ada Example", faceMark{X: 0.5, Chin: 0.5})
+	s.noteFaceLocked("Ben Sample", faceMark{X: 0.5, Chin: 0.5})
+	os.MkdirAll(filepath.Join(s.dir, "raw-staging"), 0o700)
+	at := s.now()
+	os.Chtimes(filepath.Join(s.dir, "raw-staging"), at, at)
+	card := func(id uint) *talk { return s.talkByID(poolID(talkKey(ev.ID, id))) }
+	s.fillPool()
+	if card(2) != nil || card(3) == nil || card(1) == nil || card(1).Shots[0].face().X != 0.5 {
+		t.Fatalf("%+v", s.sp.st.Pool)
+	}
+	s.sp.raw.AddRaw("sreday", "Ben Sample.png", []byte("ben"))
+	s.now = func() time.Time { return at.Add(21 * time.Minute) }
+	if s.fillPool(); card(2) == nil || card(2).Shots[0].State != "raw" {
+		t.Fatalf("%+v", card(2))
+	}
+}

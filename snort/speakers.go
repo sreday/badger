@@ -159,6 +159,7 @@ type speakersState struct {
 
 type speakers struct {
 	mu   sync.Mutex
+	missed map[string]time.Time // lineup talks whose stored picture was not there yet (fillPool only)
 	st   speakersState
 	pend pendingState      // confirmations and mails waiting for their event (cfpintake.go)
 	last map[string]string // every card's and job's state as last written to the transitions log (transitions.go)

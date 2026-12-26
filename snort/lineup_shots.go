@@ -337,6 +337,13 @@ func (s *Server) fillPool() {
 	}
 
 	allowed, full := s.shotsAllowed(), false
+	s.sp.mu.Lock()
+	marks := s.rawFacesLocked()
+	if s.sp.missed == nil {
+		s.sp.missed = map[string]time.Time{}
+	}
+	s.sp.mu.Unlock()
+	looks := 0 // questions to the Drive in this round
 	for _, w := range wants {
 		old, again := carry[poolID(w.key)]
 		if have[poolID(w.key)] {
@@ -344,19 +351,29 @@ func (s *Server) fillPool() {
 		}
 		if !again {
 			full = full || busy >= poolAtOnce || paid+len(w.people) > allowed
-			wait := full
+			wait, kept := allowed == 0, 0
 			for _, p := range w.people {
 				wait = wait || making[nameKey(p.Name)]
+				if marks[normName(p.Name)].ok() || marks[normName(p.Name+bwRaw)].ok() {
+					kept++
+				}
 			}
-			if wait {
+			// Whoever has a picture in the store needs no edit and no place.
+			if wait || full && kept < len(w.people) {
 				continue
+			}
+			if kept > 0 {
+				if looks >= 30 || s.now().Sub(s.sp.missed[w.key]) < 20*time.Minute {
+					continue
+				}
+				looks++
 			}
 		}
 		t := &talk{ID: poolID(w.key), Source: poolSource, EventID: w.event, Brand: "conf42", State: tWorking, Step: "headshot", Updated: s.now(), At: s.now()}
 		dir := s.talkDir(t.ID)
 		os.MkdirAll(dir, 0o700)
 		var photos []cfpSpeaker
-		var asked, failed bool
+		var asked, failed, later bool
 		for i, p := range w.people {
 			t.People = append(t.People, person{Name: p.Name})
 			j := shotJob{Pick: -1}
@@ -374,6 +391,10 @@ func (s *Server) fillPool() {
 			if raw, mark := s.rawOnFile(p.Name); raw != nil && saveBytes(filepath.Join(dir, fmt.Sprintf("raw-%d.png", i)), raw) == nil {
 				t.Shots = append(t.Shots, earlierShot(mark))
 				continue
+			}
+			if (marks[normName(p.Name)].ok() || marks[normName(p.Name+bwRaw)].ok()) && !again && (full || s.importing()) {
+				later = true // the picture is still on its way to the store
+				break
 			}
 			if bad { // one better photo, on either card, is for both
 				j.State = "needs"
@@ -400,6 +421,11 @@ func (s *Server) fillPool() {
 				s.shotBudget().Reset(jobKeyList(jobID(t, i))...)
 			}
 			t.Shots = append(t.Shots, j)
+		}
+		if later {
+			s.sp.missed[w.key] = s.now()
+			os.RemoveAll(dir)
+			continue
 		}
 		if failed && !again {
 			continue // withdrawn a moment ago

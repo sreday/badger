@@ -73,6 +73,15 @@ func (s *Server) storeMade() {
 	}
 }
 
+// importing: pictures are coming in, or did within the last hour.
+func (s *Server) importing() bool {
+	if files, _ := filepath.Glob(filepath.Join(s.dir, "raw-import", "*", "*")); len(files) > 0 {
+		return true
+	}
+	st, err := os.Stat(filepath.Join(s.dir, "raw-staging"))
+	return err == nil && s.now().Sub(st.ModTime()) < time.Hour
+}
+
 func (s *Server) importRaws() (added int) {
 	files, _ := filepath.Glob(filepath.Join(s.dir, "raw-import", "*", "*"))
 	if len(files) == 0 {
