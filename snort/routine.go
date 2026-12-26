@@ -226,7 +226,7 @@ func (s *Server) handleShotQueue(w http.ResponseWriter, r *http.Request) {
 	s.sp.st.Routine.LastFetch = s.now()
 	bud, stopped := s.shotBudget(), false
 	jobs := []queueJob{} // never null: the routine reads "jobs" as a list
-	for _, t := range s.sp.st.Talks {
+	for _, t := range s.shotTalksLocked() {
 		if !inHeadshot(t) {
 			continue
 		}
@@ -539,7 +539,9 @@ func (s *Server) usePick(talkID string, i, n int, name, brand string) error {
 		return fmt.Errorf("the creation is gone")
 	}
 	os.WriteFile(filepath.Join(dir, fmt.Sprintf("raw-%d.png", i)), data, 0o600)
-	if s.sp.raw != nil && s.sp.raw.RawReady() == "" && !strings.HasPrefix(talkID, testPrefix) {
+	// A lineup card's cut-out stays here: it goes to the store when its
+	// talk is on the website, and with the purge when it never is.
+	if s.sp.raw != nil && s.sp.raw.RawReady() == "" && !strings.HasPrefix(talkID, testPrefix) && !isPool(talkID) {
 		if err := s.sp.raw.SaveRaw(brand, name, data); err != nil {
 			log.Printf("snort: raw store: saving failed")
 		}
@@ -579,7 +581,11 @@ func (s *Server) fireRoutineIfNeeded() {
 	bud := s.shotBudget()
 	var fires []string
 	stopped := false
-	for _, t := range s.sp.st.Talks {
+	day := bud.Snapshot(maxShotStarts).Today.Starts
+	for _, t := range s.shotTalksLocked() {
+		if isPool(t.ID) && len(fires) == 0 && day >= poolStarts {
+			continue // the rest of the day's starts are for the speaker cards
+		}
 		if inHeadshot(t) {
 			for i := range t.Shots {
 				j := &t.Shots[i]

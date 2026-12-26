@@ -151,6 +151,7 @@ func (s *Server) startLineups() {
 				s.readLineups()
 				read = s.now()
 			}
+			s.fillPool()
 			s.fireLineupRoutine()
 			web.JobDone("snort: lineups")
 			select {
@@ -640,6 +641,18 @@ func (l *lineup) clean() (list []listed, waiting int) {
 	}
 	sort.SliceStable(list, func(i, j int) bool { return byScore(list[i], list[j]) })
 	return list, waiting
+}
+
+// lineupsByDayLocked: the lists, the soonest event first.
+func (s *Server) lineupsByDayLocked() []*lineup {
+	var all []*lineup
+	for _, l := range s.lu.m {
+		all = append(all, l)
+	}
+	sort.Slice(all, func(i, j int) bool {
+		return all[i].Day < all[j].Day || all[i].Day == all[j].Day && all[i].EventID < all[j].EventID
+	})
+	return all
 }
 
 func cutText(s string, n int) string {

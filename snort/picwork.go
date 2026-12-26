@@ -53,6 +53,13 @@ func init() {
 		}
 		return nil, makePNG(a)
 	})
+	picjob.Register("snort.head42", func(raw json.RawMessage) (any, error) {
+		var a args42
+		if err := json.Unmarshal(raw, &a); err != nil {
+			return nil, err
+		}
+		return nil, make42(a)
+	})
 	picjob.Register("snort.look", func(raw json.RawMessage) (any, error) {
 		var a fileArgs
 		if err := json.Unmarshal(raw, &a); err != nil {
@@ -121,8 +128,9 @@ type cutsArgs struct {
 }
 
 type cutsOut struct {
-	N     int `json:"n"`     // usable creations
-	Short int `json:"short"` // left out: the torso ends above the circle's bottom
+	N     int   `json:"n"`              // usable creations
+	Short int   `json:"short"`          // left out: the torso ends above the circle's bottom
+	From  []int `json:"from,omitempty"` // which source each usable creation came from
 }
 
 // makeCuts is the picture half of finishCuts, from files: each cut-out is
@@ -135,7 +143,7 @@ func makeCuts(a cutsArgs) cutsOut {
 		c, _ = loadCircle(a.Circle)
 	}
 	var out cutsOut
-	for _, src := range a.Srcs {
+	for k, src := range a.Srcs {
 		cut, err := loadFit(src, cutMaxSide)
 		if err != nil {
 			continue
@@ -157,6 +165,7 @@ func makeCuts(a cutsArgs) cutsOut {
 			}
 		}
 		out.N++
+		out.From = append(out.From, k)
 	}
 	return out
 }

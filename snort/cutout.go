@@ -294,6 +294,10 @@ func (s *Server) handleCutoutPost(w http.ResponseWriter, r *http.Request) {
 		s.handleCutoutFailed(w, r)
 		return
 	}
+	if r.PathValue("n") == "faces" {
+		s.handleFaces(w, r)
+		return
+	}
 	tid, i, n, ok := s.cutoutJob(r)
 	k, err := strconv.Atoi(r.PathValue("n"))
 	if !ok || err != nil || k < 0 || k >= n {
@@ -369,7 +373,7 @@ func (s *Server) cutoutTimeouts() {
 	}
 	var todo []late
 	s.sp.mu.Lock()
-	for _, t := range s.sp.st.Talks {
+	for _, t := range s.shotTalksLocked() {
 		for i := range t.Shots {
 			j := &t.Shots[i]
 			if !j.Cutting.IsZero() && s.now().Sub(j.Cutting) > cutoutWait {
@@ -528,6 +532,14 @@ func (s *Server) finishCutFiles(tid string, i int, files []string, smooth bool) 
 		out = cutsOut{}
 	}
 	dropFallbackFiles(files)
+	s.sp.mu.Lock()
+	if t := s.talkByID(tid); t != nil && isPool(tid) && i < len(t.Shots) {
+		t.Shots[i].From = out.From
+		if smooth { // the fallback's cut-outs: the faces found are not theirs
+			t.Shots[i].From = nil
+		}
+	}
+	s.sp.mu.Unlock()
 	return s.cutsDone(tid, i, out.N, out.Short)
 }
 

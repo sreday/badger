@@ -295,6 +295,9 @@ def main():
             except Exception as e:
                 print(f"the fill failed ({type(e).__name__}): this cut-out is not extended", flush=True)
         cut.save(buf, "PNG")
+        if os.environ.get("CUTS_DIR"):  # a lineup card: faces.py looks at them next
+            with open(os.path.join(os.environ["CUTS_DIR"], f"{i}.png"), "wb") as f:
+                f.write(buf.getvalue())
         call("POST", f"{base}/api/cutouts/{job}/{i}", key, buf.getvalue(), "image/png")
         done += 1
         print(f"cut {done} of {n}", flush=True)

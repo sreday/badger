@@ -130,11 +130,15 @@ type shotJob struct {
 	Backdrops int       `json:"backdrops,omitempty"` // grey-backdrop creations on disk for it
 	Fallback  []string  `json:"fallback,omitempty"`  // ElevenLabs' own cut-outs, if the run never answers
 	Recut     int       `json:"recut,omitempty"`     // the clean-up version its saved creations were cut again with (cutout.go)
+
+	From  []int               `json:"from,omitempty"`  // which cut-out each creation was made from
+	Faces map[string]faceMark `json:"faces,omitempty"` // the face in each cut-out (lineup cards only)
 }
 
 // speakersState is what Snort keeps in DataDir/snort/speakers.json.
 type speakersState struct {
 	Talks      []*talk         `json:"talks"`
+	Pool       []*talk         `json:"pool,omitempty"` // the Lineups tab's headshots (lineup_shots.go)
 	Seen       map[string]bool `json:"seen"` // message ids already looked at
 	History    string          `json:"history,omitempty"`
 	Swept      time.Time       `json:"swept,omitempty"`
@@ -804,6 +808,11 @@ func (s *Server) talkByID(id string) *talk {
 			return t
 		}
 	}
+	for _, t := range s.sp.st.Pool {
+		if t.ID == id {
+			return t
+		}
+	}
 	return nil
 }
 
@@ -838,6 +847,7 @@ func (s *Server) runSteps() {
 	s.recheckLive()
 	s.recutOnce.Do(s.recutWaiting)
 	s.cutoutTimeouts()
+	s.finishPool()
 	s.fireRoutineIfNeeded()
 }
 

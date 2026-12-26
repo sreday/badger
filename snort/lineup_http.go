@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"github.com/sreday/badger/web"
@@ -60,6 +59,8 @@ func (s *Server) lineupRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /lineups", s.requireLineups(s.handleLineupsPage))
 	mux.HandleFunc("POST /admin/lineups/unlock", s.requireAdmin(s.handleLineupUnlock))
 	mux.HandleFunc("POST /admin/lineups/pick", s.requireLineups(s.handleLineupPick))
+	mux.HandleFunc("GET /lineups/headshot", s.requireLineups(s.handleLineupHead))
+	mux.HandleFunc("POST /admin/lineups/photo", s.requireLineups(s.handleLineupPhoto))
 	mux.HandleFunc("POST /admin/lineups/companies", s.requireLineups(s.handleLineupCompanies))
 	mux.HandleFunc("GET /api/lineups/queue", s.requireRoutine(s.handleLineupQueue))
 	mux.HandleFunc("POST /api/lineups/scores", s.requireRoutine(s.handleLineupScores))
@@ -91,16 +92,15 @@ type lineupRow struct {
 	listed
 	Names, Roles string
 	NoPhoto      bool
+	Head         string // the headshot: ready, making, needs, nophoto or "" (its turn has not come)
+	Speakers     []string
 }
 
 func (s *Server) handleLineupsPage(w http.ResponseWriter, r *http.Request) {
+	heads := s.headStates()
 	s.lu.mu.Lock()
 	defer s.lu.mu.Unlock()
-	var all []*lineup
-	for _, l := range s.lu.m {
-		all = append(all, l)
-	}
-	sort.Slice(all, func(i, j int) bool { return all[i].Day < all[j].Day })
+	all := s.lineupsByDayLocked()
 	data := map[string]any{"Problem": s.lu.problem}
 	var cur *lineup
 	for _, l := range all {
@@ -128,6 +128,8 @@ func (s *Server) handleLineupsPage(w http.ResponseWriter, r *http.Request) {
 				roles = append(roles, strings.Trim(p.JobTitle+", "+p.Company, ", "))
 				row.NoPhoto = row.NoPhoto || !p.HasPhoto
 			}
+			row.Head, row.Speakers = heads[t.Key], names
+			row.NoPhoto = row.NoPhoto && row.Head != "ready" && row.Head != "making"
 			row.Names, row.Roles = strings.Join(names, " & "), strings.Join(roles, " · ")
 			if t.Picked {
 				picked++
@@ -163,7 +165,8 @@ func (s *Server) handleLineupPick(w http.ResponseWriter, r *http.Request) {
 	}
 	s.saveLineupsLocked()
 	n := 0
-	for _, x := range l.Talks {
+	list, _ := l.clean()
+	for _, x := range list {
 		if x.Picked {
 			n++
 		}

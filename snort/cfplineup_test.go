@@ -212,6 +212,7 @@ func lineupRouteCases() map[string]routeCase {
 				t.Fatalf("%d %v", rec.Code, rec.Header())
 			}
 		}},
+		"/admin/lineups/photo": {"multipart", lineupPhotoCase},
 		"/admin/lineups/pick": {"urlencoded", func(t *testing.T) {
 			s, _, ev := lineupServer(t)
 			s.takeSubmissions(ev, []submissionRow{sub42(1, "Ada Example", "ada@example.com", "One")})

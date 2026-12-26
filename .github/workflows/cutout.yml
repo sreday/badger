@@ -46,11 +46,26 @@ jobs:
           SNORT_CUTOUT_KEY: ${{ secrets.SNORT_CUTOUT_KEY }}
           JOB: ${{ inputs.job }}
         run: |
+          case "$JOB" in lu-*) mkdir -p "$RUNNER_TEMP/cuts"; export CUTS_DIR="$RUNNER_TEMP/cuts" ;; esac
           # the model's download bar goes to stderr: show the error only if it fails
           if ! python3 snort/cutout/cut.py 2> "$RUNNER_TEMP/err"; then
             grep -v -E '%\||Downloading' "$RUNNER_TEMP/err" | tail -20
             exit 1
           fi
+      # Only for the Conf42 lineup's cards, in its own Python folder, and never
+      # in the way: without an answer Snort frames the headshot by the eyes.
+      - name: Find the chin (Conf42 lineup cards)
+        if: startsWith(inputs.job, 'lu-')
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          SNORT_CUTOUT_KEY: ${{ secrets.SNORT_CUTOUT_KEY }}
+          JOB: ${{ inputs.job }}
+          CUTS_DIR: ${{ runner.temp }}/cuts
+        run: |
+          python3 -m venv "$RUNNER_TEMP/faces"
+          "$RUNNER_TEMP/faces/bin/pip" install -q mediapipe pillow numpy
+          "$RUNNER_TEMP/faces/bin/python" snort/cutout/faces.py 2> "$RUNNER_TEMP/ferr" || { grep -E 'Error|error' "$RUNNER_TEMP/ferr" | tail -5; exit 1; }
       # A red run used to tell nobody: Snort waited 15 minutes before it used
       # its fallback. Now it is told at once (same opaque job id, counts only).
       - name: Tell Snort the run failed
