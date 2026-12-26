@@ -390,6 +390,9 @@ func TestEveryPostRouteIsWalked(t *testing.T) {
 	for r, c := range lineupRouteCases() { // the Lineups tab (cfplineup_test.go)
 		cases[r] = c
 	}
+	for r, c := range lineupShipCases() { // its confirm and push (lineup_ship_test.go)
+		cases[r] = c
+	}
 	routes := postRoutes(t)
 	if len(routes) < 10 {
 		t.Fatalf("only %d POST routes found in the source: the pattern no longer matches", len(routes))

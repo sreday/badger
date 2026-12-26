@@ -9,6 +9,16 @@
     .tabsrow { overflow-x: auto; margin-bottom: 12px; }
     .why { margin-top: 12px; padding: 12px 16px; border-radius: 14px; background: #fef3c7; color: #92400e; font-weight: 700; font-size: .86rem; }
     .bar { position: sticky; top: 74px; z-index: 10; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 20px; margin-bottom: 14px; }
+    .bar .do { display: flex; align-items: center; gap: 10px; }
+    .bar .do[hidden], .bar [hidden] { display: none; }
+    .tracks { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+    .tag.off { background: #fef3c7; color: #92400e; }
+    .fix { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; font-size: .8rem; font-weight: 700; color: var(--muted); }
+    .fix label { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .fix .long { flex: 1 1 260px; }
+    .fix input { min-width: 0; width: 100%; padding: 7px 10px; font-size: .86rem; }
+    .fix .short input { width: 140px; }
+    .bar > span:first-child { white-space: nowrap; }
     .bar b { font-size: 1.15rem; font-weight: 800; }
     .talk { display: grid; grid-template-columns: 110px 125px minmax(0, 1fr) auto; gap: 16px; align-items: start; padding: 16px 20px; margin-bottom: 10px; border-radius: 18px; }
     .pick { display: flex; align-items: flex-start; gap: 16px; cursor: pointer; }
@@ -35,6 +45,8 @@
     .unlock { display: flex; gap: 10px; max-width: 420px; margin-top: 14px; }
     @media (max-width: 700px) {
         .bar { top: 66px; padding: 12px 14px; }
+        .bar .do { min-width: 0; } .bar .open { padding: 10px 12px; }
+        .fix input { min-height: 44px; }
         .talk { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 8px 14px 14px; }
         .pick, .key { min-height: 44px; align-items: center; }
         .pick input[type=checkbox] { margin-top: 0; }
@@ -44,6 +56,7 @@
         .t { font-size: .98rem; } .r, .w { font-size: .88rem; }
         summary { min-height: 44px; display: flex; align-items: center; }
     }
+    @media (max-width: 400px) { .bar > span:first-child { font-size: .86rem; } .bar .do .open { font-size: .8rem; padding: 10px; } .bar { gap: 8px; } }
 </style>
 </head>
 <body>
@@ -59,11 +72,15 @@
     <section class="panel glass">
         {{if .Tabs}}<div class="tabsrow"><nav class="seg">{{range .Tabs}}<a href="lineups?e={{.ID}}"{{if .On}} class="on"{{end}}>{{.Name}}</a>{{end}}</nav></div>{{end}}
         {{with .Event}}<h2>{{.Name}}</h2><p class="lead">{{date .Day}} · {{len $.Rows}} speakers from {{$.All}} submissions{{if $.Waiting}} · {{$.Waiting}} still being scored{{end}}</p>{{end}}
+        {{if .Confirmed}}<div class="tracks">{{if .Keynotes}}<span class="tag">keynotes {{.Keynotes}}</span>{{end}}{{range .Tracks}}<span class="tag{{if .Short}} off{{end}}">{{.Name}} {{.N}}</span>{{end}}</div>{{end}}
         {{with .Problem}}<div class="why">{{.}}</div>{{end}}
         {{if not .Event}}<div class="blank">No event is within 60 days, or cfp.ninja has not been read yet.</div>{{end}}
     </section>
     {{if .Event}}
-    <div class="bar glass"><span><b id="count">{{.Picked}}</b> selected</span></div>
+    <div class="bar glass"><span><b id="count">{{.Picked}}</b> selected</span>
+        <span class="do"><button class="open" id="confirm"{{if not .Changes}} hidden{{end}}>{{if .Confirmed}}Confirm changes{{else}}Confirm lineup{{end}}</button>
+        <button class="open" id="push"{{if or (not .Confirmed) .Changes}} hidden{{end}}>Push to website<span id="mails">{{if .Emails}} · emails {{.Emails}}{{end}}</span></button></span></div>
+    <datalist id="tracks">{{range .Tracks}}<option value="{{.Name}}">{{end}}</datalist>
     {{$e := .Event.EventID}}
     {{range .Rows}}
     <div class="talk glass{{if .Picked}} on{{end}}" data-key="{{.Key}}">
@@ -73,10 +90,11 @@
             {{else if eq .Head "making"}}<span>headshot on its way</span>
             {{else if or .NoPhoto (eq .Head "needs")}}{{if eq (len .Speakers) 1}}<label>{{if .NoPhoto}}No photo. Drop one in{{else}}This photo did not work. Drop in another{{end}}<input type="file" accept="image/*" data-photo aria-label="Photo of {{.Names}}"></label>{{else}}<span>{{if .NoPhoto}}a photo is missing{{else}}the photos did not work{{end}}</span>{{end}}
             {{else}}<span>headshot to come</span>{{end}}</div>
-        <div class="body"><div class="t">{{.Title}}</div>
+        <div class="body"><div class="t">{{.Shown}}</div>
             <div class="w">{{.Names}}{{with .Roles}} · {{.}}{{end}}</div>
             {{with .Reason}}<div class="r">{{.}}</div>{{end}}
             {{if or .Tags .AI .NoPhoto}}<div class="tags">{{range .Tags}}<span class="tag">{{.}}</span>{{end}}{{if .AI}}<span class="tag">AI-written text</span>{{end}}{{if .NoPhoto}}<span class="tag">no photo</span>{{end}}</div>{{end}}
+            {{if and $.Confirmed .Picked}}<div class="fix">{{if not .Keynote}}<label class="short">Track <input type="text" list="tracks" value="{{.Track}}" data-edit="track" autocapitalize="off" spellcheck="false"></label>{{end}}<label class="long">Title <input type="text" value="{{.Shown}}" data-edit="title"></label></div>{{end}}
             <details><summary>Abstract</summary><p>{{.Abstract}}</p></details></div>
         <label class="key"><input type="checkbox" data-what="keynote" aria-label="Keynote: {{.Names}}"{{if .Keynote}} checked{{end}}>Keynote</label>
     </div>
@@ -88,6 +106,29 @@
 (function () {
     var event = {{.Event.EventID}};
     function toast(t) { var el = document.getElementById('toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(function () { el.classList.remove('on'); }, 5200); }
+    var confirmed = {{.Confirmed}}, confirm = document.getElementById('confirm'), push = document.getElementById('push');
+    function post(path, fields) {
+        fields.event = event;
+        return fetch('admin/lineups/' + path, { method: 'POST', body: new URLSearchParams(fields) })
+            .then(function (r) { return r.json().then(function (a) { if (!r.ok) throw new Error(a.error); return a; }); });
+    }
+    function ship(a) {
+        confirm.hidden = !a.changes; push.hidden = !confirmed || a.changes > 0;
+        document.getElementById('mails').textContent = a.emails ? ' · emails ' + a.emails : '';
+    }
+    function work(button, path, say) {
+        button.addEventListener('click', function () {
+            confirm.disabled = push.disabled = true;
+            toast(say);
+            post(path, {}).then(function (a) {
+                if (path === 'confirm') { location.reload(); return; }
+                toast(a.note + (a.accepted ? ' ' + a.accepted + ' talks accepted.' : '')); ship({ changes: 0, emails: 0 });
+            }).catch(function (x) { toast(x.message || 'That did not work, try again.'); })
+              .then(function () { confirm.disabled = push.disabled = false; });
+        });
+    }
+    work(confirm, 'confirm', 'Writing the sheet...');
+    work(push, 'push', 'Pushing...');
     function send(input, file) {
         var row = input.closest('.talk'), f = new FormData();
         f.append('key', row.dataset.key); f.append('photo', file);
@@ -105,6 +146,12 @@
     document.addEventListener('change', function (e) {
         var box = e.target, row = box.closest('.talk');
         if (row && 'photo' in box.dataset) { if (box.files[0]) send(box, box.files[0]); return; }
+        if (row && box.dataset.edit) {
+            post('edit', { key: row.dataset.key, what: box.dataset.edit, value: box.value })
+                .then(function (a) { ship(a); if (box.dataset.edit === 'title') row.querySelector('.t').textContent = box.value.trim(); toast('Saved. Confirm changes when you are done.'); })
+                .catch(function (x) { box.value = box.defaultValue; toast(x.message || 'Not saved, try again.'); });
+            return;
+        }
         if (!row || !box.dataset.what) return;
         var want = box.checked;
         box.disabled = true;
@@ -115,6 +162,7 @@
                 row.querySelector('[data-what=keynote]').checked = a.keynote;
                 row.classList.toggle('on', a.picked);
                 document.getElementById('count').textContent = a.count;
+                ship(a);
             })
             .catch(function (x) { box.checked = !want; toast(x.message || 'Not saved, try again.'); })
             .then(function () { box.disabled = false; });

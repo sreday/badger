@@ -416,7 +416,16 @@ func (s *Server) lineupFor(ev Event) ([]byte, error) {
 		}
 		want = h
 	} else if ev.Brand == "conf42" {
-		return nil, errNoSiteFile // Conf42's columns change by year: start from a file
+		// Conf42's columns change by year: a new event starts from the
+		// newest lineup of its series, and only when Snort wrote its tab.
+		s.lu.mu.Lock()
+		l := s.lu.m[ev.ID]
+		mine := l != nil && !l.Confirmed.IsZero()
+		s.lu.mu.Unlock()
+		if !mine {
+			return nil, errNoSiteFile
+		}
+		want = s.seriesHeader(ev)
 	}
 	header, rows, err := s.feed(ev)
 	if err != nil {

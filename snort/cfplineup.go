@@ -85,6 +85,11 @@ type lineupTalk struct {
 
 	Picked  bool `json:"picked,omitempty"`
 	Keynote bool `json:"keynote,omitempty"`
+
+	Track    string    `json:"track,omitempty"`
+	NewTitle string    `json:"new_title,omitempty"` // changed by hand on the page
+	Accepted time.Time `json:"accepted,omitempty"`  // on cfp.ninja, which emailed the speakers
+	HeadSent string    `json:"head_sent,omitempty"` // the headshot conf42/static has
 }
 
 type lineup struct {
@@ -93,6 +98,10 @@ type lineup struct {
 	Day     string                 `json:"day"`
 	Read    time.Time              `json:"read"` // the last good read of cfp.ninja
 	Talks   map[string]*lineupTalk `json:"talks"`
+
+	Confirmed time.Time                    `json:"confirmed,omitempty"`
+	Pushed    time.Time                    `json:"pushed,omitempty"`
+	Written   map[string]map[string]string `json:"written,omitempty"` // the sheet's rows as Snort wrote them, by talk
 }
 
 type lineups struct {
@@ -106,6 +115,7 @@ type lineups struct {
 	token   string
 	rules   func() (string, error)
 	kick    chan struct{}
+	busy    map[string]bool // events a confirm or push is running for
 }
 
 func (s *Server) lineupsPath() string { return filepath.Join(s.dir, "lineups.json") }
@@ -304,7 +314,7 @@ func (s *Server) takeSubmissions(ev Event, got []submissionRow) {
 		}
 	}
 	for key := range l.Talks {
-		if !have[key] {
+		if !have[key] && !l.Talks[key].Picked { // a ticked talk is never taken away by Snort
 			delete(l.Talks, key)
 		}
 	}

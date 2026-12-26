@@ -114,6 +114,19 @@ type SheetCell struct {
 	Formula string
 }
 
+func (x SheetCell) value() map[string]any {
+	v := map[string]any{}
+	switch {
+	case x.Formula != "":
+		v["formulaValue"] = x.Formula
+	case x.Number != nil:
+		v["numberValue"] = *x.Number
+	case x.Text != "":
+		v["stringValue"] = x.Text
+	}
+	return v
+}
+
 // InsertTalkRow opens a fresh row at a 0-based row index and fills it, in
 // ONE batch: Google does all of it or none. Because the row is always new,
 // nothing a person typed can be written over: a row someone added a moment
@@ -126,16 +139,7 @@ type SheetCell struct {
 func (c *Sheets) InsertTalkRow(id string, gid int64, at int, cells []SheetCell, more ...any) error {
 	vals := make([]any, len(cells))
 	for i, x := range cells {
-		v := map[string]any{}
-		switch {
-		case x.Formula != "":
-			v["formulaValue"] = x.Formula
-		case x.Number != nil:
-			v["numberValue"] = *x.Number
-		case x.Text != "":
-			v["stringValue"] = x.Text
-		}
-		vals[i] = map[string]any{"userEnteredValue": v}
+		vals[i] = map[string]any{"userEnteredValue": x.value()}
 	}
 	var reqs []any
 	reqs = append(reqs,
@@ -245,4 +249,27 @@ func (c *Sheets) SetRow(id, tab string, row int, values []string) error {
 	rng := fmt.Sprintf("%s!A%d:%s%d", quoteTab(tab), row+1, colName(len(values)-1), row+1)
 	return c.do(http.MethodPut, "/"+id+"/values/"+url.PathEscape(rng), url.Values{"valueInputOption": {"RAW"}},
 		map[string]any{"values": [][]string{values}}, nil)
+}
+
+// AddTab makes a new tab and fills it from the first row, in one request:
+// Google does all of it or none. A title that is taken is refused by
+// Google, so a tab that exists is never written over.
+func (c *Sheets) AddTab(id, title string, rows [][]SheetCell) error {
+	gid := time.Now().UnixMilli() % 2000000000
+	var data []any
+	cols := 0
+	for _, r := range rows {
+		vals := make([]any, len(r))
+		for i, x := range r {
+			vals[i] = map[string]any{"userEnteredValue": x.value()}
+		}
+		cols = max(cols, len(r))
+		data = append(data, map[string]any{"values": vals})
+	}
+	return c.do(http.MethodPost, "/"+id+":batchUpdate", nil, map[string]any{"requests": []any{
+		map[string]any{"addSheet": map[string]any{"properties": map[string]any{"sheetId": gid, "title": title,
+			"gridProperties": map[string]any{"rowCount": len(rows) + 20, "columnCount": cols + 2, "frozenRowCount": 1}}}},
+		map[string]any{"updateCells": map[string]any{
+			"start": map[string]any{"sheetId": gid, "rowIndex": 0, "columnIndex": 0}, "rows": data, "fields": "userEnteredValue"}},
+	}}, nil)
 }

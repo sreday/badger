@@ -61,6 +61,9 @@ func (s *Server) lineupRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /admin/lineups/pick", s.requireLineups(s.handleLineupPick))
 	mux.HandleFunc("GET /lineups/headshot", s.requireLineups(s.handleLineupHead))
 	mux.HandleFunc("POST /admin/lineups/photo", s.requireLineups(s.handleLineupPhoto))
+	mux.HandleFunc("POST /admin/lineups/confirm", s.requireLineups(s.handleLineupConfirm))
+	mux.HandleFunc("POST /admin/lineups/edit", s.requireLineups(s.handleLineupEdit))
+	mux.HandleFunc("POST /admin/lineups/push", s.requireLineups(s.handleLineupPush))
 	mux.HandleFunc("POST /admin/lineups/companies", s.requireLineups(s.handleLineupCompanies))
 	mux.HandleFunc("GET /api/lineups/queue", s.requireRoutine(s.handleLineupQueue))
 	mux.HandleFunc("POST /api/lineups/scores", s.requireRoutine(s.handleLineupScores))
@@ -94,6 +97,7 @@ type lineupRow struct {
 	NoPhoto      bool
 	Head         string // the headshot: ready, making, needs, nophoto or "" (its turn has not come)
 	Speakers     []string
+	Shown        string // the title as it goes out
 }
 
 func (s *Server) handleLineupsPage(w http.ResponseWriter, r *http.Request) {
@@ -128,7 +132,7 @@ func (s *Server) handleLineupsPage(w http.ResponseWriter, r *http.Request) {
 				roles = append(roles, strings.Trim(p.JobTitle+", "+p.Company, ", "))
 				row.NoPhoto = row.NoPhoto || !p.HasPhoto
 			}
-			row.Head, row.Speakers = heads[t.Key], names
+			row.Head, row.Speakers, row.Shown = heads[t.Key], names, t.title()
 			row.NoPhoto = row.NoPhoto && row.Head != "ready" && row.Head != "making"
 			row.Names, row.Roles = strings.Join(names, " & "), strings.Join(roles, " · ")
 			if t.Picked {
@@ -136,6 +140,8 @@ func (s *Server) handleLineupsPage(w http.ResponseWriter, r *http.Request) {
 			}
 			rows = append(rows, row)
 		}
+		ev, _ := s.event(cur.EventID)
+		cur.shipView(ev, data)
 		data["Event"], data["Rows"], data["Picked"], data["Waiting"], data["All"] = cur, rows, picked, waiting, len(cur.Talks)
 	}
 	s.render(w, "lineups.html", data)
@@ -171,7 +177,9 @@ func (s *Server) handleLineupPick(w http.ResponseWriter, r *http.Request) {
 			n++
 		}
 	}
-	writeJSONResp(w, http.StatusOK, map[string]any{"picked": t.Picked, "keynote": t.Keynote, "count": n})
+	a := map[string]any{"picked": t.Picked, "keynote": t.Keynote, "count": n}
+	s.shipState(l, a)
+	writeJSONResp(w, http.StatusOK, a)
 }
 
 // handleLineupCompanies takes a sponsor's company list (JSON) and sets the

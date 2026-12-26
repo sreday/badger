@@ -86,6 +86,25 @@ type LineupSheet interface {
 	SheetReady() string
 }
 
+// LineupTab writes a whole lineup into the event's tab (Conf42, where Snort
+// puts the confirmed talks in the sheet itself).
+type LineupTab interface {
+	// SyncTalks brings the event's tab in line with the rows. No tab yet: one
+	// is made, with the header and every row, in one request. A tab Snort
+	// never wrote (mine is false) that holds talks is left alone, with an
+	// error. Otherwise only what the rows say changed is touched.
+	SyncTalks(eventID string, header []string, rows []TalkRow, mine bool) error
+}
+
+// TalkRow is one talk of SyncTalks. Name and Title are what its row holds
+// now (Name1 and Title; "" = it has no row yet).
+type TalkRow struct {
+	Name, Title string
+	Cells       map[string]string // by lowercase header name, "email" for the blank-headed column
+	Changed     []string          // the columns to write in a row that is there
+	Gone        bool              // the row goes
+}
+
 // RawStore is Snoop's view of Drive, for the raw cut-outs of speakers
 // (after the AI edit, before the circle). Private: nothing is shared.
 type RawStore interface {

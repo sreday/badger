@@ -98,3 +98,13 @@ The server prints counts only. Tests use invented people.
 - **Fix the name** replaces a certificate that exists (certified.fyi emails the new one), or sets the name for one that does not yet. Someone without an email address gets a box to type it.
 - **Privacy**: people's details are in `DATA_DIR/snort/certs/` on the server only; logs and the mail log get counts. The page shows names and masked addresses.
 - Every run reports to Snap's mail log as the flow `certificates`.
+
+## Lineups (Conf42)
+
+A list per Conf42 event, from 60 days before it until 30 days after. The tab opens with its own code (`DATA_DIR/snort/lineup-code`), asked once per browser.
+
+- **The list** (`cfplineup.go`): cfp.ninja's submissions, read every half hour. Talks given before are out, one talk per speaker, the biggest score first. Nothing is ticked in advance, and nothing but the talk's own score sets the order. Tags are facts only.
+- **Scores** (`lineup_api.go`): a cloud task works `GET /api/lineups/queue` and answers `POST /api/lineups/scores`. It sees titles and abstracts with the names taken out. The scoring rules are read from Drive on every call and are never in this repo; without them scoring waits.
+- **Headshots** (`lineup_shots.go`, `compose42.go`): listed talks get a card in a pool of their own, next to the speaker cards, so nothing ships by itself. `DATA_DIR/snort/lineup-headshots` holds how many people may be edited in all; without the file none are. The cut-out run also finds the chin (`cutout/faces.py`).
+- **Confirm** (`lineup_ship.go`, `lineup_tracks.go`): tracks of 3 to 6 talks, then the event's tab in the sheet: a new one, or only the rows that changed. A tab with talks that Snort never wrote is left alone.
+- **Push**: headshots, then the lineup, then the acceptances on cfp.ninja (`SNORT_ACCEPT_KEY`), which emails the speakers. In that order: if the lineup does not go out, nobody is emailed. Pushing again accepts only talks that were not accepted before.
