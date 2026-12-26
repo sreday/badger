@@ -310,14 +310,26 @@ func (s *Server) handleShotEdit(w http.ResponseWriter, r *http.Request) {
 		writeJSONResp(w, http.StatusOK, map[string]string{"ok": "noted"})
 		return
 	}
-	s.shotBudget().Answer(1, 0)
 	// The better cut-out: the grey-backdrop creations go to the GitHub run
 	// (cutout.go); ElevenLabs' own cut-outs are kept as the fallback.
 	if len(req.Backdrops) > 0 && s.startCutout(tid, i, req.Backdrops, req.URLs) {
+		s.shotBudget().Answer(1, 0)
 		writeJSONResp(w, http.StatusOK, map[string]any{"ok": "cutting"})
 		return
 	}
-	n := s.runCuts(tid, i, s.fetchCutFiles(tid, i, req.URLs), true)
+	files := s.fetchCutFiles(tid, i, req.URLs)
+	if len(files) == 0 {
+		// The edit is made and paid for; only its addresses are wrong (a long
+		// signed link copied with a mistake). Throwing the pair away cost 18
+		// pairs on 2026-12-26. The job stays as it is and the routine sends
+		// them again; if it never does, the 30 minutes and the rounds hold.
+		s.shotBudget().Answer(0, 1)
+		log.Printf("snort: edit of job %s: no address gave a picture, asked for them again", budget.Tag(jobID(t, i)))
+		writeJSONResp(w, http.StatusUnprocessableEntity, map[string]string{"error": "None of these addresses gave a picture. The creations are fine and paid for: do not generate again. Call creative_get_flow_run_status once more and POST this again with the addresses copied exactly, whole, query string included."})
+		return
+	}
+	s.shotBudget().Answer(1, 0)
+	n := s.runCuts(tid, i, files, true)
 	writeJSONResp(w, http.StatusOK, map[string]any{"ok": "check next", "creations": n})
 }
 

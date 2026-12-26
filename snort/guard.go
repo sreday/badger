@@ -10,6 +10,7 @@ import (
 	"image/png"
 	"io"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -263,6 +264,9 @@ func download(u, p string, max int64) error {
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK { // an error page is not the picture
+		return fmt.Errorf("the address answered %d", resp.StatusCode)
+	}
 	return saveTo(p, io.LimitReader(resp.Body, max))
 }
 
