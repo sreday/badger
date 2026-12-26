@@ -298,3 +298,71 @@ func TestRecutWaiting(t *testing.T) {
 		t.Fatalf("cut again twice: %v", dispatched)
 	}
 }
+
+// The same edit result sent twice at once is taken in once: the second is
+// answered at once and starts no second run.
+func TestEditResultTwiceAtOnce(t *testing.T) {
+	s, _, mail, _, _, _ := speakerWorld(t)
+	mail.files["att1"] = []byte("original photo bytes")
+	mail.msgs = []bridge.SpeakerMessage{{ID: "m7", ThreadID: "th7", Subject: "Confirmed - Cy Placeholder - SREday Testville 2027 Q1", Text: cfpText, At: s.now(),
+		Files: []bridge.MailFile{{Name: "Cy Placeholder.jpg", MIME: "image/jpeg", ID: "att1"}}}}
+	s.intake(true)
+	s.addTalks([]string{"m7"})
+	s.runSteps()
+
+	var mu sync.Mutex
+	dispatches := 0
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		dispatches++
+		mu.Unlock()
+		w.WriteHeader(204)
+	}))
+	defer gh.Close()
+	oldAPI := apiURL
+	apiURL = gh.URL
+	defer func() { apiURL = oldAPI }()
+	s.gh = &github{tokens: parseTokens("sreday=t1")}
+
+	grey := pngBytes(t, onGrey(900, 1200))
+	asked, second := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	files := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		once.Do(func() { close(asked) })
+		<-second // the first result is still being fetched when the second arrives
+		w.Write(grey)
+	}))
+	defer files.Close()
+	picClient = files.Client()
+	defer func() { picClient = &http.Client{Timeout: 90 * time.Second} }()
+
+	edit, _ := json.Marshal(map[string]any{"urls": []string{files.URL + "/c1.png"}, "backdrops": []string{files.URL + "/grey1.png", files.URL + "/grey2.png"}})
+	call := func() *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", "/api/shots/m7~0/edit", bytes.NewReader(edit))
+		req.Header.Set("Authorization", "Bearer "+s.routineToken())
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, req)
+		return rec
+	}
+	first := make(chan *httptest.ResponseRecorder, 1)
+	go func() { first <- call() }()
+	<-asked
+	if rec := call(); rec.Code != 200 || !strings.Contains(rec.Body.String(), "already in hand") {
+		t.Fatalf("second result: %d %s", rec.Code, rec.Body.String())
+	}
+	close(second)
+	if rec := <-first; rec.Code != 200 || !strings.Contains(rec.Body.String(), "cutting") {
+		t.Fatalf("first result: %d %s", rec.Code, rec.Body.String())
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if dispatches != 1 {
+		t.Fatalf("runs started: %d", dispatches)
+	}
+	s.sp.mu.Lock()
+	n := s.talkByID("m7").Shots[0].Backdrops
+	s.sp.mu.Unlock()
+	if n != 2 {
+		t.Fatalf("pictures kept: %d", n)
+	}
+}

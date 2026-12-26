@@ -51,6 +51,28 @@ type cutState struct {
 	cutMu     sync.Mutex
 	recutOnce sync.Once // recutWaiting, once after a start
 	cutBusy   map[string]bool
+	editBusy  map[string]bool // jobs whose edit result is being taken in
+}
+
+// editOnce marks a job's edit result as being taken in. False when one
+// already is: the same result sent twice at once would save both under the
+// same names, and one would lose its pictures to the other. Call the
+// returned func when done.
+func (s *Server) editOnce(job string) (func(), bool) {
+	s.cutMu.Lock()
+	defer s.cutMu.Unlock()
+	if s.editBusy[job] {
+		return nil, false
+	}
+	if s.editBusy == nil {
+		s.editBusy = map[string]bool{}
+	}
+	s.editBusy[job] = true
+	return func() {
+		s.cutMu.Lock()
+		delete(s.editBusy, job)
+		s.cutMu.Unlock()
+	}, true
 }
 
 // cutoutKey is the key the GitHub run uses, made on first use. It is the

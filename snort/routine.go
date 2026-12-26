@@ -304,6 +304,12 @@ func (s *Server) handleShotEdit(w http.ResponseWriter, r *http.Request) {
 	}
 	tid := t.ID
 	s.sp.mu.Unlock()
+	done, first := s.editOnce(tid + "~" + strconv.Itoa(i))
+	if !first {
+		writeJSONResp(w, http.StatusOK, map[string]string{"ok": "already in hand"})
+		return
+	}
+	defer done()
 	if req.Error != "" || len(req.URLs) == 0 {
 		s.shotBudget().Answer(0, 1)
 		s.shotFailed(tid, i, "The photo edit failed: "+shortText(req.Error, 200))
