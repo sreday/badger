@@ -29,7 +29,9 @@
     .head { width: 125px; height: 100px; border-radius: 12px; background: #e8edf3; color: var(--muted); display: grid; place-items: center; text-align: center; font-size: .72rem; font-weight: 700; overflow: hidden; }
     .head img { width: 100%; height: 100%; object-fit: cover; display: block; }
     .head span { padding: 6px; }
-    .head label { display: grid; place-items: center; width: 100%; height: 100%; padding: 6px; cursor: pointer; }
+    .head label { display: grid; place-items: center; width: 100%; height: 100%; min-height: 0; padding: 6px; cursor: pointer; overflow: hidden; }
+    .head label:has(img) { padding: 0; }
+    .head label + label { border-top: 1px solid rgba(100,116,139,.25); }
     .head input { position: absolute; width: 1px; height: 1px; opacity: 0; }
     .head label:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 12px; }
     .t { font-weight: 800; overflow-wrap: anywhere; }
@@ -71,7 +73,7 @@
 {{else}}
     <section class="panel glass">
         {{if .Tabs}}<div class="tabsrow"><nav class="seg">{{range .Tabs}}<a href="lineups?e={{.ID}}"{{if .On}} class="on"{{end}}>{{.Name}}</a>{{end}}</nav></div>{{end}}
-        {{with .Event}}<h2>{{.Name}}</h2><p class="lead">{{date .Day}} · {{len $.Rows}} speakers from {{$.All}} submissions{{if $.Waiting}} · {{$.Waiting}} still being scored{{end}}</p>{{end}}
+        {{with .Event}}<h2>{{.Name}}</h2><p class="lead">{{date .Day}} · {{len $.Rows}} talks from {{$.All}} submissions{{if $.Waiting}} · {{$.Waiting}} still being scored{{end}}</p>{{end}}
         {{if .Confirmed}}<div class="tracks">{{if .Keynotes}}<span class="tag">keynotes {{.Keynotes}}</span>{{end}}{{range .Tracks}}<span class="tag{{if .Short}} off{{end}}">{{.Name}} {{.N}}</span>{{end}}</div>{{end}}
         {{with .Problem}}<div class="why">{{.}}</div>{{end}}
         {{if not .Event}}<div class="blank">No event is within 60 days, or cfp.ninja has not been read yet.</div>{{end}}
@@ -84,11 +86,11 @@
     {{$e := .Event.EventID}}
     {{range .Rows}}
     <div class="talk glass{{if .Picked}} on{{end}}" data-key="{{.Key}}">
-        <label class="pick"><input type="checkbox" data-what="picked" aria-label="Select {{.Names}}"{{if .Picked}} checked{{end}}>
+        <label class="pick"><input type="checkbox" autocomplete="off" data-what="picked" aria-label="Select {{.Names}}"{{if .Picked}} checked{{end}}>
         <span class="score">{{if .Score}}{{.Score}}{{else}}<small>scoring</small>{{end}}</span></label>
-        <div class="head">{{if eq .Head "ready"}}<img src="lineups/headshot?key={{.Key}}" alt="{{.Names}}" width="125" height="100" loading="lazy">
+        <div class="head">{{if eq .Head "ready"}}{{if eq (len .Speakers) 1}}<label title="Drop in another photo"><img src="lineups/headshot?key={{.Key}}" alt="{{.Names}}" width="125" height="100" loading="lazy"><input type="file" accept="image/*" data-photo="0" aria-label="Another photo of {{.Names}}"></label>{{else}}<img src="lineups/headshot?key={{.Key}}" alt="{{.Names}}" width="125" height="100" loading="lazy">{{end}}
             {{else if eq .Head "making"}}<span>headshot on its way</span>
-            {{else if or .NoPhoto (eq .Head "needs")}}{{if eq (len .Speakers) 1}}<label>{{if .NoPhoto}}No photo. Drop one in{{else}}This photo did not work. Drop in another{{end}}<input type="file" accept="image/*" data-photo aria-label="Photo of {{.Names}}"></label>{{else}}<span>{{if .NoPhoto}}a photo is missing{{else}}the photos did not work{{end}}</span>{{end}}
+            {{else if .Drops}}{{$one := eq (len .Speakers) 1}}{{$no := .NoPhoto}}{{range .Drops}}<label>{{if $one}}{{if $no}}No photo. Drop one in{{else}}This photo did not work. Drop in another{{end}}{{else}}{{if $no}}Photo of{{else}}New photo of{{end}} {{.First}}{{end}}<input type="file" accept="image/*" data-photo="{{.I}}" aria-label="Photo of {{.Name}}"></label>{{end}}
             {{else}}<span>headshot to come</span>{{end}}</div>
         <div class="body"><div class="t">{{.Shown}}</div>
             <div class="w">{{.Names}}{{with .Roles}} · {{.}}{{end}}</div>
@@ -96,7 +98,7 @@
             {{if or .Tags .AI .NoPhoto}}<div class="tags">{{range .Tags}}<span class="tag">{{.}}</span>{{end}}{{if .AI}}<span class="tag">AI-written text</span>{{end}}{{if .NoPhoto}}<span class="tag">no photo</span>{{end}}</div>{{end}}
             {{if and $.Confirmed .Picked}}<div class="fix">{{if not .Keynote}}<label class="short">Track <input type="text" list="tracks" value="{{.Track}}" data-edit="track" autocapitalize="off" spellcheck="false"></label>{{end}}<label class="long">Title <input type="text" value="{{.Shown}}" data-edit="title"></label></div>{{end}}
             <details><summary>Abstract</summary><p>{{.Abstract}}</p></details></div>
-        <label class="key"><input type="checkbox" data-what="keynote" aria-label="Keynote: {{.Names}}"{{if .Keynote}} checked{{end}}>Keynote</label>
+        <label class="key"><input type="checkbox" autocomplete="off" data-what="keynote" aria-label="Keynote: {{.Names}}"{{if .Keynote}} checked{{end}}>Keynote</label>
     </div>
     {{end}}{{end}}
 {{end}}
@@ -122,7 +124,7 @@
             toast(say);
             post(path, {}).then(function (a) {
                 if (path === 'confirm') { location.reload(); return; }
-                toast(a.note + (a.accepted ? ' ' + a.accepted + ' talks accepted.' : '')); ship({ changes: 0, emails: 0 });
+                toast(a.note + (a.accepted ? ' ' + a.accepted + ' talks accepted.' : '')); ship(a);
             }).catch(function (x) { toast(x.message || 'That did not work, try again.'); })
               .then(function () { confirm.disabled = push.disabled = false; });
         });
@@ -131,7 +133,7 @@
     work(push, 'push', 'Pushing...');
     function send(input, file) {
         var row = input.closest('.talk'), f = new FormData();
-        f.append('key', row.dataset.key); f.append('photo', file);
+        f.append('key', row.dataset.key); f.append('photo', file); f.append('person', input.dataset.photo);
         fetch('admin/lineups/photo', { method: 'POST', body: f })
             .then(function (r) { return r.json().then(function (a) { if (!r.ok) throw new Error(a.error); }); })
             .then(function () { row.querySelector('.head').innerHTML = '<span>headshot on its way</span>'; })
@@ -139,7 +141,7 @@
     }
     document.addEventListener('dragover', function (e) { if (e.target.closest('.head')) e.preventDefault(); });
     document.addEventListener('drop', function (e) {
-        var h = e.target.closest('.head'), i = h && h.querySelector('[data-photo]');
+        var h = e.target.closest('.head'), i = h && (e.target.closest('label') || h).querySelector('[data-photo]');
         if (h) e.preventDefault();
         if (i && e.dataTransfer.files[0]) send(i, e.dataTransfer.files[0]);
     });

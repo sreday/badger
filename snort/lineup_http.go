@@ -91,21 +91,40 @@ type lineupTab struct {
 	On       bool
 }
 
+// photoDrop is a place on the page to drop a speaker's photo.
+type photoDrop struct {
+	I    int
+	Name string
+}
+
+func (d photoDrop) First() string {
+	n, _, _ := strings.Cut(d.Name, " ")
+	return n
+}
+
 type lineupRow struct {
 	listed
 	Names, Roles string
 	NoPhoto      bool
 	Head         string // the headshot: ready, making, needs, nophoto or "" (its turn has not come)
 	Speakers     []string
+	Drops        []photoDrop
 	Shown        string // the title as it goes out
 }
 
+// withTag is the talk as the page shows it, with one more tag.
+func withTag(t *lineupTalk, tag string) *lineupTalk {
+	c := *t
+	c.Tags = append([]string{tag}, t.Tags...)
+	return &c
+}
+
 func (s *Server) handleLineupsPage(w http.ResponseWriter, r *http.Request) {
-	heads := s.headStates()
+	heads, drops := s.headStates()
 	s.lu.mu.Lock()
 	defer s.lu.mu.Unlock()
 	all := s.lineupsByDayLocked()
-	data := map[string]any{"Problem": s.lu.problem}
+	data := map[string]any{"Problem": strings.TrimSpace(s.lu.problem + " " + s.lu.wait)}
 	var cur *lineup
 	for _, l := range all {
 		if l.EventID == r.URL.Query().Get("e") {
@@ -129,11 +148,30 @@ func (s *Server) handleLineupsPage(w http.ResponseWriter, r *http.Request) {
 			var names, roles []string
 			for _, p := range t.People {
 				names = append(names, p.Name)
-				roles = append(roles, strings.Trim(p.JobTitle+", "+p.Company, ", "))
+				if x := strings.Trim(p.JobTitle+", "+p.Company, ", "); x != "" {
+					roles = append(roles, x)
+				}
 				row.NoPhoto = row.NoPhoto || !p.HasPhoto
 			}
 			row.Head, row.Speakers, row.Shown = heads[t.Key], names, t.title()
-			row.NoPhoto = row.NoPhoto && row.Head != "ready" && row.Head != "making"
+			row.NoPhoto = row.NoPhoto && row.Head != "ready" && row.Head != "making" || row.Head == "nophoto"
+			if row.Head == "" && row.NoPhoto {
+				for i, p := range t.People {
+					if !p.HasPhoto {
+						row.Drops = append(row.Drops, photoDrop{i, p.Name})
+					}
+				}
+			}
+			for _, i := range drops[t.Key] {
+				if i < len(names) {
+					row.Drops = append(row.Drops, photoDrop{i, names[i]})
+				}
+			}
+			if t.Gone {
+				row.listed.lineupTalk = withTag(t.lineupTalk, "withdrawn on cfp.ninja")
+			} else if t.Given {
+				row.listed.lineupTalk = withTag(t.lineupTalk, "given before")
+			}
 			row.Names, row.Roles = strings.Join(names, " & "), strings.Join(roles, " · ")
 			if t.Picked {
 				picked++

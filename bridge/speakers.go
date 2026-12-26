@@ -103,6 +103,8 @@ type TalkRow struct {
 	Cells       map[string]string // by lowercase header name, "email" for the blank-headed column
 	Changed     []string          // the columns to write in a row that is there
 	Gone        bool              // the row goes
+	Alone       bool              // Gone only: the speaker has no other talk in the lineup
+	Was         map[string]string // what the row was given last: a cell changed by hand since then stays
 }
 
 // RawStore is Snoop's view of Drive, for the raw cut-outs of speakers

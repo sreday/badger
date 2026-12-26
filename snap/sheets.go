@@ -211,6 +211,22 @@ func (c *Sheets) SetCell(id, tab string, row, col int, value string) error {
 		map[string]any{"values": [][]string{{value}}}, nil)
 }
 
+// SetCells writes some cells of one row in one request: all of them or none.
+func (c *Sheets) SetCells(id string, gid int64, row int, cells map[int]SheetCell) error {
+	var reqs []any
+	for col, x := range cells {
+		reqs = append(reqs, map[string]any{"updateCells": map[string]any{
+			"start":  map[string]any{"sheetId": gid, "rowIndex": row, "columnIndex": col},
+			"rows":   []any{map[string]any{"values": []any{map[string]any{"userEnteredValue": x.value()}}}},
+			"fields": "userEnteredValue",
+		}})
+	}
+	if len(reqs) == 0 {
+		return nil
+	}
+	return c.do(http.MethodPost, "/"+id+":batchUpdate", nil, map[string]any{"requests": reqs}, nil)
+}
+
 // DeleteRow takes one row out of a tab. row counts from 0.
 func (c *Sheets) DeleteRow(id string, gid int64, row int) error {
 	return c.do(http.MethodPost, "/"+id+":batchUpdate", nil, map[string]any{"requests": []any{map[string]any{

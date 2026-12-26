@@ -91,9 +91,51 @@ var cfpPhotos = func(id uint) ([]cfpSpeaker, error) {
 	return out, err
 }
 
+// peopleKey is a talk's speakers, in order.
+func peopleKey(people []lineupPerson) string {
+	var n []string
+	for _, p := range people {
+		n = append(n, p.Name)
+	}
+	return strings.Join(n, "\n")
+}
+
+func (t *talk) peopleKey() string {
+	var n []string
+	for _, p := range t.People {
+		n = append(n, p.Name)
+	}
+	return strings.Join(n, "\n")
+}
+
+// poolNames: whom each finished card was made for, by the talk's key.
+func (s *Server) poolNames() map[string]string {
+	s.sp.mu.Lock()
+	defer s.sp.mu.Unlock()
+	out := map[string]string{}
+	for _, t := range s.sp.st.Pool {
+		if t.HeadReady {
+			out[strings.TrimPrefix(t.ID, poolPrefix)] = t.peopleKey()
+		}
+	}
+	return out
+}
+
+// inWork: a photo edit is queued, being made or being checked.
+func inWork(j *shotJob) bool {
+	return j.State == jobQueued || j.State == jobEditing || j.State == jobChecking
+}
+
+// carried is a finished cut-out of somebody whose card is made anew.
+type carried struct {
+	shot shotJob
+	raw  []byte
+}
+
 // fillPool gives the best-scored listed talks without a headshot a place,
 // the soonest event first, a few at a time and within the allowance. Cards
-// whose talk left the lists are dropped with their pictures.
+// whose talk left the lists are dropped with their pictures; a card whose
+// talk has other speakers now is made anew, with the cut-outs it has.
 func (s *Server) fillPool() {
 	type want struct {
 		key, event, topic string
@@ -101,22 +143,25 @@ func (s *Server) fillPool() {
 		people            []lineupPerson
 	}
 	var wants []want
-	keep := map[string]bool{}
-	sent := map[string]bool{} // every speaker of the talk has a photo on cfp.ninja
+	keep, wanted := map[string]bool{}, map[string]string{}
+	sent := map[string]uint{} // every speaker of the talk has a photo on cfp.ninja: the proposal
 	s.lu.mu.Lock()
 	for _, l := range s.lineupsByDayLocked() {
 		list, _ := l.clean()
 		for _, t := range list {
-			keep[poolID(t.Key)] = true
-			if t.Score > 0 && len(t.People) <= 3 && s.now().Before(dayEnd(l.Day)) {
+			if t.Score > 0 && !t.Gone && len(t.People) <= 3 && s.now().Before(dayEnd(l.Day)) {
 				wants = append(wants, want{t.Key, l.EventID, topicOf(l.Name), t.ID, t.People})
+				wanted[poolID(t.Key)] = peopleKey(t.People)
 			}
 		}
-		for k := range l.Talks { // off the list, still in the CFP: its pictures stay until the purge
+		for k, t := range l.Talks { // off the list, still in the CFP: its pictures stay until the purge
 			keep[poolID(k)] = true
-			sent[poolID(k)] = true
-			for _, p := range l.Talks[k].People {
-				sent[poolID(k)] = sent[poolID(k)] && p.HasPhoto
+			all := true
+			for _, p := range t.People {
+				all = all && p.HasPhoto
+			}
+			if all {
+				sent[poolID(k)] = t.ID
 			}
 		}
 	}
@@ -124,50 +169,102 @@ func (s *Server) fillPool() {
 
 	s.sp.mu.Lock()
 	var left []*talk
-	have, busy, paid := map[string]bool{}, 0, 0
+	var late []string // the photo came after the card was made
+	have, carry, busy, paid := map[string]bool{}, map[string]map[string]carried{}, 0, 0
 	for _, t := range s.sp.st.Pool {
-		late := false // the photo came after the card was made
-		for i := range t.Shots {
-			late = late || t.Shots[i].State == "nophoto" && sent[t.ID] && s.now().Sub(t.At) > time.Hour
-		}
-		if !keep[t.ID] || late {
+		if !keep[t.ID] {
 			os.RemoveAll(s.talkDir(t.ID))
 			continue
 		}
+		if now := wanted[t.ID]; now != "" && now != t.peopleKey() {
+			t.HeadReady = false
+			settled := true
+			for i := range t.Shots {
+				x := t.Shots[i].State
+				settled = settled && x != jobEditing && x != jobChecking
+			}
+			if settled {
+				m := map[string]carried{}
+				for i := range t.Shots {
+					if x := t.Shots[i].State; x != "raw" && x != "picked" {
+						continue
+					}
+					if d, err := os.ReadFile(filepath.Join(s.talkDir(t.ID), fmt.Sprintf("raw-%d.png", i))); err == nil {
+						m[t.People[i].Name] = carried{t.Shots[i], d}
+					}
+				}
+				carry[t.ID] = m
+				os.RemoveAll(s.talkDir(t.ID))
+				continue
+			}
+		}
 		left = append(left, t)
 		have[t.ID] = true
+		asked := false
 		for i := range t.Shots {
 			switch t.Shots[i].State {
-			case "raw", "nophoto":
+			case "raw":
 				continue
-			case jobQueued, jobEditing, jobChecking:
+			case "nophoto":
+				asked = asked || sent[t.ID] != 0 && s.now().Sub(t.At) > time.Hour
+				continue
+			}
+			if inWork(&t.Shots[i]) && inHeadshot(t) {
 				busy++
 			}
 			paid++
 		}
+		if asked {
+			late = append(late, t.ID)
+			t.At = s.now() // looked at again in an hour
+		}
 	}
-	if len(left) != len(s.sp.st.Pool) {
+	if len(left) != len(s.sp.st.Pool) || len(late) > 0 {
 		s.sp.st.Pool = left
 		s.saveSpeakersLocked()
 	}
+	making := map[string]bool{} // somebody being edited on another card: the cut-out is used here when it is done
+	for _, t := range s.shotTalksLocked() {
+		for i := range t.Shots {
+			if i < len(t.People) && inHeadshot(t) && inWork(&t.Shots[i]) {
+				making[nameKey(t.People[i].Name)] = true
+			}
+		}
+	}
 	s.sp.mu.Unlock()
 
-	allowed := s.shotsAllowed()
+	for _, id := range late {
+		s.latePhotos(id, sent[id])
+	}
+
+	allowed, full := s.shotsAllowed(), false
 	for _, w := range wants {
+		old, again := carry[poolID(w.key)]
 		if have[poolID(w.key)] {
 			continue
 		}
-		if busy >= poolAtOnce || paid+len(w.people) > allowed {
-			return
+		if !again {
+			full = full || busy >= poolAtOnce || paid+len(w.people) > allowed
+			wait := full
+			for _, p := range w.people {
+				wait = wait || making[nameKey(p.Name)]
+			}
+			if wait {
+				continue
+			}
 		}
 		t := &talk{ID: poolID(w.key), Source: poolSource, EventID: w.event, Brand: "conf42", State: tWorking, Step: "headshot", Updated: s.now(), At: s.now()}
 		dir := s.talkDir(t.ID)
 		os.MkdirAll(dir, 0o700)
 		var photos []cfpSpeaker
-		asked := false
+		var asked, failed bool
 		for i, p := range w.people {
 			t.People = append(t.People, person{Name: p.Name})
 			j := shotJob{Pick: -1}
+			if c, ok := old[p.Name]; ok && saveBytes(filepath.Join(dir, fmt.Sprintf("raw-%d.png", i)), c.raw) == nil {
+				t.Shots = append(t.Shots, c.shot)
+				continue
+			}
 			if raw := s.rawOnFile(p.Name); raw != nil && saveBytes(filepath.Join(dir, fmt.Sprintf("raw-%d.png", i)), raw) == nil {
 				j.State = "raw"
 				t.Shots = append(t.Shots, j)
@@ -176,30 +273,78 @@ func (s *Server) fillPool() {
 			if !asked {
 				var err error
 				if photos, err = cfpPhotos(w.id); err != nil {
+					failed = true
 					log.Printf("snort: lineups: photos not readable (%s)", errKind(err))
-					return
+					if !again && !errors.Is(err, pgx.ErrNoRows) {
+						return
+					}
 				}
 				asked = true
 			}
 			j.State = "nophoto"
-			for _, c := range photos {
-				if plainLatin(c.Name) != p.Name {
-					continue
-				}
-				if data, ok := dataURLBytes(c.Photo); ok && saveBytes(filepath.Join(dir, fmt.Sprintf("original-%d", i)), data) == nil {
-					j.State = jobQueued
-				}
-			}
-			if j.State == jobQueued {
+			if photoOf(photos, p.Name, filepath.Join(dir, fmt.Sprintf("original-%d", i))) {
+				j.State = jobQueued
 				busy++
 				paid++
+				making[nameKey(p.Name)] = true
+				s.shotBudget().Reset(jobKeyList(jobID(t, i))...)
 			}
 			t.Shots = append(t.Shots, j)
 		}
+		if failed && !again {
+			continue // withdrawn a moment ago
+		}
 		s.sp.mu.Lock()
-		s.sp.st.Pool = append(s.sp.st.Pool, t)
-		s.saveSpeakersLocked()
+		if s.talkByID(t.ID) == nil { // a photo dropped in meanwhile may have made it
+			s.sp.st.Pool = append(s.sp.st.Pool, t)
+			s.saveSpeakersLocked()
+		}
 		s.sp.mu.Unlock()
+		s.kickSpeakers()
+	}
+}
+
+func jobKeyList(id string) []string {
+	h, r, f := jobKeys(id)
+	return []string{h, r, f}
+}
+
+// photoOf saves the speaker's photo from cfp.ninja, when there is one.
+func photoOf(photos []cfpSpeaker, name, to string) bool {
+	for _, c := range photos {
+		if plainLatin(c.Name) != name {
+			continue
+		}
+		if data, ok := dataURLBytes(c.Photo); ok && saveBytes(to, data) == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// latePhotos looks for the photos a card was missing. The other speakers'
+// pictures on it stay as they are.
+func (s *Server) latePhotos(id string, proposal uint) {
+	photos, err := cfpPhotos(proposal)
+	if err != nil {
+		return
+	}
+	s.sp.mu.Lock()
+	defer s.sp.mu.Unlock()
+	t := s.talkByID(id)
+	if t == nil {
+		return
+	}
+	on := false
+	for i := range t.Shots {
+		if t.Shots[i].State == "nophoto" && photoOf(photos, t.People[i].Name, filepath.Join(s.talkDir(id), fmt.Sprintf("original-%d", i))) {
+			t.Shots[i], on = shotJob{State: jobQueued, Pick: -1}, true
+			s.shotBudget().Reset(jobKeyList(jobID(t, i))...)
+		}
+	}
+	if on {
+		t.State, t.Step, t.Note, t.HeadReady, t.Updated = tWorking, "headshot", "", false, s.now()
+		s.saveSpeakersLocked()
 		s.kickSpeakers()
 	}
 }
@@ -327,12 +472,14 @@ func (s *Server) handleFaces(w http.ResponseWriter, r *http.Request) {
 	writeJSONResp(w, http.StatusOK, map[string]string{"ok": "noted"})
 }
 
-// headState is what the list shows for a talk's headshot.
-func (s *Server) headStates() map[string]string {
+// headStates is what the list shows for the talks' headshots, and which of
+// the speakers need a (better) photo.
+func (s *Server) headStates() (map[string]string, map[string][]int) {
 	s.sp.mu.Lock()
 	defer s.sp.mu.Unlock()
-	out := map[string]string{}
+	out, drop := map[string]string{}, map[string][]int{}
 	for _, t := range s.sp.st.Pool {
+		key := strings.TrimPrefix(t.ID, poolPrefix)
 		st := "making"
 		if t.HeadReady {
 			st = "ready"
@@ -343,13 +490,20 @@ func (s *Server) headStates() map[string]string {
 			switch t.Shots[i].State {
 			case "nophoto":
 				st = "nophoto"
+				drop[key] = append(drop[key], i)
 			case "needs":
 				st = "needs"
+				drop[key] = append(drop[key], i)
 			}
 		}
-		out[strings.TrimPrefix(t.ID, poolPrefix)] = st
+		if st == "needs" && len(drop[key]) == 0 { // parked: any of the photos may be the one
+			for i := range t.Shots {
+				drop[key] = append(drop[key], i)
+			}
+		}
+		out[key] = st
 	}
-	return out
+	return out, drop
 }
 
 func (s *Server) handleLineupHead(w http.ResponseWriter, r *http.Request) {
@@ -417,7 +571,7 @@ func (s *Server) handleLineupPhoto(w http.ResponseWriter, r *http.Request) {
 	}
 	t.State, t.Step, t.Note, t.HeadReady, t.Updated = tWorking, "headshot", "", false, s.now()
 	t.Shots[i] = shotJob{State: jobQueued, Pick: -1}
-	s.freshJobLocked(jobID(t, i), &t.Shots[i])
+	s.shotBudget().Reset(jobKeyList(jobID(t, i))...)
 	s.saveSpeakersLocked()
 	s.kickSpeakers()
 	writeJSONResp(w, http.StatusOK, map[string]string{"ok": "photo in"})

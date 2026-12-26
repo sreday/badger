@@ -65,6 +65,38 @@ func talkAt(vals [][]string, name, title string) int {
 	return at
 }
 
+// ownTab: every talk in the tab is one of the rows being written, so it is a
+// first try of Snort's that broke off half way, not somebody's work.
+func ownTab(vals [][]string, rows []bridge.TalkRow) bool {
+	nc, tc := colOf(vals[0], "name1"), colOf(vals[0], "title")
+	for i := 1; i < len(vals); i++ {
+		if strings.TrimSpace(strings.Join(vals[i], "")) == "" {
+			continue
+		}
+		known := false
+		for _, r := range rows {
+			known = known || !r.Gone && strings.TrimSpace(cell(vals[i], nc)) == r.Cells["name1"] && strings.TrimSpace(cell(vals[i], tc)) == r.Cells["title"]
+		}
+		if !known {
+			return false
+		}
+	}
+	return true
+}
+
+func nameThere(vals [][]string, name string) bool {
+	for i, nc := 1, colOf(vals[0], "name1"); i < len(vals); i++ {
+		if strings.TrimSpace(cell(vals[i], nc)) == name {
+			return true
+		}
+	}
+	return false
+}
+
+// handColumns: what people correct in the sheet. The rest is Snort's, or is
+// changed on its page.
+var handColumns = map[string]bool{"abstract": true, "email": true, "jobtitle1": true, "jobtitle2": true, "company1": true, "company2": true, "linkedin1": true, "linkedin2": true}
+
 func (s *Server) SyncTalks(eventID string, header []string, rows []bridge.TalkRow, mine bool) error {
 	if r := s.SheetReady(); r != "" {
 		return fmt.Errorf("%s", r)
@@ -133,7 +165,7 @@ func (s *Server) SyncTalks(eventID string, header []string, rows []bridge.TalkRo
 	if len(vals) == 0 || colOf(vals[0], "name1") < 0 || colOf(vals[0], "title") < 0 {
 		return fmt.Errorf("The event's tab in the sheet has no Conf42 header, so Snort left it alone.")
 	}
-	if !mine && talks > 0 {
+	if !mine && talks > 0 && !ownTab(vals, rows) {
 		return fmt.Errorf("The sheet already has a tab for this event with talks in it. Snort left it alone.")
 	}
 	again := func() (err error) { vals, err = s.sheets.Values(id, tab.Title); return }
@@ -154,6 +186,8 @@ func (s *Server) SyncTalks(eventID string, header []string, rows []bridge.TalkRo
 			if err := again(); err != nil {
 				return err
 			}
+		case r.Gone && r.Alone && nameThere(vals, r.Name):
+			lost++ // still there, under another title
 		case r.Gone: // gone already
 		case r.Name == "" && talkAt(vals, r.Cells["name1"], r.Cells["title"]) > 0: // an earlier try wrote it
 		case r.Name == "":
@@ -167,16 +201,29 @@ func (s *Server) SyncTalks(eventID string, header []string, rows []bridge.TalkRo
 		case at == 0:
 			lost++ // renamed or removed in the sheet by hand
 		default:
+			set, line, duo := map[int]SheetCell{}, tabCells(vals[0], r.Cells, at), false
 			for _, c := range r.Changed {
-				if col := tabCol(vals[0], c); col >= 0 && c != "picture" {
-					if err := s.sheets.SetCell(id, tab.Title, at, col, r.Cells[c]); err != nil {
-						return err
-					}
-				}
+				duo = duo || c == "name2"
 			}
-			if len(r.Changed) > 0 {
+			for _, c := range r.Changed {
+				col := tabCol(vals[0], c)
+				if col < 0 || c == "picture" && !duo { // the formula follows the name by itself
+					continue
+				}
+				if now := strings.TrimSpace(cell(vals[at], col)); handColumns[c] && r.Was != nil && now != strings.TrimSpace(r.Was[c]) {
+					continue // corrected by hand meanwhile
+				}
+				set[col] = line[col]
+			}
+			if len(set) > 0 {
+				if err := s.sheets.SetCells(id, tab.GID, at, set); err != nil {
+					return err
+				}
 				if err := again(); err != nil {
 					return err
+				}
+				if talkAt(vals, r.Cells["name1"], r.Cells["title"]) == 0 {
+					return fmt.Errorf("A row did not read back as written: check %s in the sheet.", r.Cells["name1"])
 				}
 			}
 		}

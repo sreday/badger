@@ -132,13 +132,10 @@ func (s *Server) startCutout(tid string, i int, backdrops, fallback []string) bo
 	}
 	job := jobID(t, i)
 	j := &t.Shots[i]
-	j.Backdrops, j.Fallback, j.Cutting = n, fallback, s.now()
+	j.Backdrops, j.Fallback, j.Cutting, j.Again = n, fallback, s.now(), false
 	s.saveSpeakersLocked()
 	s.sp.mu.Unlock()
-	body := map[string]any{"ref": "main", "inputs": map[string]string{"job": job}}
-	_, code, err := gh.do("POST", cutoutRepo, "actions/workflows/"+cutoutWorkflow+"/dispatches", body, "")
-	if err != nil || code/100 != 2 {
-		log.Printf("snort: cut-out run not started (%d)", code)
+	if !s.dispatchCutout(gh, job) {
 		s.sp.mu.Lock()
 		if t := s.talkByID(tid); t != nil && i < len(t.Shots) {
 			t.Shots[i].Cutting, t.Shots[i].Backdrops = time.Time{}, 0
@@ -149,6 +146,46 @@ func (s *Server) startCutout(tid string, i int, backdrops, fallback []string) bo
 	}
 	log.Printf("snort: cut-out run started (%d pictures)", n)
 	return true
+}
+
+func (s *Server) dispatchCutout(gh *github, job string) bool {
+	body := map[string]any{"ref": "main", "inputs": map[string]string{"job": job}}
+	_, code, err := gh.do("POST", cutoutRepo, "actions/workflows/"+cutoutWorkflow+"/dispatches", body, "")
+	if err != nil || code/100 != 2 {
+		log.Printf("snort: cut-out run not started (%d)", code)
+		return false
+	}
+	return true
+}
+
+// cutFallback goes on without the cut-out run: with ElevenLabs' own
+// cut-outs, or, when their addresses gave nothing, with one more run on the
+// creations that are on disk. They are paid for, so they are not made again
+// before that.
+func (s *Server) cutFallback(tid string, i int, fallback []string) {
+	files := s.fetchCutFiles(tid, i, fallback)
+	if len(files) == 0 {
+		s.sp.mu.Lock()
+		t := s.talkByID(tid)
+		ok := t != nil && i < len(t.Shots) && t.Shots[i].State == jobEditing && !t.Shots[i].Again && t.Shots[i].Backdrops > 0
+		job := ""
+		if ok {
+			j := &t.Shots[i]
+			for n := 0; n < j.Backdrops; n++ {
+				ok = ok && fileThere(backdropFile(s.talkDir(tid), i, n))
+			}
+			if ok {
+				j.Again, j.Cutting, job = true, s.now(), jobID(t, i)
+				s.saveSpeakersLocked()
+			}
+		}
+		s.sp.mu.Unlock()
+		if gh := s.cutoutGH(); ok && gh != nil && s.dispatchCutout(gh, job) {
+			log.Printf("snort: the saved creations are cut once more")
+			return
+		}
+	}
+	s.runCuts(tid, i, files, true)
 }
 
 // cleanVersion counts the fixes to the cut-out's clean-up (cutout/cut.py)
@@ -379,6 +416,7 @@ func (s *Server) cutoutTimeouts() {
 			if !j.Cutting.IsZero() && s.now().Sub(j.Cutting) > cutoutWait {
 				todo = append(todo, late{t.ID, i, j.Fallback})
 				j.Cutting = time.Time{}
+				j.Fired = s.now() // the edit is in: not one to hand out again
 			}
 		}
 	}
@@ -388,7 +426,7 @@ func (s *Server) cutoutTimeouts() {
 	s.sp.mu.Unlock()
 	for _, l := range todo {
 		log.Printf("snort: cut-out run late, ElevenLabs' cut-out used")
-		s.runCuts(l.tid, l.i, s.fetchCutFiles(l.tid, l.i, l.fallback), true)
+		s.cutFallback(l.tid, l.i, l.fallback)
 	}
 }
 
@@ -413,11 +451,11 @@ func (s *Server) handleCutoutFailed(w http.ResponseWriter, r *http.Request) {
 		writeJSONResp(w, http.StatusOK, map[string]string{"ok": "already in"})
 		return
 	}
-	j.Cutting = time.Time{}
+	j.Cutting, j.Fired = time.Time{}, s.now()
 	s.saveSpeakersLocked()
 	s.sp.mu.Unlock()
 	log.Printf("snort: cut-out run failed, ElevenLabs' cut-out used")
-	go s.runCuts(tid, i, s.fetchCutFiles(tid, i, fallback), true)
+	go s.cutFallback(tid, i, fallback)
 	writeJSONResp(w, http.StatusOK, map[string]string{"ok": "fallback"})
 }
 

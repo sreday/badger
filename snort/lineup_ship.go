@@ -130,7 +130,7 @@ func (l *lineup) ticked() []listed {
 // only the talks without one, into the tracks there are.
 func (l *lineup) giveTracks() {
 	var need, all []*lineupTalk
-	size := map[string]int{}
+	size, byHand := map[string]int{}, false
 	for _, t := range l.ticked() {
 		if t.Keynote {
 			t.Track = ""
@@ -141,13 +141,30 @@ func (l *lineup) giveTracks() {
 			need = append(need, t.lineupTalk)
 		} else {
 			size[t.Track]++
+			byHand = byHand || t.TrackSet
 		}
 	}
-	if len(size) == 0 {
+	room := 0
+	for _, n := range size {
+		room += max(0, trackMax-n)
+	}
+	// A few confirmed as a trial, many ticked after it: sorted anew, as long
+	// as nothing went out and nobody set a track.
+	if len(size) == 0 || len(need) > room && l.Pushed.IsZero() && !byHand {
 		for i, name := range proposeTracks(all) {
 			all[i].Track = name
 		}
 		return
+	}
+	if over := len(need) - room; over >= trackMin { // the tracks there are stay; the rest gets tracks of its own
+		rest := need[len(need)-over:]
+		need = need[:len(need)-over]
+		for i, name := range proposeTracks(rest) {
+			for size[name] > 0 {
+				name += "2"
+			}
+			rest[i].Track = name
+		}
 	}
 	for _, t := range need {
 		fit, to, top := fits(t), "", -1.0
@@ -187,7 +204,7 @@ func (l *lineup) changes(suffix string) (rows []bridge.TalkRow, want map[string]
 			rows = append(rows, bridge.TalkRow{Cells: c})
 			continue
 		}
-		r := bridge.TalkRow{Name: had["name1"], Title: had["title"], Cells: c}
+		r := bridge.TalkRow{Name: had["name1"], Title: had["title"], Cells: c, Was: had}
 		for k, v := range c {
 			if had[k] != v {
 				r.Changed = append(r.Changed, k)
@@ -199,16 +216,24 @@ func (l *lineup) changes(suffix string) (rows []bridge.TalkRow, want map[string]
 		}
 	}
 	var gone []string
+	names := map[string]bool{}
+	for _, c := range want {
+		names[c["name1"]] = true
+	}
 	for k := range l.Written {
 		if want[k] == nil {
 			gone = append(gone, k)
 		}
 	}
 	sort.Strings(gone)
+	// The rows that go come first: a talk sent in twice, the tick moved from
+	// one to the other, has the same name and title in both.
+	var first []bridge.TalkRow
 	for _, k := range gone {
-		rows = append(rows, bridge.TalkRow{Name: l.Written[k]["name1"], Title: l.Written[k]["title"], Gone: true})
+		n := l.Written[k]["name1"]
+		first = append(first, bridge.TalkRow{Name: n, Title: l.Written[k]["title"], Gone: true, Alone: !names[n]})
 	}
-	return rows, want
+	return append(first, rows...), want
 }
 
 // busyLineup lets one confirm or push of an event run at a time.
@@ -302,11 +327,57 @@ type shipAnswer struct {
 	Note     string `json:"note"`
 	Accepted int    `json:"accepted"`
 	URL      string `json:"url,omitempty"`
+	Changes  int    `json:"changes"` // what was ticked or changed while it ran
+	Emails   int    `json:"emails"`
+}
+
+// siteTalk is a talk as the sheet has it now.
+type siteTalk struct{ name, title, picture string }
+
+func siteTalks(file []byte) []siteTalk {
+	h, rows, err := parseCSV(file)
+	if err != nil {
+		return nil
+	}
+	get := func(r []string, c string) string {
+		if i := colIndex(h, c); i >= 0 && i < len(r) {
+			return strings.TrimSpace(r[i])
+		}
+		return ""
+	}
+	var out []siteTalk
+	for _, r := range rows {
+		out = append(out, siteTalk{get(r, "Name1"), get(r, "Title"), get(r, "Picture")})
+	}
+	return out
+}
+
+// inSheet finds a ticked talk among the sheet's: by speaker and title, or by
+// one of them when the other was corrected there. nil: somebody took it out.
+func inSheet(in []siteTalk, all []listed, t *lineupTalk) *siteTalk {
+	title, name := noContacts(t.title()), nameKey(t.People[0].Name)
+	mine := 0
+	for _, x := range all {
+		if nameKey(x.People[0].Name) == name {
+			mine++
+		}
+	}
+	var by *siteTalk
+	for i := range in {
+		sameN, sameT := nameKey(in[i].name) == name, in[i].title == title
+		if sameN && sameT {
+			return &in[i]
+		}
+		if sameT || sameN && mine == 1 {
+			by = &in[i]
+		}
+	}
+	return by
 }
 
 // pushLineup: headshots, lineup, then the acceptances, in that order, so
 // nobody is told before the website has them.
-func (s *Server) pushLineup(id string) (shipAnswer, error) {
+func (s *Server) pushLineup(id string) (a shipAnswer, err error) {
 	ev, ok := s.event(id)
 	if !ok || !s.busyLineup(id) {
 		return shipAnswer{}, errBusy
@@ -327,18 +398,40 @@ func (s *Server) pushLineup(id string) (shipAnswer, error) {
 	}
 	var heads []head
 	accept := map[uint]*lineupTalk{}
-	bare := 0
 	for _, t := range picked {
 		if t.Accepted.IsZero() {
 			accept[t.ID] = t.lineupTalk
 		}
+	}
+	s.lu.mu.Unlock()
+	if len(accept) > 0 && acceptKey() == "" {
+		return shipAnswer{}, errors.New("Snort can't accept talks on cfp.ninja yet (no key), so nothing went out.")
+	}
+	// The sheet as it is now decides: a row somebody took out by hand is not
+	// published, and its speaker is not told yes.
+	now, err := s.lineupFor(s.located(ev))
+	if err != nil {
+		return shipAnswer{}, errors.New("The lineup did not go out: " + err.Error() + ". Nobody was emailed.")
+	}
+	sheet := siteTalks(now)
+	cards := s.poolNames()
+	bare := 0
+	s.lu.mu.Lock()
+	for _, t := range picked {
+		row := inSheet(sheet, picked, t.lineupTalk)
+		if row == nil {
+			continue
+		}
 		data, err := os.ReadFile(filepath.Join(s.talkDir(poolID(t.Key)), head42File))
-		if err != nil {
+		if err != nil || cards[t.Key] != peopleKey(t.People) { // made for other speakers: a new one is on its way
 			bare++
 			continue
 		}
 		sum := sha256.Sum256(data)
 		h := head{key: t.Key, name: headName(t.lineupTalk, ev.Suffix), hash: hex.EncodeToString(sum[:8]), data: data}
+		if strings.HasSuffix(row.picture, "_"+ev.Suffix+".png") && !strings.ContainsAny(row.picture, `/\`) {
+			h.name = row.picture // the name as the sheet spells it
+		}
 		for _, p := range t.People {
 			h.people = append(h.people, p.Name)
 		}
@@ -347,9 +440,6 @@ func (s *Server) pushLineup(id string) (shipAnswer, error) {
 		}
 	}
 	s.lu.mu.Unlock()
-	if len(accept) > 0 && acceptKey() == "" {
-		return shipAnswer{}, errors.New("Snort can't accept talks on cfp.ninja yet (no key), so nothing went out.")
-	}
 
 	if len(heads) > 0 {
 		files := map[string][]byte{}
@@ -376,7 +466,7 @@ func (s *Server) pushLineup(id string) (shipAnswer, error) {
 	if p.Result == "refused" {
 		return shipAnswer{}, errors.New("The lineup did not go out: " + p.Note + ". Nobody was emailed.")
 	}
-	a := shipAnswer{Note: "On its way to the website.", URL: p.URL}
+	a = shipAnswer{Note: "On its way to the website.", URL: p.URL}
 	if p.Result == "same" {
 		a.Note = "The website already had this lineup."
 	}
@@ -385,8 +475,29 @@ func (s *Server) pushLineup(id string) (shipAnswer, error) {
 	}
 	s.lu.mu.Lock()
 	l.Pushed = s.now()
+	sheet = siteTalks(p.file)
+	out := 0
+	for _, t := range picked {
+		if inSheet(sheet, picked, t.lineupTalk) == nil {
+			delete(accept, t.ID)
+			out++
+		}
+	}
+	for k, t := range accept {
+		if !t.Picked { // unticked while the push ran
+			delete(accept, k)
+		}
+	}
 	s.saveLineupsLocked()
 	s.lu.mu.Unlock()
+	if out > 0 {
+		a.Note += fmt.Sprintf(" %d ticked talk(s) are not in the sheet any more: not published, not emailed.", out)
+	}
+	defer func() {
+		s.lu.mu.Lock()
+		a.Changes, a.Emails = s.shipCounts(l)
+		s.lu.mu.Unlock()
+	}()
 	if len(accept) == 0 {
 		return a, nil
 	}
@@ -439,8 +550,9 @@ var acceptTalks = func(event string, ids []uint) (done []uint, err error) {
 	if key == "" {
 		return nil, errors.New("no key")
 	}
+	failed := 0
 	for len(ids) > 0 {
-		part := ids[:min(50, len(ids))]
+		part := ids[:min(10, len(ids))] // cfp.ninja sends the emails before it answers, within 30 s
 		ids = ids[len(part):]
 		body, _ := json.Marshal(map[string]any{"event": event, "ids": part})
 		req, _ := http.NewRequest(http.MethodPost, acceptURL, bytes.NewReader(body))
@@ -455,11 +567,16 @@ var acceptTalks = func(event string, ids []uint) (done []uint, err error) {
 		var a struct {
 			Accepted []uint `json:"accepted"`
 			Already  []uint `json:"already"`
+			Failed   []uint `json:"failed"` // email not sent, proposal left as it was
 		}
 		if resp.StatusCode != http.StatusOK || json.Unmarshal(data, &a) != nil {
 			return done, fmt.Errorf("cfp.ninja answered %d", resp.StatusCode)
 		}
 		done = append(append(done, a.Accepted...), a.Already...)
+		failed += len(a.Failed)
+	}
+	if failed > 0 {
+		return done, fmt.Errorf("%d not sent", failed)
 	}
 	return done, nil
 }
@@ -507,7 +624,7 @@ func (s *Server) handleLineupEdit(w http.ResponseWriter, r *http.Request) {
 			writeJSONResp(w, http.StatusUnprocessableEntity, map[string]string{"error": "A track is one word, small letters."})
 			return
 		}
-		t.Track = v
+		t.Track, t.TrackSet = v, true
 	case "title":
 		if v == "" || len(v) > 300 {
 			writeJSONResp(w, http.StatusUnprocessableEntity, map[string]string{"error": "A title needs 1 to 300 characters."})
@@ -517,7 +634,9 @@ func (s *Server) handleLineupEdit(w http.ResponseWriter, r *http.Request) {
 		if v == t.Title {
 			t.NewTitle = ""
 		}
-		t.Keywords = firstWords(v, titleWords(v, t.Keywords))
+		if l.Pushed.IsZero() || l.Written[r.FormValue("key")] == nil { // once out, the talk's address stays
+			t.Keywords = firstWords(v, titleWords(v, t.Keywords))
+		}
 	default:
 		writeJSONResp(w, http.StatusBadRequest, map[string]string{"error": "bad request"})
 		return
@@ -530,15 +649,18 @@ func (s *Server) handleLineupEdit(w http.ResponseWriter, r *http.Request) {
 
 // shipState tells the page which of the two buttons to show after a change.
 func (s *Server) shipState(l *lineup, a map[string]any) {
+	a["changes"], a["emails"] = s.shipCounts(l)
+}
+
+func (s *Server) shipCounts(l *lineup) (changes, emails int) {
 	ev, _ := s.event(l.EventID)
 	rows, _ := l.changes(ev.Suffix)
-	emails := 0
 	for _, t := range l.ticked() {
 		if t.Accepted.IsZero() {
 			emails += len(t.People)
 		}
 	}
-	a["changes"], a["emails"] = len(rows), emails
+	return len(rows), emails
 }
 
 type trackView struct {

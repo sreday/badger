@@ -98,6 +98,17 @@ func (s *Server) stopJobLocked(id string, j *shotJob, why string) {
 	j.State, j.Reasons = "needs", why
 }
 
+// deadEdit: a job was handed out for an edit and the run died on it. Not
+// while its creations are being cut, nor while a run is still sending edits
+// in (it works several jobs one by one): each new hand-out is paid again.
+func (s *Server) deadEdit(j *shotJob) bool {
+	if j.State != jobEditing || !j.Cutting.IsZero() {
+		return false
+	}
+	out := s.now().Sub(j.Fired)
+	return out > 30*time.Minute && s.now().Sub(s.sp.st.Routine.LastEdit) > 15*time.Minute || out > 2*time.Hour
+}
+
 const (
 	whyRounds   = "The photo was edited 3 times and no result came out of it. Have a look before more pictures are made."
 	whyHandouts = "The headshot routine was given this photo 6 times and never finished it. Have a look."
@@ -109,6 +120,7 @@ type routineState struct {
 	FireToken string    `json:"fire_token,omitempty"`
 	LastFire  time.Time `json:"last_fire,omitempty"`
 	LastFetch time.Time `json:"last_fetch,omitempty"`
+	LastEdit  time.Time `json:"last_edit,omitempty"` // a run sent an edit in then: it is alive
 	Problem   string    `json:"problem,omitempty"`
 }
 
@@ -236,7 +248,7 @@ func (s *Server) handleShotQueue(w http.ResponseWriter, r *http.Request) {
 			handout, round, fire := jobKeys(jobID(t, i))
 			s.freshJobLocked(jobID(t, i), j)
 			switch {
-			case j.State == jobQueued, j.State == jobEditing && s.now().Sub(j.Fired) > 30*time.Minute:
+			case j.State == jobQueued, s.deadEdit(j):
 				// Every edit handed out is a new pair on paid credits: a job
 				// left "editing" came back every 30 minutes with no end.
 				if !bud.AllowTotal(round, maxJobRounds) {
@@ -303,6 +315,10 @@ func (s *Server) handleShotEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tid := t.ID
+	s.sp.st.Routine.LastEdit = s.now()
+	if t.Shots[i].State == jobEditing {
+		t.Shots[i].Fired = s.now()
+	}
 	s.sp.mu.Unlock()
 	if req.Error != "" || len(req.URLs) == 0 {
 		s.shotBudget().Answer(0, 1)
@@ -473,6 +489,7 @@ func (s *Server) shotFailed(talkID string, i int, why string) {
 		j.State = "needs"
 	} else {
 		j.State = jobQueued
+		j.Cutting, j.Backdrops, j.Fallback, j.Again = time.Time{}, 0, nil, false // the old pair's run says nothing about the next
 	}
 	s.saveSpeakersLocked()
 	go s.kickSpeakers()
@@ -495,6 +512,14 @@ func (s *Server) handleShotVerdict(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		s.sp.mu.Unlock()
 		writeJSONResp(w, http.StatusNotFound, map[string]string{"error": "no such job"})
+		return
+	}
+	// Two runs may hold the same check: the first answer counts. A pick is
+	// still welcome while the card waits for Marek.
+	good := !req.NotAPerson && !req.TooSmall && req.Pick >= 0
+	if st := t.Shots[i].State; st != jobChecking && !(good && st == "needs") {
+		s.sp.mu.Unlock()
+		writeJSONResp(w, http.StatusConflict, map[string]string{"error": "This check has its answer already. Go on with the next job."})
 		return
 	}
 	tid, name, brand := t.ID, strings.TrimSpace(t.People[i].Name), t.Brand
@@ -603,7 +628,7 @@ func (s *Server) fireRoutineIfNeeded() {
 				j := &t.Shots[i]
 				// A run that died mid-edit leaves its job "editing": after
 				// 30 minutes it is handed out again, so it counts as waiting.
-				if j.State == jobQueued || j.State == jobChecking || j.State == jobEditing && now.Sub(j.Fired) > 30*time.Minute {
+				if j.State == jobQueued || j.State == jobChecking || s.deadEdit(j) {
 					s.freshJobLocked(jobID(t, i), j)
 					_, _, fire := jobKeys(jobID(t, i))
 					if !bud.AllowTotal(fire, maxJobFires) {

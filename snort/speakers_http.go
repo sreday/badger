@@ -461,6 +461,7 @@ func (s *Server) handleSpeakersRetry(w http.ResponseWriter, r *http.Request) {
 	for i := range t.Shots {
 		if t.Shots[i].State == "needs" {
 			t.Shots[i].State, t.Shots[i].Tries = jobQueued, 0
+			s.shotBudget().Reset(jobKeyList(jobID(t, i))...)
 		}
 	}
 	s.saveSpeakersLocked()

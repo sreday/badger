@@ -157,6 +157,7 @@ func TestConfirmPushAmend(t *testing.T) {
 
 	// The push: headshot, lineup, acceptances.
 	saveBytes(filepath.Join(s.talkDir(poolID(talkKey(ev.ID, 2))), head42File), skyPNG())
+	readyCard(s, ev, 2, "Ben Sample")
 	a, err := s.pushLineup(ev.ID)
 	if err != nil || a.Accepted != 4 || !reflect.DeepEqual(*asked, [][]uint{{1, 2, 3, 4}}) || !strings.Contains(a.Note, "3 without a headshot") {
 		t.Fatalf("%+v %v %v", a, err, *asked)

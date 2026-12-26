@@ -77,8 +77,9 @@ func (b *bookSheet) server(t *testing.T) *httptest.Server {
 					}
 					UpdateCells *struct {
 						Start struct {
-							SheetID  int64 `json:"sheetId"`
-							RowIndex int
+							SheetID     int64 `json:"sheetId"`
+							RowIndex    int
+							ColumnIndex int
 						}
 						Rows []struct {
 							Values []struct {
@@ -111,9 +112,16 @@ func (b *bookSheet) server(t *testing.T) *httptest.Server {
 					for i, row := range q.UpdateCells.Rows {
 						at := q.UpdateCells.Start.RowIndex + i
 						var line []string
-						for _, v := range row.Values {
-							line = append(line, v.UserEnteredValue.StringValue+v.UserEnteredValue.FormulaValue)
+						if at < len(b.tabs[k]) {
+							line = append(line, b.tabs[k][at]...)
 						}
+						for j, v := range row.Values {
+							for len(line) <= q.UpdateCells.Start.ColumnIndex+j {
+								line = append(line, "")
+							}
+							line[q.UpdateCells.Start.ColumnIndex+j] = v.UserEnteredValue.StringValue + v.UserEnteredValue.FormulaValue
+						}
+						b.puts++
 						for j, v := range line {
 							if m := pictureFormula.FindStringSubmatch(v); m != nil {
 								if m[1] != strconv.Itoa(at+1) {
@@ -178,6 +186,11 @@ func TestLineupTab(t *testing.T) {
 		t.Fatalf("written over: %v", err)
 	}
 
+	// Snort's own first try, broken off: it goes on.
+	if err := s.SyncTalks(ev, head42, []bridge.TalkRow{row42("Ada Example", "", "cloud", "One"), row42("Ben Sample", "Cleo Specimen", "data", "Two")}, false); err != nil || !reflect.DeepEqual(b.tabs["DEVOPS_2027"], want) {
+		t.Fatalf("its own tab: %v", err)
+	}
+
 	// An amendment, on a tab somebody typed into: one row in under its
 	// track, one title, one row out. The typed cell stays.
 	b.tabs["DEVOPS_2027"][1][4] = "typed by hand"
@@ -195,5 +208,35 @@ func TestLineupTab(t *testing.T) {
 	}
 	if err := s.SyncTalks(ev, head42, []bridge.TalkRow{{Name: "Ada Example", Title: "One", Gone: true}}, true); err != nil || len(b.tabs["DEVOPS_2027"]) != 3 || b.tabs["DEVOPS_2027"][1][2] != "Dag Placeholder" {
 		t.Fatalf("%v %v", err, b.tabs["DEVOPS_2027"])
+	}
+}
+
+// What people correct in the sheet stays; a co-speaker who joins is in the
+// picture's name; a row kept under another title is said, not lost.
+func TestLineupTabKeepsHandWork(t *testing.T) {
+	b := &bookSheet{tabs: map[string][][]string{"DEVOPS_2027": {head42,
+		{"No", "cloud", "Ada Example", "x@example.com", "SRE", "Initech Ltd (fixed)", "", "One", "Ada Example_devops.png"},
+		{"No", "cloud", "Ben Sample", "x@example.com", "", "", "", "Retitled by hand", "Ben Sample_devops.png"}}}, gids: map[string]int64{"DEVOPS_2027": 7}}
+	s := newTestServer(t, time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC))
+	s.sheets = NewSheets(func() (string, error) { return "tok", nil })
+	s.sheets.API = b.server(t).URL
+	s.google.ClientID, s.google.ClientSecret = "id", "secret"
+	s.google.tok = googleToken{RefreshToken: "r", Email: "mark@sreday.com", Scope: "openid " + scopeSheets}
+	os.WriteFile(filepath.Join(s.dir, "sheets.json"), []byte(`{"conf42":"book"}`), 0o600)
+	s.SetLineups(&fakeSite{synced: true, events: []bridge.LineupEvent{{ID: "conf42/devops2027", Brand: "conf42", Name: "Conf42 DevOps 2027", Tab: "DEVOPS_2027"}}})
+	r := row42("Ada Example", "Finn Dummy", "cloud", "One")
+	r.Cells["company1"], r.Cells["jobtitle1"] = "Globex", "Staff SRE"
+	r.Name, r.Title, r.Changed = "Ada Example", "One", []string{"company1", "jobtitle1", "name2", "picture"}
+	r.Was = map[string]string{"company1": "Initech", "jobtitle1": "SRE", "name2": ""}
+	if err := s.SyncTalks("conf42/devops2027", head42, []bridge.TalkRow{r}, true); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"No", "cloud", "Ada Example", "x@example.com", "Staff SRE", "Initech Ltd (fixed)", "Finn Dummy", "One", "Ada Example & Finn Dummy_devops.png"}
+	if got := b.tabs["DEVOPS_2027"][1]; !reflect.DeepEqual(got, want) {
+		t.Fatalf("%v", got)
+	}
+	gone := bridge.TalkRow{Name: "Ben Sample", Title: "Two", Gone: true, Alone: true}
+	if err := s.SyncTalks("conf42/devops2027", head42, []bridge.TalkRow{gone}, true); err == nil || len(b.tabs["DEVOPS_2027"]) != 3 {
+		t.Fatal("a row that stays was not said")
 	}
 }

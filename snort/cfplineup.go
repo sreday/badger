@@ -44,7 +44,7 @@ const (
 	lineupEvery = 30 * time.Minute    // how often cfp.ninja is read
 	scoreBatch  = 25
 	scoreAgain  = 45 * time.Minute // a hand-out with no answer is given out again
-	maxScoreOut = 4                // times one talk is handed out in all
+	maxScoreOut = 4                // times one talk is handed out in a day
 	maxLineRuns = 16               // routine starts a UTC day
 	lineFireGap = 6 * time.Minute
 )
@@ -83,10 +83,12 @@ type lineupTalk struct {
 	Tags     []string  `json:"tags,omitempty"`
 	Out      time.Time `json:"out,omitempty"` // handed to the routine then
 
+	Gone    bool `json:"gone,omitempty"` // ticked, and no longer on cfp.ninja (withdrawn or cancelled)
 	Picked  bool `json:"picked,omitempty"`
 	Keynote bool `json:"keynote,omitempty"`
 
 	Track    string    `json:"track,omitempty"`
+	TrackSet bool      `json:"track_set,omitempty"` // the track was typed on the page
 	NewTitle string    `json:"new_title,omitempty"` // changed by hand on the page
 	Accepted time.Time `json:"accepted,omitempty"`  // on cfp.ninja, which emailed the speakers
 	HeadSent string    `json:"head_sent,omitempty"` // the headshot conf42/static has
@@ -107,7 +109,8 @@ type lineup struct {
 type lineups struct {
 	mu      sync.Mutex
 	m       map[string]*lineup
-	problem string
+	problem string // reading cfp.ninja
+	wait    string // why scoring waits
 	fired   time.Time
 	fetched time.Time
 	bud     *budget.Store
@@ -178,6 +181,18 @@ func (s *Server) readLineups() {
 	evs := append([]Event(nil), s.events["conf42"]...)
 	s.mu.Unlock()
 	now := s.now()
+	// The purge comes first and never waits for cfp.ninja to be readable. An
+	// event that was moved is kept by its new day.
+	s.lu.mu.Lock()
+	for _, ev := range evs {
+		if l := s.lu.m[ev.ID]; l != nil && ev.Day != "" {
+			l.Day = ev.Day
+		}
+	}
+	s.purgeLineupsLocked(now)
+	s.saveLineupsLocked()
+	s.lu.mu.Unlock()
+	problem := ""
 	for _, ev := range evs {
 		if !lineupOpen(ev, now) {
 			continue
@@ -185,17 +200,23 @@ func (s *Server) readLineups() {
 		got, err := cfpSubmissions(ev.Name)
 		if err != nil {
 			log.Printf("snort: lineups: cfp.ninja not readable (%s)", errKind(err))
-			s.lu.mu.Lock()
-			s.lu.problem = "cfp.ninja could not be read. Snort tries again every half hour."
-			s.lu.mu.Unlock()
-			return
+			problem = "cfp.ninja could not be read. Snort tries again every half hour."
+			continue
+		}
+		s.lu.mu.Lock()
+		had := s.lu.m[ev.ID] != nil && len(s.lu.m[ev.ID].Talks) > 0
+		s.lu.mu.Unlock()
+		if len(got) == 0 && had {
+			// An event renamed on one side reads as empty for a while: the
+			// list, its scores and its paid headshots stay.
+			log.Printf("snort: lineups: %s reads as empty on cfp.ninja, the list stays as it was", ev.ID)
+			problem = "cfp.ninja shows no submissions for " + ev.Name + " right now. The list stays as it was."
+			continue
 		}
 		s.takeSubmissions(ev, got)
 	}
 	s.lu.mu.Lock()
-	s.lu.problem = ""
-	s.purgeLineupsLocked(now)
-	s.saveLineupsLocked()
+	s.lu.problem = problem
 	s.lu.mu.Unlock()
 }
 
@@ -283,7 +304,7 @@ func (s *Server) takeSubmissions(ev Event, got []submissionRow) {
 		s.lu.m[ev.ID] = l
 	}
 	l.Name, l.Day, l.Read = ev.Name, ev.Day, s.now()
-	have, fresh := map[string]bool{}, 0
+	have, fresh, moved := map[string]bool{}, 0, false
 	for _, r := range got {
 		var people []lineupPerson
 		for _, p := range r.People {
@@ -306,19 +327,28 @@ func (s *Server) takeSubmissions(ev Event, got []submissionRow) {
 			t = &lineupTalk{ID: r.ID, At: r.At, Seen: s.now()}
 			l.Talks[key] = t
 		}
-		t.People = people
+		moved = moved || !sameSpeakers(t.People, people)
+		t.People, t.Gone = people, false
 		if t.Text != h {
 			t.Title, t.Abstract, t.Text = strings.TrimSpace(r.Title), strings.TrimSpace(r.Abstract), h
-			t.Score, t.Reason, t.AI, t.Keywords, t.Given, t.Out = 0, "", false, nil, false, time.Time{}
+			t.Score, t.Reason, t.AI, t.Given, t.Out = 0, "", false, false, time.Time{}
+			if l.Written[key] == nil { // in the sheet: the talk's address is made of them
+				t.Keywords = nil
+			}
 			fresh++
 		}
 	}
 	for key := range l.Talks {
-		if !have[key] && !l.Talks[key].Picked { // a ticked talk is never taken away by Snort
-			delete(l.Talks, key)
+		if have[key] {
+			continue
 		}
+		if l.Talks[key].Picked { // a ticked talk is never taken away by Snort
+			l.Talks[key].Gone = true
+			continue
+		}
+		delete(l.Talks, key)
 	}
-	look := fresh > 0
+	look := fresh > 0 || moved
 	for _, t := range l.Talks {
 		look = look || t.Earlier == nil // the last look back failed
 	}
@@ -328,6 +358,20 @@ func (s *Server) takeSubmissions(ev Event, got []submissionRow) {
 		log.Printf("snort: lineups: %s: %d submissions, %d new or changed", ev.ID, len(have), fresh)
 		s.lookBack(ev)
 	}
+}
+
+// sameSpeakers: nothing changed that the tags or the look back go by.
+func sameSpeakers(a, b []lineupPerson) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		x, y := a[i], b[i]
+		if x.Name != y.Name || x.LinkedIn != y.LinkedIn || x.Company != y.Company || x.JobTitle != y.JobTitle {
+			return false
+		}
+	}
+	return true
 }
 
 // --- What they gave before ----------------------------------------------------
@@ -357,7 +401,7 @@ func pastTalks(data []byte) []pastTalk {
 	}
 	var out []pastTalk
 	for _, r := range rows {
-		if strings.EqualFold(get(r, "status"), "draft") {
+		if st := get(r, "status"); strings.EqualFold(st, "draft") || noShowRe.MatchString(st) {
 			continue
 		}
 		t := pastTalk{title: get(r, "title"), abstract: get(r, "abstract"), names: splitNames(get(r, "name"))}
@@ -395,17 +439,34 @@ func spokeIn(p lineupPerson, t pastTalk) bool {
 	return false
 }
 
+const waitEarlier = "The earlier Conf42 lineups could not be read, so scoring waits."
+
 // lookBack finds who spoke before, and the talks the routine compares with.
 func (s *Server) lookBack(ev Event) {
 	var conf, days []pastTalk
+	// A lineup whose day is still ahead was not given yet.
+	ahead := map[string]bool{ev.Repo + "/" + ev.File: true}
+	s.mu.Lock()
+	for _, list := range s.events {
+		for _, e := range list {
+			if s.now().Before(dayEnd(e.Day)) {
+				ahead[e.Repo+"/"+e.File] = true
+			}
+		}
+	}
+	s.mu.Unlock()
+	whole := false
 	if body, err := s.gh.get(siteRepos["conf42"], "contents/_db"); err == nil {
 		var list []struct{ Name string }
-		json.Unmarshal(body, &list)
+		whole = json.Unmarshal(body, &list) == nil
 		for _, f := range list {
-			if stem := strings.TrimSuffix(f.Name, ".csv"); stem != f.Name && conf42Tab.MatchString(stem) && "_db/"+f.Name != ev.File {
-				if data, err := s.gh.file(siteRepos["conf42"], "_db/"+f.Name); err == nil {
-					conf = append(conf, pastTalks(data)...)
+			if stem := strings.TrimSuffix(f.Name, ".csv"); stem != f.Name && conf42Tab.MatchString(stem) && !ahead[siteRepos["conf42"]+"/_db/"+f.Name] {
+				data, err := s.gh.file(siteRepos["conf42"], "_db/"+f.Name)
+				if err != nil {
+					whole = false
+					break
 				}
+				conf = append(conf, pastTalks(data)...)
 			}
 		}
 	}
@@ -419,7 +480,7 @@ func (s *Server) lookBack(ev Event) {
 		}
 		json.Unmarshal(body, &tree)
 		for _, f := range tree.Tree {
-			if dayTalks.MatchString(f.Path) {
+			if dayTalks.MatchString(f.Path) && !ahead[siteRepos[b]+"/"+f.Path] {
 				if data, err := s.gh.file(siteRepos[b], f.Path); err == nil {
 					days = append(days, pastTalks(data)...)
 				}
@@ -433,10 +494,13 @@ func (s *Server) lookBack(ev Event) {
 	if l == nil {
 		return
 	}
-	if len(conf) == 0 {
-		// Without the earlier lineups a talk given before would pass as new.
-		s.lu.problem = "The earlier Conf42 lineups could not be read, so scoring waits."
+	if !whole || len(conf) == 0 {
+		// Without all the earlier lineups a talk given before would pass as new.
+		s.lu.wait = waitEarlier
 		return
+	}
+	if s.lu.wait == waitEarlier {
+		s.lu.wait = ""
 	}
 	for _, t := range l.Talks {
 		t.Earlier = nil
@@ -592,10 +656,11 @@ func nameKey(name string) string {
 
 // sameSpeaker: two submissions of one person.
 func sameSpeaker(a, b lineupPerson) bool {
-	if a.Email != "" && a.Email == b.Email {
-		return true
-	}
 	ha, hb := linkedinHandle(a.LinkedIn), linkedinHandle(b.LinkedIn)
+	if a.Email != "" && a.Email == b.Email {
+		// One mailbox may send for two people (an assistant, an agency).
+		return ha == "" || hb == "" || ha == hb || nameKey(a.Name) == nameKey(b.Name)
+	}
 	if ha != "" && hb != "" {
 		return ha == hb
 	}
@@ -611,12 +676,13 @@ type listed struct {
 }
 
 // clean is the list as shown: talks given before are out, each submitter
-// has one talk (the ticked one, else the best), the biggest score first.
+// has one talk (the ticked one, else the best), the biggest score first. A
+// ticked talk is always on it.
 // Talks still being scored come last.
 func (l *lineup) clean() (list []listed, waiting int) {
 	var all []listed
 	for k, t := range l.Talks {
-		if !t.Given {
+		if !t.Given || t.Picked {
 			all = append(all, listed{k, t})
 		}
 	}
@@ -638,7 +704,7 @@ func (l *lineup) clean() (list []listed, waiting int) {
 		for _, k := range list {
 			dup = dup || sameSpeaker(t.People[0], k.People[0])
 		}
-		if dup {
+		if dup && !t.Picked {
 			if t.Score == 0 {
 				waiting++
 			}
@@ -674,16 +740,66 @@ func cutText(s string, n int) string {
 
 // blind takes the speakers' names, addresses and links out of a text, so
 // the one who scores it cannot tell who sent it.
-var linkRe = regexp.MustCompile(`(?i)\b(?:https?://|www\.)\S+`)
+//
+// The text's words are compared in the plain alphabet, so "Łukasz" is found
+// for Lukasz. A single name counts as it is written (or in capitals): "Will"
+// and "Dev" are names, "will" and "dev" are words. In small letters it counts
+// only next to another part of the name.
+var (
+	linkRe  = regexp.MustCompile(`(?i)\b(?:https?://|www\.)\S+|\b(?:[a-z0-9-]+\.)+(?:com|io|dev|org|net|me|in|ai|co|app)/\S+`)
+	wordsRe = regexp.MustCompile(`[\p{L}\p{M}]+`)
+)
+
+func foldWord(w string) string {
+	var b strings.Builder
+	for _, r := range norm.NFD.String(latinLetters.Replace(norm.NFC.String(w))) {
+		if !unicode.Is(unicode.Mn, r) || r >= 0x0370 {
+			b.WriteRune(r)
+		}
+	}
+	return norm.NFC.String(b.String())
+}
 
 func blind(text string, people []lineupPerson) string {
-	text = emailRe.ReplaceAllString(linkRe.ReplaceAllString(text, "[link]"), "[address]")
+	text = phoneRe.ReplaceAllString(emailRe.ReplaceAllString(linkRe.ReplaceAllString(text, "[link]"), "[address]"), "[number]")
+	for _, p := range people { // where they work, not a company the talk is about
+		if c := strings.TrimSpace(p.Company); len([]rune(c)) >= 2 {
+			text = regexp.MustCompile(`(?i)(^|[^\p{L}])(at|of|from|for|with|@)(\s*)`+regexp.QuoteMeta(c)+`($|[^\p{L}\d])`).ReplaceAllString(text, "${1}${2}${3}[company]${4}")
+		}
+	}
 	for _, p := range people {
-		for _, n := range append([]string{p.Name}, strings.Fields(p.Name)...) {
+		exact, loose := map[string]bool{}, map[string]bool{}
+		for _, n := range wordsRe.FindAllString(p.Name, -1) {
+			n = foldWord(n)
 			if len([]rune(n)) >= 3 {
-				text = regexp.MustCompile(`(?i)(^|[^\p{L}])`+regexp.QuoteMeta(n)+`($|[^\p{L}])`).ReplaceAllString(text, "${1}[speaker]${2}")
+				exact[n], exact[strings.ToUpper(n)] = true, true
+			}
+			if len([]rune(n)) >= 2 {
+				loose[strings.ToLower(n)] = true
 			}
 		}
+		at := wordsRe.FindAllStringIndex(text, -1)
+		words, hit := make([]string, len(at)), make([]bool, len(at))
+		for i, x := range at {
+			words[i] = foldWord(text[x[0]:x[1]])
+			hit[i] = exact[words[i]]
+		}
+		for i := 1; i < len(at); i++ {
+			a, b := strings.ToLower(words[i-1]), strings.ToLower(words[i])
+			if a != b && loose[a] && loose[b] && len(strings.TrimSpace(text[at[i-1][1]:at[i][0]])) <= 1 {
+				hit[i-1], hit[i] = true, true
+			}
+		}
+		var out strings.Builder
+		from := 0
+		for i, x := range at {
+			if hit[i] {
+				out.WriteString(text[from:x[0]] + "[speaker]")
+				from = x[1]
+			}
+		}
+		out.WriteString(text[from:])
+		text = out.String()
 	}
 	return text
 }

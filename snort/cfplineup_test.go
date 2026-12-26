@@ -151,7 +151,7 @@ func TestNoRulesNoScoring(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer "+s.routineToken())
 	rec := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, req)
-	if !strings.Contains(rec.Body.String(), `"jobs":[]`) || s.lu.problem == "" {
+	if !strings.Contains(rec.Body.String(), `"jobs":[]`) || s.lu.wait == "" {
 		t.Fatal(rec.Body.String())
 	}
 }

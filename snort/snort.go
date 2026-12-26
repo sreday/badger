@@ -351,6 +351,7 @@ type pushAnswer struct {
 	Note   string `json:"note"`
 	Commit string `json:"commit,omitempty"`
 	URL    string `json:"url,omitempty"`
+	file   []byte // what the website has now
 }
 
 func (s *Server) handlePush(w http.ResponseWriter, r *http.Request) {
@@ -392,7 +393,9 @@ func (s *Server) push(ev Event) pushAnswer {
 	}
 	old, err := s.gh.raw(ev.Repo, ev.File)
 	if err == nil && bytes.Equal(old, file) {
-		return s.note(ev, &Push{Result: "same", Note: "the website already has this lineup"})
+		a := s.note(ev, &Push{Result: "same", Note: "the website already has this lineup"})
+		a.file = file
+		return a
 	}
 	sha, err := s.gh.commit(ev.Repo, "Snort: "+ev.Name+" lineup from the sheet", map[string][]byte{ev.File: file})
 	if err != nil {
@@ -400,7 +403,9 @@ func (s *Server) push(ev Event) pushAnswer {
 		return s.note(ev, &Push{Result: "refused", Note: "GitHub did not take it, try again in a minute"})
 	}
 	log.Printf("snort: pushed %s (%d bytes)", ev.ID, len(file))
-	return s.note(ev, &Push{Result: "pushed", Note: "pushed, the website is building", Repo: ev.Repo, Commit: sha, Build: "building", Hash: hashOf(file), Since: s.now()})
+	a := s.note(ev, &Push{Result: "pushed", Note: "pushed, the website is building", Repo: ev.Repo, Commit: sha, Build: "building", Hash: hashOf(file), Since: s.now()})
+	a.file = file
+	return a
 }
 
 // lineupFor builds the site file of an event from the sheet, or says why not.

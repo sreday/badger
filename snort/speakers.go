@@ -129,6 +129,7 @@ type shotJob struct {
 	Cutting   time.Time `json:"cutting,omitempty"`   // handed to the GitHub cut-out run then
 	Backdrops int       `json:"backdrops,omitempty"` // grey-backdrop creations on disk for it
 	Fallback  []string  `json:"fallback,omitempty"`  // ElevenLabs' own cut-outs, if the run never answers
+	Again     bool      `json:"again,omitempty"`     // its cut-out run was started a second time
 	Recut     int       `json:"recut,omitempty"`     // the clean-up version its saved creations were cut again with (cutout.go)
 
 	From  []int               `json:"from,omitempty"`  // which cut-out each creation was made from

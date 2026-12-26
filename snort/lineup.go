@@ -108,8 +108,8 @@ func lineupFile(want, header []string, rows [][]string) ([]byte, int, error) {
 	// row anyway.
 	nc, sc := -1, -1
 	for i, h := range want {
-		switch h {
-		case "name":
+		switch strings.ToLower(h) {
+		case "name", "name1":
 			nc = i
 		case "status":
 			sc = i
