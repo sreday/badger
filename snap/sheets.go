@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -214,7 +216,8 @@ func (c *Sheets) SetCell(id, tab string, row, col int, value string) error {
 // SetCells writes some cells of one row in one request: all of them or none.
 func (c *Sheets) SetCells(id string, gid int64, row int, cells map[int]SheetCell) error {
 	var reqs []any
-	for col, x := range cells {
+	for _, col := range slices.Sorted(maps.Keys(cells)) {
+		x := cells[col]
 		reqs = append(reqs, map[string]any{"updateCells": map[string]any{
 			"start":  map[string]any{"sheetId": gid, "rowIndex": row, "columnIndex": col},
 			"rows":   []any{map[string]any{"values": []any{map[string]any{"userEnteredValue": x.value()}}}},
