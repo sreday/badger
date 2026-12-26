@@ -321,7 +321,7 @@ func TestOnlyOurPagePosts(t *testing.T) {
 func TestPageAndDamage(t *testing.T) {
 	r := newRig(t)
 	p := r.phone()
-	for _, f := range []string{"", "a/app.js", "a/app.css", "a/head.js", "a/voice.js", "a/voice-f.json", "a/voice-m.json", "a/three.module.min.js", "a/app.webmanifest"} {
+	for _, f := range []string{"", "a/app.js", "a/app.css", "a/head.js", "a/voice.js", "a/voice-m.json", "a/three.module.min.js", "a/app.webmanifest"} {
 		if code, b := p.raw("GET", f, ""); code != 200 || len(b) == 0 {
 			t.Errorf("%q: %d", f, code)
 		}
@@ -373,7 +373,7 @@ func TestPhrasesMatch(t *testing.T) {
 	if err := json.Unmarshal(b, &lists); err != nil {
 		t.Fatal(err)
 	}
-	for _, v := range []string{"f", "m"} {
+	for _, v := range []string{"m"} {
 		var pack map[string][]byte
 		b, _ := os.ReadFile("voice/" + v + ".json")
 		if err := json.Unmarshal(b, &pack); err != nil {

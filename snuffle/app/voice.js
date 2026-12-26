@@ -4,44 +4,44 @@ const RATE=24000,KEEP=600,STORE='snuffle-voice-1',WAIT=8000;
 const tidy=t=>t.replace(/\s+/g,' ').trim();
 // whole short phrases, so that they come back: a full stop, a question, a line
 export const phrases=t=>(tidy(t).match(/[^.!?…]+(?:[.!?…]+(?=\s|$)|[.!?…]+(?=\S)[^.!?…]*)*[.!?…]*/g)||[]).map(tidy).filter(Boolean);
+// what is on the screen, as it is said: line by line, a link by its site; mail addresses and phone numbers stay on the screen
+export const spoken=t=>t.split('\n').map(l=>tidy(l.replace(/https?:\/\/(?:www\.)?([^\s/<>"')]+)[^\s<>"')]*/g,(m,h)=>h+(/[.,;:!?]$/.test(m)&&!/[.,;:!?]$/.test(h)?m.slice(-1):''))
+  .replace(/[^\s@<>()]+@[^\s@<>()]+\.\w+/g,'the address on the screen').replace(/\+\d[\d\s().-]{6,}\d|\b0\d[\d\s().-]{7,}\d|\b\d{9,}\b/g,'the number on the screen')
+  .replace(/^\s*(?:[-*•#>]+|\d+[.)])\s+/,'').replace(/[*`]+/g,'').replace(/[_|]+/g,' '))).filter(l=>/[\p{L}\p{N}]/u.test(l)).map(l=>/[.!?…:]$/.test(l)?l:l+'.').join(' ');
 const bytes=b64=>Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
 
 export class Voice{
-  constructor(pass){this.pass=pass;this.run=0;this.speaking=false;this.lag=null;this.base={};this.ready={f:new Map(),m:new Map()};this.playing=[];
-    try{this.who=localStorage.getItem('voice')==='m'?'m':'f'}catch{this.who='f'}}
+  constructor(pass){this.pass=pass;this.run=0;this.speaking=false;this.lag=null;this.base={};this.ready={m:new Map()};this.playing=[];this.who='m'}
   // from a tap: iPhones only start sound there
   wake(){if(!this.ctx){try{navigator.audioSession.type='playback'}catch{}this.ctx=new(window.AudioContext||window.webkitAudioContext)();this.an=this.ctx.createAnalyser();this.an.fftSize=512;this.an.connect(this.ctx.destination);this.wave=new Uint8Array(512)}
     if(this.ctx.state!=='running')this.ctx.resume()}
-  // the base for the voice in use first, then the other
-  async load(){for(const v of[this.who,this.who==='f'?'m':'f'])await this.pack(v).catch(()=>{})}
+  load(){return this.pack(this.who).catch(()=>{})}
   pack(v){return this.base[v]||=fetch(`a/voice-${v}.json`).then(r=>{if(!r.ok)throw 0;return r.json()}).catch(e=>{delete this.base[v];throw e})}
-  use(v){if(v===this.who)return;const mid=this.speaking&&this.at;this.who=v;try{localStorage.setItem('voice',v)}catch{}this.hang();
-    if(mid)this.play(mid.rest,mid.dur?Math.min(.95,Math.max(0,(this.ctx.currentTime-mid.t0)/mid.dur)):0)}
-  say(text){return this.play(phrases(text),0)}
-  stop(){this.run++;this.speaking=false;this.at=null;this.playing.forEach(s=>{s.onended=null;try{s.stop()}catch{}});this.playing=[]}
+  say(text){return this.play(phrases(text))}
+  stop(){this.run++;this.speaking=false;this.playing.forEach(s=>{s.onended=null;try{s.stop()}catch{}});this.playing=[]}
   level(){if(!this.speaking||!this.an)return 0;this.an.getByteTimeDomainData(this.wave);let s=0;for(const v of this.wave)s+=(v-128)**2;return Math.min(1,Math.max(0,Math.sqrt(s/512)/128*6.5-.04))}
 
-  async play(list,from){
+  async play(list){
     this.stop();this.wake();const run=this.run,who=this.who,asked=performance.now();if(!list.length)return;this.speaking=true;this.lag=null;
     const got=[];const ask=i=>{if(i<list.length&&!got[i]){got[i]=this.sound(list[i],who);got[i].start()}}; // the next one is fetched while this one plays
     let end=0;
     for(let i=0;i<list.length;i++){ask(i);ask(i+1);let first=true;
       try{for await(const b of got[i]){if(run!==this.run)return;
-        const skip=first&&got[i].whole&&!i?b.duration*from:0,t=Math.max(this.ctx.currentTime+.015,end+(first&&i?.12:0)),s=this.ctx.createBufferSource();
-        s.buffer=b;s.connect(this.an);s.start(t,skip);this.playing.push(s);s.onended=()=>{this.playing=this.playing.filter(x=>x!==s)};
-        if(first){const a={rest:list.slice(i),t0:t-skip,dur:got[i].whole?b.duration:0};setTimeout(()=>{if(run===this.run)this.at=a},Math.max(0,t-this.ctx.currentTime)*1000);if(this.lag===null)this.lag=performance.now()-asked}
-        first=false;end=t+b.duration-skip}}
+        const t=Math.max(this.ctx.currentTime+.015,end+(first&&i?.12:0)),s=this.ctx.createBufferSource();
+        s.buffer=b;s.connect(this.an);s.start(t);this.playing.push(s);s.onended=()=>{this.playing=this.playing.filter(x=>x!==s)};
+        if(first&&this.lag===null)this.lag=performance.now()-asked;
+        first=false;end=t+b.duration}}
       catch(e){console.warn('voice:',e&&e.message)} // this phrase stays silent, the screen has it
       if(run!==this.run)return}
-    await new Promise(r=>setTimeout(r,Math.max(0,end-this.ctx.currentTime)*1000));if(run===this.run){this.speaking=false;this.at=null}}
+    await new Promise(r=>setTimeout(r,Math.max(0,end-this.ctx.currentTime)*1000));if(run===this.run)this.speaking=false}
 
   // one phrase as a run of audio pieces
   sound(text,who){const me=this,q=[];let wake,done=false,err=null;const push=b=>{q.push(b);wake&&wake()};
-    return{whole:false,start(){(async()=>{
+    return{start(){(async()=>{
         let b=me.ready[who].get(text);
         if(!b){const p=await me.pack(who).catch(()=>({}));if(p[text])b=await me.ctx.decodeAudioData(bytes(p[text]).buffer)}
         if(!b){const kept=await me.kept(text,who);if(kept)b=me.pcm(new Int16Array(kept))}
-        if(b){this.whole=true;me.ready[who].set(text,b);if(me.ready[who].size>120)me.ready[who].delete(me.ready[who].keys().next().value);push(b);return}
+        if(b){me.ready[who].set(text,b);if(me.ready[who].size>120)me.ready[who].delete(me.ready[who].keys().next().value);push(b);return}
         await me.stream(text,who,push)})().catch(e=>{err=e}).finally(()=>{done=true;wake&&wake()})},
       async*[Symbol.asyncIterator](){for(;;){while(q.length)yield q.shift();if(done){if(err)throw err;return}await new Promise(r=>wake=r)}}}}
   pcm(i16){const b=this.ctx.createBuffer(1,i16.length,RATE),f=b.getChannelData(0);for(let i=0;i<i16.length;i++)f[i]=i16[i]/32768;return b}
@@ -70,5 +70,5 @@ export class Voice{
   async key(text,who){const h=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));return`/snuffle/kept/${who}/`+[...new Uint8Array(h)].map(x=>x.toString(16).padStart(2,'0')).join('')}
   async kept(text,who){try{const r=await(await caches.open(STORE)).match(await this.key(text,who));return r&&await r.arrayBuffer()}catch{}}
   async keep(text,who,i16){try{const c=await caches.open(STORE);await c.put(await this.key(text,who),new Response(i16.buffer));const k=await c.keys();for(const old of k.slice(0,Math.max(0,k.length-KEEP)))await c.delete(old)}catch{}}
-  forget(){this.ready={f:new Map(),m:new Map()};try{caches.delete(STORE).catch(()=>{})}catch{}}
+  forget(){this.ready={m:new Map()};try{caches.delete(STORE).catch(()=>{})}catch{}}
 }

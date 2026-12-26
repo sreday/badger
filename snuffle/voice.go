@@ -11,8 +11,8 @@ import (
 	"time"
 )
 
-// The voice. The phone holds a base of ready phrases (voice/f.json and
-// m.json) and keeps every new one it hears, so most answers start at once.
+// The voice. The phone holds a base of ready phrases (voice/m.json)
+// and keeps every new one it hears, so most answers start at once.
 // A new phrase goes from the phone straight to ElevenLabs over a line this
 // server only hands out a one-time pass for: one hop less to wait for, the
 // words never come here, and the key never leaves here.
@@ -23,7 +23,7 @@ const (
 	voiceModel = "eleven_flash_v2_5" // the fastest one
 )
 
-var voices = map[string]string{"f": "7xkIw9qTVhRVsWS0qLWu", "m": "AIJ0ViCZ83NSXLNIERjD"}
+var voices = map[string]string{"m": "AIJ0ViCZ83NSXLNIERjD"}
 
 // voiceKey is read each time: tools/snuffle-voice-key.sh puts it in place without a restart.
 func (s *Server) voiceKey() string {

@@ -5,7 +5,7 @@ The voice remote: the Badger logo as a talking 3D face, and one button.
 `face/` holds the face. `trace.py` turns the logo into vector shapes (`logo.json`), `head.js` lifts them onto the form of a head, `page.html` is the screen, `build.py` puts everything into one page. three.js is MIT licensed.
 
 - Facing forward it is the logo. Shapes never touch when it turns. No fur, gloss, pupils or tongue.
-- Hold the button to talk, let go to send (or tap, talk, tap), tap to stop it talking. The voice can be switched in the middle of a sentence.
+- Hold the button to talk, let go to send (or tap, talk, tap), tap to stop it talking. One voice, the man's (Marek, December 26 2026). While it listens the button shows a waveform of the real microphone: flat means it hears nothing.
 - The two sound files are a made-up sample sentence.
 
 ## The lock (`/snuffle/`)
@@ -25,11 +25,11 @@ Three users: Ultra, SREday, Filmforum. Badger's shared admin password opens noth
 
 As little waiting as possible. Each phrase comes from the first place that has it:
 
-1. **The base:** `voice/phrases.json`, 36 phrases in both voices, on the phone after opening. More: add a list, make one long take per voice with pauses of over a second, `voice/cut.py <folder>`.
+1. **The base:** `voice/phrases.json`, 36 phrases, on the phone after opening. More: add a list, make one long take per voice with pauses of over a second, `voice/cut.py <folder>`.
 2. **Kept:** every new phrase is saved on the phone (the last 600) and costs nothing the next time. Whole short phrases, not words: glued words sound chopped.
 3. **New:** the phone talks to ElevenLabs directly and plays while the rest is still being made. The server only hands an open phone a one-time pass, so the words never reach it and the key never leaves it. `warm()` opens the line early, for when the button goes down.
 
-`say()` gets no names or contact details; whoever calls it leaves them for the screen. Without a key the base still speaks and new phrases stay silent. The key: copy it, then `tools/snuffle-voice-key.sh` (clipboard to server, never printed, no restart). `SNUFFLE_VOICE_URL` points tests elsewhere.
+The whole answer is read out (`say`, then `show`), one answer after the other; a tap stops it. `quiet` is on the screen only: names and contact details go there, and `spoken()` keeps mail addresses and phone numbers out in any case. Without a key the base still speaks and new phrases stay silent. The key: copy it, then `tools/snuffle-voice-key.sh` (clipboard to server, never printed, no restart). `SNUFFLE_VOICE_URL` points tests elsewhere.
 
 ## Talking (`talk.go`, `app/talk.js`)
 

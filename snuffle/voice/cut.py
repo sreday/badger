@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""cut.py <folder with f1.mp3 f2.mp3 ... m1.mp3 ...>
+"""cut.py <folder with m1.mp3 m2.mp3 ...>
 Cuts long takes (one per list in phrases.json, a pause of more than a second
-between phrases) into single phrases and packs them per voice: f.json and
+between phrases) into single phrases and packs them into
 m.json, {"phrase": "<mp3, base64>"}. Needs ffmpeg."""
 import base64, json, pathlib, re, subprocess, sys
 
 HERE, takes = pathlib.Path(__file__).resolve().parent, pathlib.Path(sys.argv[1])
 lists = json.loads((HERE / "phrases.json").read_text())
-for voice in "fm":
+for voice in "m":
     pack = {}
     for n, phrases in enumerate(lists, 1):
         src = str(takes / f"{voice}{n}.mp3")

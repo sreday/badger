@@ -40,14 +40,10 @@
     <details id="before" hidden><summary>Earlier</summary><div class="talk" id="old"></div></details>
     <div class="talk" id="talk" aria-live="polite"></div>
     <div class="dock">
-      <button class="main big" id="mic">Hold to talk</button>
+      <button class="main big" id="mic"><span id="mic-text">Hold to talk</span><canvas id="wave" aria-hidden="true" hidden></canvas></button>
       <form id="type"><input name="text" aria-label="Type instead" placeholder="Or type" autocomplete="off" enterkeyhint="send"><button class="main" id="go" hidden>Send</button></form>
     </div>
     <details><summary>Settings</summary><div class="set">
-    <div class="pick two" role="group" aria-label="Voice">
-      <button type="button" data-v="f">Woman</button>
-      <button type="button" data-v="m">Man</button>
-    </div>
       <ul id="phones"></ul>
       <form id="add" hidden>
         <div class="pick" role="radiogroup" aria-label="User">

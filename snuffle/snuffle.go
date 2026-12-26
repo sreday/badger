@@ -50,7 +50,7 @@ const (
 	cookie   = "snuffle"
 )
 
-//go:embed app face/head.js face/logo.json face/three.module.min.js voice/f.json voice/m.json
+//go:embed app face/head.js face/logo.json face/three.module.min.js voice/m.json
 var content embed.FS
 
 type Config struct {
@@ -163,7 +163,7 @@ func loadAssets() (map[string]asset, error) {
 	head = bytes.Replace(head, []byte("from 'three'"), []byte("from './three.module.min.js'"), 1)
 	all := map[string][]byte{
 		"index.html": read("app/index.html"), "app.css": read("app/app.css"), "app.js": read("app/app.js"), "voice.js": read("app/voice.js"), "box.js": read("app/box.js"), "talk.js": read("app/talk.js"), "mic.js": read("app/mic.js"),
-		"voice-f.json": read("voice/f.json"), "voice-m.json": read("voice/m.json"),
+		"voice-m.json": read("voice/m.json"),
 		"app.webmanifest": read("app/app.webmanifest"), "head.js": head, "three.module.min.js": read("face/three.module.min.js"),
 	}
 	for name, raw := range all {

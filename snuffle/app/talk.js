@@ -16,7 +16,7 @@ export class Ear{
     if(this.state==='over'){this.close();return}
     await this.ctx.resume();await this.ctx.audioWorklet.addModule('a/mic.js');
     if(this.state==='over'){this.close();return}
-    this.node=new AudioWorkletNode(this.ctx,'mic',{numberOfOutputs:1});this.ctx.createMediaStreamSource(this.mic).connect(this.node);this.node.connect(this.ctx.destination); // silent; some browsers only run what is connected
+    this.node=new AudioWorkletNode(this.ctx,'mic',{numberOfOutputs:1});const src=this.ctx.createMediaStreamSource(this.mic);src.connect(this.node);this.an=this.ctx.createAnalyser();this.an.fftSize=1024;src.connect(this.an);this.node.connect(this.ctx.destination); // silent; some browsers only run what is connected
     this.node.port.onmessage=e=>{if(e.data===null)return this.flushed&&this.flushed();this.send(e.data)};
     this.state='on'}
   async line(){
@@ -30,6 +30,8 @@ export class Ear{
         else if(m.error)no(new Error(m.message_type==='commit_throttled'?'short':m.message_type==='quota_exceeded'?'ElevenLabs has no credits left. Type it instead.':'The listening line refused. Try again.'))};
       ws.onclose=ws.onerror=()=>no(new Error('The listening line broke. Try again.'))});this.done.catch(()=>{})}
   send(pcm,commit=false){const m=JSON.stringify({message_type:'input_audio_chunk',audio_base_64:b64(pcm.buffer),commit,sample_rate:16000});this.ready?this.ws.readyState===1&&this.ws.send(m):this.queue.push(m)}
+  // how loud it is right now, 0 to 1: the real microphone, so a flat line means it hears nothing
+  level(){if(!this.an)return 0;const d=this.wave||=new Float32Array(1024);this.an.getFloatTimeDomainData(d);let s=0;for(const v of d)s+=v*v;return Math.min(1,Math.max(0,Math.sqrt(Math.sqrt(s/1024))*1.9-.1))}
   // the words, or '' when there were none
   async stop(){
     if(this.state!=='on'){this.close();return''}
@@ -40,7 +42,7 @@ export class Ear{
       return(await Promise.race([this.done,new Promise((_,no)=>setTimeout(()=>this.words?no(new Error('late')):no(new Error('No answer from the listening line. Try again.')),8000))])).trim()}
     catch(e){if(e.message==='short')return'';if(this.words)return this.words.trim();throw e}
     finally{this.close()}}
-  quiet(){this.mic?.getTracks().forEach(t=>t.stop());this.mic=null;this.ctx?.close().catch(()=>{});this.ctx=null;try{navigator.audioSession.type='playback'}catch{}}
+  quiet(){this.mic?.getTracks().forEach(t=>t.stop());this.mic=this.an=null;this.ctx?.close().catch(()=>{});this.ctx=null;try{navigator.audioSession.type='playback'}catch{}}
   close(){this.state='over';this.quiet();try{this.ws?.close()}catch{}}
 }
 
