@@ -1,54 +1,22 @@
 package snort
 
 import (
-	"crypto/hmac"
-	"crypto/rand"
-	"crypto/sha256"
-	"crypto/subtle"
-	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 
-	"github.com/sreday/badger/web"
 )
 
-// The Lineups tab's page. It shows submissions and scores, so it opens only
-// with its own code on top of the shared login: the code is made on the
-// server (DataDir/snort/lineup-code) and asked for once per browser.
+// The Lineups tab's page, behind the same login as the other tabs.
 
-const lineupCookie = "snort_lineups"
-
-func (s *Server) lineupCode() string {
-	p := filepath.Join(s.dir, "lineup-code")
-	if b, err := os.ReadFile(p); err == nil && len(strings.TrimSpace(string(b))) >= 12 {
-		return strings.TrimSpace(string(b))
-	}
-	b := make([]byte, 8)
-	rand.Read(b)
-	code := hex.EncodeToString(b)
-	os.WriteFile(p, []byte(code+"\n"), 0o600)
-	return code
-}
-
-func (s *Server) lineupPass() string {
-	m := hmac.New(sha256.New, []byte(s.lineupCode()))
-	m.Write([]byte("snort lineups"))
-	return hex.EncodeToString(m.Sum(nil))
-}
-
-func (s *Server) requireLineups(next http.HandlerFunc) http.HandlerFunc {
+// lineupPost: a click has to come from Snort's own page. The browser sends
+// the login along with any request, and a push emails people.
+func (s *Server) lineupPost(next http.HandlerFunc) http.HandlerFunc {
 	return s.requireAdmin(func(w http.ResponseWriter, r *http.Request) {
-		c, err := r.Cookie(lineupCookie)
-		if err != nil || subtle.ConstantTimeCompare([]byte(c.Value), []byte(s.lineupPass())) != 1 {
-			if r.Method == http.MethodGet && !strings.HasPrefix(r.URL.Path, "/api/") {
-				s.render(w, "lineups.html", map[string]any{"Locked": true})
-				return
-			}
-			writeJSONResp(w, http.StatusForbidden, map[string]string{"error": "Open the Lineups tab again and type the code."})
+		if from := r.Header.Get("Sec-Fetch-Site"); from != "" && from != "same-origin" {
+			writeJSONResp(w, http.StatusForbidden, map[string]string{"error": "Open the Lineups tab and click there."})
 			return
 		}
 		next(w, r)
@@ -56,34 +24,16 @@ func (s *Server) requireLineups(next http.HandlerFunc) http.HandlerFunc {
 }
 
 func (s *Server) lineupRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /lineups", s.requireLineups(s.handleLineupsPage))
-	mux.HandleFunc("POST /admin/lineups/unlock", s.requireAdmin(s.handleLineupUnlock))
-	mux.HandleFunc("POST /admin/lineups/pick", s.requireLineups(s.handleLineupPick))
-	mux.HandleFunc("GET /lineups/headshot", s.requireLineups(s.handleLineupHead))
-	mux.HandleFunc("POST /admin/lineups/photo", s.requireLineups(s.handleLineupPhoto))
-	mux.HandleFunc("POST /admin/lineups/confirm", s.requireLineups(s.handleLineupConfirm))
-	mux.HandleFunc("POST /admin/lineups/edit", s.requireLineups(s.handleLineupEdit))
-	mux.HandleFunc("POST /admin/lineups/push", s.requireLineups(s.handleLineupPush))
-	mux.HandleFunc("POST /admin/lineups/companies", s.requireLineups(s.handleLineupCompanies))
+	mux.HandleFunc("GET /lineups", s.requireAdmin(s.handleLineupsPage))
+	mux.HandleFunc("POST /admin/lineups/pick", s.lineupPost(s.handleLineupPick))
+	mux.HandleFunc("GET /lineups/headshot", s.requireAdmin(s.handleLineupHead))
+	mux.HandleFunc("POST /admin/lineups/photo", s.lineupPost(s.handleLineupPhoto))
+	mux.HandleFunc("POST /admin/lineups/confirm", s.lineupPost(s.handleLineupConfirm))
+	mux.HandleFunc("POST /admin/lineups/edit", s.lineupPost(s.handleLineupEdit))
+	mux.HandleFunc("POST /admin/lineups/push", s.lineupPost(s.handleLineupPush))
+	mux.HandleFunc("POST /admin/lineups/companies", s.lineupPost(s.handleLineupCompanies))
 	mux.HandleFunc("GET /api/lineups/queue", s.requireRoutine(s.handleLineupQueue))
 	mux.HandleFunc("POST /api/lineups/scores", s.requireRoutine(s.handleLineupScores))
-}
-
-func (s *Server) handleLineupUnlock(w http.ResponseWriter, r *http.Request) {
-	if web.AdminLocked(r) {
-		web.TooMany(w)
-		return
-	}
-	code := strings.TrimSpace(r.FormValue("code"))
-	if subtle.ConstantTimeCompare([]byte(code), []byte(s.lineupCode())) != 1 {
-		web.AdminFailed(r, code)
-		s.render(w, "lineups.html", map[string]any{"Locked": true, "Wrong": true})
-		return
-	}
-	web.AdminPassed(r)
-	http.SetCookie(w, &http.Cookie{Name: lineupCookie, Value: s.lineupPass(), Path: s.cfg.Base, MaxAge: 180 * 24 * 3600,
-		HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode})
-	http.Redirect(w, r, s.cfg.Base+"/lineups", http.StatusSeeOther)
 }
 
 type lineupTab struct {
@@ -120,7 +70,7 @@ func withTag(t *lineupTalk, tag string) *lineupTalk {
 }
 
 func (s *Server) handleLineupsPage(w http.ResponseWriter, r *http.Request) {
-	heads, drops := s.headStates()
+	heads, drops, onFile := s.headStates()
 	s.lu.mu.Lock()
 	defer s.lu.mu.Unlock()
 	all := s.lineupsByDayLocked()
@@ -172,6 +122,9 @@ func (s *Server) handleLineupsPage(w http.ResponseWriter, r *http.Request) {
 			} else if t.Given {
 				row.listed.lineupTalk = withTag(t.lineupTalk, "given before")
 			}
+			if row.Head == "ready" && onFile[t.Key] {
+				row.listed.lineupTalk = withTag(row.listed.lineupTalk, "headshot on file")
+			}
 			row.Names, row.Roles = strings.Join(names, " & "), strings.Join(roles, " · ")
 			if t.Picked {
 				picked++
@@ -195,7 +148,7 @@ func (s *Server) handleLineupPick(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t := l.Talks[r.FormValue("key")]
-	on := r.FormValue("on") == "1"
+	on, was := r.FormValue("on") == "1", *t
 	switch r.FormValue("what") {
 	case "picked":
 		t.Picked = on
@@ -207,7 +160,11 @@ func (s *Server) handleLineupPick(w http.ResponseWriter, r *http.Request) {
 		writeJSONResp(w, http.StatusBadRequest, map[string]string{"error": "bad request"})
 		return
 	}
-	s.saveLineupsLocked()
+	if !s.saveLineupsLocked() {
+		t.Picked, t.Keynote = was.Picked, was.Keynote
+		writeJSONResp(w, http.StatusInternalServerError, map[string]string{"error": "Not saved, try again."})
+		return
+	}
 	n := 0
 	list, _ := l.clean()
 	for _, x := range list {

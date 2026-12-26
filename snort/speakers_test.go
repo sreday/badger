@@ -320,6 +320,23 @@ func (f *fakeRaw) FindRaw(name string) ([]byte, bool, error) {
 	return d, ok, nil
 }
 func (f *fakeRaw) RawReady() string { return "" }
+func (f *fakeRaw) AddRaw(_, file string, data []byte) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	name := strings.TrimSuffix(file, ".png")
+	if f.saved[name] != nil {
+		return false, nil
+	}
+	f.saved[name] = data
+	return true, nil
+}
+func (f *fakeRaw) DropRaw(name string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.saved, name)
+	return nil
+}
+func (f *fakeRaw) RawRoom() (int64, error) { return -1, nil }
 
 func pngBytes(t *testing.T, f *fimg) []byte {
 	var b bytes.Buffer

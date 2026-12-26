@@ -132,6 +132,101 @@ type carried struct {
 	raw  []byte
 }
 
+// sharedShot is the person's finished cut-out from another lineup card, so
+// somebody with a talk alone and one with others has one headshot, made
+// once. failed: their photo did not work there.
+func (s *Server) sharedShotLocked(not, name string) (c carried, ok, failed bool) {
+	for _, o := range s.sp.st.Pool {
+		if o.ID == not {
+			continue
+		}
+		for k := range o.Shots {
+			x := &o.Shots[k]
+			if k >= len(o.People) || x.Follow || !sameName(o.People[k].Name, name) {
+				continue
+			}
+			failed = failed || x.State == "needs"
+			if x.State != "raw" && x.State != "picked" {
+				continue
+			}
+			if d, err := os.ReadFile(filepath.Join(s.talkDir(o.ID), fmt.Sprintf("raw-%d.png", k))); err == nil && len(d) > 0 {
+				return carried{shotJob{State: "raw", Pick: x.Pick, From: x.From, Faces: x.Faces, Earlier: x.Earlier}, d}, true, false
+			}
+		}
+	}
+	return carried{}, false, failed
+}
+
+// shareCutsLocked brings the cut-outs to the other cards of the same person
+// that lack one, or that wait for the newer one.
+func (s *Server) shareCutsLocked() {
+	on := false
+	for _, t := range s.sp.st.Pool {
+		for i := range t.Shots {
+			x := &t.Shots[i]
+			if i >= len(t.People) || x.State != "nophoto" && x.State != "needs" && !(x.Follow && !inWork(x)) {
+				continue
+			}
+			c, ok, _ := s.sharedShotLocked(t.ID, t.People[i].Name)
+			if !ok || saveBytes(filepath.Join(s.talkDir(t.ID), fmt.Sprintf("raw-%d.png", i)), c.raw) != nil {
+				continue
+			}
+			*x, on = c.shot, true
+			s.settleLocked(t)
+		}
+	}
+	if on {
+		s.saveSpeakersLocked()
+		s.kickSpeakers()
+	}
+}
+
+// settleLocked: one of the card's cut-outs is new, the headshot is made again.
+func (s *Server) settleLocked(t *talk) {
+	t.HeadReady, t.Updated = false, s.now()
+	for k := range t.Shots {
+		if t.Shots[k].State == "needs" {
+			return
+		}
+	}
+	t.State, t.Step, t.Note = tWorking, "headshot", ""
+}
+
+// findRaw asks the store for a person, as the name is written and in the
+// plain alphabet.
+func (s *Server) findRaw(name string) ([]byte, bool, error) {
+	name = strings.TrimSpace(name)
+	d, ok, err := s.sp.raw.FindRaw(name)
+	if p := plainLatin(name); err == nil && !ok && p != name && p != "" {
+		return s.sp.raw.FindRaw(p)
+	}
+	return d, ok, err
+}
+
+// unstoreLocked takes a cut-out of somebody who was not in a lineup out of the
+// store with their card, unless another card of theirs still has it.
+func (s *Server) unstoreLocked(t *talk, i int) {
+	if !t.Shots[i].Stored || i >= len(t.People) {
+		return
+	}
+	name := t.People[i].Name
+	for _, o := range s.sp.st.Pool {
+		for k := range o.Shots {
+			if x := &o.Shots[k]; o != t && k < len(o.People) && sameName(o.People[k].Name, name) && (x.State == "raw" || x.State == "picked") {
+				x.Stored = !x.Shipped
+				return
+			}
+		}
+	}
+	if s.sp.raw != nil {
+		go func() {
+			if err := s.sp.raw.DropRaw(name); err != nil {
+				log.Printf("snort: raw store: an unused cut-out could not be taken out")
+			}
+		}()
+	}
+}
+
 // fillPool gives the best-scored listed talks without a headshot a place,
 // the soonest event first, a few at a time and within the allowance. Cards
 // whose talk left the lists are dropped with their pictures; a card whose
@@ -168,11 +263,15 @@ func (s *Server) fillPool() {
 	s.lu.mu.Unlock()
 
 	s.sp.mu.Lock()
+	s.shareCutsLocked()
 	var left []*talk
 	var late []string // the photo came after the card was made
 	have, carry, busy, paid := map[string]bool{}, map[string]map[string]carried{}, 0, 0
 	for _, t := range s.sp.st.Pool {
 		if !keep[t.ID] {
+			for i := range t.Shots {
+				s.unstoreLocked(t, i)
+			}
 			os.RemoveAll(s.talkDir(t.ID))
 			continue
 		}
@@ -265,8 +364,19 @@ func (s *Server) fillPool() {
 				t.Shots = append(t.Shots, c.shot)
 				continue
 			}
-			if raw := s.rawOnFile(p.Name); raw != nil && saveBytes(filepath.Join(dir, fmt.Sprintf("raw-%d.png", i)), raw) == nil {
-				j.State = "raw"
+			s.sp.mu.Lock()
+			c, ok, bad := s.sharedShotLocked(t.ID, p.Name)
+			s.sp.mu.Unlock()
+			if ok && saveBytes(filepath.Join(dir, fmt.Sprintf("raw-%d.png", i)), c.raw) == nil {
+				t.Shots = append(t.Shots, c.shot)
+				continue
+			}
+			if raw, mark := s.rawOnFile(p.Name); raw != nil && saveBytes(filepath.Join(dir, fmt.Sprintf("raw-%d.png", i)), raw) == nil {
+				t.Shots = append(t.Shots, earlierShot(mark))
+				continue
+			}
+			if bad { // one better photo, on either card, is for both
+				j.State = "needs"
 				t.Shots = append(t.Shots, j)
 				continue
 			}
@@ -336,8 +446,18 @@ func (s *Server) latePhotos(id string, proposal uint) {
 		return
 	}
 	on := false
+	busy := func(name string) bool { // on another card already: shared when it is done
+		for _, o := range s.shotTalksLocked() {
+			for k := range o.Shots {
+				if o != t && k < len(o.People) && sameName(o.People[k].Name, name) && (inWork(&o.Shots[k]) && inHeadshot(o) || isPool(o.ID) && o.Shots[k].State == "needs") {
+					return true
+				}
+			}
+		}
+		return false
+	}
 	for i := range t.Shots {
-		if t.Shots[i].State == "nophoto" && photoOf(photos, t.People[i].Name, filepath.Join(s.talkDir(id), fmt.Sprintf("original-%d", i))) {
+		if t.Shots[i].State == "nophoto" && !busy(t.People[i].Name) && photoOf(photos, t.People[i].Name, filepath.Join(s.talkDir(id), fmt.Sprintf("original-%d", i))) {
 			t.Shots[i], on = shotJob{State: jobQueued, Pick: -1}, true
 			s.shotBudget().Reset(jobKeyList(jobID(t, i))...)
 		}
@@ -359,28 +479,22 @@ func dayEnd(day string) time.Time {
 
 // rawOnFile: the person's cut-out from an earlier headshot, so nobody is
 // edited (and paid for) twice.
-func (s *Server) rawOnFile(name string) []byte {
-	if raw, _ := s.sameShot("", name, false); raw != nil {
-		return raw
-	}
+func (s *Server) rawOnFile(name string) ([]byte, faceMark) {
 	s.sp.mu.Lock()
-	for _, o := range s.sp.st.Pool {
-		for k := range o.Shots {
-			if st := o.Shots[k].State; (st == "raw" || st == "picked") && sameName(o.People[k].Name, name) {
-				if d, err := os.ReadFile(filepath.Join(s.talkDir(o.ID), fmt.Sprintf("raw-%d.png", k))); err == nil && len(d) > 0 {
-					s.sp.mu.Unlock()
-					return d
-				}
-			}
-		}
-	}
+	marks := s.rawFacesLocked()
 	s.sp.mu.Unlock()
+	if raw, _ := s.sameShot("", name, false); raw != nil {
+		return raw, marks[normName(name)]
+	}
 	if s.sp.raw != nil && s.sp.raw.RawReady() == "" {
-		if d, ok, err := s.sp.raw.FindRaw(name); err == nil && ok {
-			return d
+		if d, ok, err := s.findRaw(name); err == nil && ok {
+			return d, marks[normName(name)]
+		}
+		if d, ok, err := s.sp.raw.FindRaw(name + bwRaw); err == nil && ok {
+			return d, marks[normName(name+bwRaw)]
 		}
 	}
-	return nil
+	return nil, faceMark{}
 }
 
 // finishPool makes the Conf42 headshots of the cards whose cut-outs are
@@ -445,7 +559,7 @@ func (s *Server) finishPool() {
 
 // face is what the face model said about the chosen creation.
 func (j *shotJob) face() faceMark {
-	if j.State != "picked" || j.Pick < 0 || j.Pick >= len(j.From) {
+	if j.State != "picked" && j.State != "raw" || j.Pick < 0 || j.Pick >= len(j.From) {
 		return faceMark{}
 	}
 	return j.Faces[strconv.Itoa(j.From[j.Pick])]
@@ -474,10 +588,10 @@ func (s *Server) handleFaces(w http.ResponseWriter, r *http.Request) {
 
 // headStates is what the list shows for the talks' headshots, and which of
 // the speakers need a (better) photo.
-func (s *Server) headStates() (map[string]string, map[string][]int) {
+func (s *Server) headStates() (map[string]string, map[string][]int, map[string]bool) {
 	s.sp.mu.Lock()
 	defer s.sp.mu.Unlock()
-	out, drop := map[string]string{}, map[string][]int{}
+	out, drop, onFile := map[string]string{}, map[string][]int{}, map[string]bool{}
 	for _, t := range s.sp.st.Pool {
 		key := strings.TrimPrefix(t.ID, poolPrefix)
 		st := "making"
@@ -487,6 +601,7 @@ func (s *Server) headStates() (map[string]string, map[string][]int) {
 			st = "needs"
 		}
 		for i := range t.Shots {
+			onFile[key] = onFile[key] || t.Shots[i].Earlier
 			switch t.Shots[i].State {
 			case "nophoto":
 				st = "nophoto"
@@ -503,7 +618,7 @@ func (s *Server) headStates() (map[string]string, map[string][]int) {
 		}
 		out[key] = st
 	}
-	return out, drop
+	return out, drop, onFile
 }
 
 func (s *Server) handleLineupHead(w http.ResponseWriter, r *http.Request) {
@@ -570,7 +685,17 @@ func (s *Server) handleLineupPhoto(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t.State, t.Step, t.Note, t.HeadReady, t.Updated = tWorking, "headshot", "", false, s.now()
-	t.Shots[i] = shotJob{State: jobQueued, Pick: -1}
+	t.Shots[i] = shotJob{State: jobQueued, Pick: -1, Dropped: true, Stored: t.Shots[i].Stored, Shipped: t.Shots[i].Shipped}
+	for _, o := range s.sp.st.Pool { // their other talk at this event gets the new headshot too
+		for k := range o.Shots {
+			if o != t && o.EventID == t.EventID && k < len(o.People) && sameName(o.People[k].Name, t.People[i].Name) {
+				if o.Shots[k].State == jobQueued {
+					o.Shots[k] = shotJob{State: "nophoto", Pick: -1}
+				}
+				o.Shots[k].Follow = true
+			}
+		}
+	}
 	s.shotBudget().Reset(jobKeyList(jobID(t, i))...)
 	s.saveSpeakersLocked()
 	s.kickSpeakers()

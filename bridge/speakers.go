@@ -113,4 +113,7 @@ type RawStore interface {
 	SaveRaw(brand, name string, png []byte) error
 	FindRaw(name string) (data []byte, found bool, err error)
 	RawReady() string
+	AddRaw(folder, file string, data []byte) (added bool, err error) // a new file; false: the store has one of that name
+	DropRaw(name string) error                                       // to Drive's bin, where it stays 30 days
+	RawRoom() (free int64, err error)                                // bytes left on the Drive, -1 = no limit
 }

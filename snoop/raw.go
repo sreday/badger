@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"mime/multipart"
+	"net/http"
 	"net/textproto"
 	"net/url"
 	"os"
@@ -110,6 +111,10 @@ type driveFile struct {
 
 // findRawFile looks for name.png in any brand folder of the store.
 func (s *Server) findRawFile(name string) (driveFile, bool, error) {
+	return s.findStored(name + ".png")
+}
+
+func (s *Server) findStored(file string) (driveFile, bool, error) {
 	f := s.rawFoldersLoad()
 	if f.Root == "" || len(f.Brands) == 0 {
 		return driveFile{}, false, nil
@@ -118,7 +123,7 @@ func (s *Server) findRawFile(name string) (driveFile, bool, error) {
 	for _, id := range f.Brands {
 		parents = append(parents, "'"+id+"' in parents")
 	}
-	q := "name = '" + strings.ReplaceAll(strings.ReplaceAll(name, `\`, `\\`), "'", `\'`) + ".png' and trashed = false and (" + strings.Join(parents, " or ") + ")"
+	q := "name = '" + strings.ReplaceAll(strings.ReplaceAll(file, `\`, `\\`), "'", `\'`) + "' and trashed = false and (" + strings.Join(parents, " or ") + ")"
 	var r struct {
 		Files []driveFile `json:"files"`
 	}
@@ -157,14 +162,60 @@ func (s *Server) SaveRaw(brand, name string, png []byte) error {
 		_, err := s.google.do("PATCH", uploadAPI+"/files/"+url.PathEscape(file.ID)+"?uploadType=media", "image/png", bytes.NewReader(png))
 		return err
 	}
-	meta, _ := json.Marshal(map[string]any{"name": name + ".png", "mimeType": "image/png", "parents": []string{folder}})
+	return s.newRaw(folder, name+".png", "image/png", png)
+}
+
+func (s *Server) newRaw(folder, file, kind string, png []byte) error {
+	meta, _ := json.Marshal(map[string]any{"name": file, "mimeType": kind, "parents": []string{folder}})
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
 	part, _ := mw.CreatePart(textproto.MIMEHeader{"Content-Type": {"application/json; charset=UTF-8"}})
 	part.Write(meta)
-	part, _ = mw.CreatePart(textproto.MIMEHeader{"Content-Type": {"image/png"}})
+	part, _ = mw.CreatePart(textproto.MIMEHeader{"Content-Type": {kind}})
 	part.Write(png)
 	mw.Close()
-	_, err = s.google.do("POST", uploadAPI+"/files?uploadType=multipart", "multipart/related; boundary="+mw.Boundary(), &body)
+	_, err := s.google.do("POST", uploadAPI+"/files?uploadType=multipart", "multipart/related; boundary="+mw.Boundary(), &body)
 	return err
+}
+
+// AddRaw puts a picture into a folder of the store under its own file name,
+// and leaves one that is there already as it is.
+func (s *Server) AddRaw(folder, file string, data []byte) (bool, error) {
+	if r := s.RawReady(); r != "" {
+		return false, fmt.Errorf("%s", r)
+	}
+	id, err := s.brandFolder(folder)
+	if err != nil {
+		return false, err
+	}
+	if _, ok, err := s.findStored(file); err != nil || ok {
+		return false, err
+	}
+	return true, s.newRaw(id, file, http.DetectContentType(data), data)
+}
+
+// DropRaw moves a cut-out to Drive's bin (emptied by Drive after 30 days).
+func (s *Server) DropRaw(name string) error {
+	file, ok, err := s.findRawFile(name)
+	if err != nil || !ok {
+		return err
+	}
+	return s.google.sendJSON("PATCH", driveAPI+"/files/"+url.PathEscape(file.ID), map[string]any{"trashed": true}, nil)
+}
+
+// RawRoom is how much the Drive still takes, -1 without a limit.
+func (s *Server) RawRoom() (int64, error) {
+	var a struct {
+		Q struct {
+			Limit int64 `json:"limit,string"`
+			Usage int64 `json:"usage,string"`
+		} `json:"storageQuota"`
+	}
+	if err := s.google.getJSON(driveAPI+"/about?fields=storageQuota(limit,usage)", &a); err != nil {
+		return 0, err
+	}
+	if a.Q.Limit == 0 {
+		return -1, nil
+	}
+	return a.Q.Limit - a.Q.Usage, nil
 }

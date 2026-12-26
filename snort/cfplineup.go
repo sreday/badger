@@ -101,6 +101,7 @@ type lineup struct {
 	Read    time.Time              `json:"read"` // the last good read of cfp.ninja
 	Talks   map[string]*lineupTalk `json:"talks"`
 
+	Sponsors  []string                     `json:"sponsors,omitempty"` // the event's sponsors when the tags were set
 	Confirmed time.Time                    `json:"confirmed,omitempty"`
 	Pushed    time.Time                    `json:"pushed,omitempty"`
 	Written   map[string]map[string]string `json:"written,omitempty"` // the sheet's rows as Snort wrote them, by talk
@@ -136,10 +137,12 @@ func (s *Server) loadLineups() {
 }
 
 // saveLineupsLocked is the one place the lists are written.
-func (s *Server) saveLineupsLocked() {
-	if err := writeJSON(s.lineupsPath(), s.lu.m); err != nil {
+func (s *Server) saveLineupsLocked() bool {
+	err := writeJSON(s.lineupsPath(), s.lu.m)
+	if err != nil {
 		log.Printf("snort: lineups: could not be saved")
 	}
+	return err == nil
 }
 
 // SetRules hands Snort the reader of the scoring rules (Snoop's Drive).
@@ -154,6 +157,7 @@ func lineupOpen(ev Event, now time.Time) bool {
 }
 
 func (s *Server) startLineups() {
+	s.startRawImport()
 	go func() {
 		if !web.Sleep(40 * time.Second) {
 			return
@@ -348,7 +352,7 @@ func (s *Server) takeSubmissions(ev Event, got []submissionRow) {
 		}
 		delete(l.Talks, key)
 	}
-	look := fresh > 0 || moved
+	look := fresh > 0 || moved || strings.Join(l.Sponsors, "\n") != strings.Join(ev.Sponsors, "\n")
 	for _, t := range l.Talks {
 		look = look || t.Earlier == nil // the last look back failed
 	}
@@ -502,6 +506,7 @@ func (s *Server) lookBack(ev Event) {
 	if s.lu.wait == waitEarlier {
 		s.lu.wait = ""
 	}
+	l.Sponsors = append([]string(nil), ev.Sponsors...)
 	for _, t := range l.Talks {
 		t.Earlier = nil
 		at42, atDays := false, false
@@ -676,7 +681,8 @@ type listed struct {
 }
 
 // clean is the list as shown: talks given before are out, each submitter
-// has one talk (the ticked one, else the best), the biggest score first. A
+// has one talk alone and one with others (the ticked one, else the best),
+// the biggest score first. A
 // ticked talk is always on it.
 // Talks still being scored come last.
 func (l *lineup) clean() (list []listed, waiting int) {
@@ -702,7 +708,7 @@ func (l *lineup) clean() (list []listed, waiting int) {
 	for _, t := range all {
 		dup := false
 		for _, k := range list {
-			dup = dup || sameSpeaker(t.People[0], k.People[0])
+			dup = dup || (len(t.People) > 1) == (len(k.People) > 1) && sameSpeaker(t.People[0], k.People[0])
 		}
 		if dup && !t.Picked {
 			if t.Score == 0 {

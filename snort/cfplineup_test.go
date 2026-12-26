@@ -168,30 +168,32 @@ func TestLineupTagsAreFacts(t *testing.T) {
 	}
 }
 
-func TestLineupPageNeedsItsCode(t *testing.T) {
+func TestLineupPageOpensWithTheLogin(t *testing.T) {
 	s, _, ev := lineupServer(t)
 	s.takeSubmissions(ev, []submissionRow{sub42(1, "Ada Example", "ada@example.com", "One")})
-	rec := do(t, s.Handler(), "GET", "/lineups", nil, "", true)
-	if strings.Contains(rec.Body.String(), "Ada") || !strings.Contains(rec.Body.String(), "lineups code") {
-		t.Fatal("open without the code")
+	if rec := do(t, s.Handler(), "GET", "/lineups", nil, "", false); rec.Code != 401 || strings.Contains(rec.Body.String(), "Ada") {
+		t.Fatal("open without the login")
 	}
-	req := httptest.NewRequest("GET", "/lineups", nil)
-	req.SetBasicAuth("admin", "pw")
-	req.AddCookie(&http.Cookie{Name: lineupCookie, Value: s.lineupPass()})
-	rec = httptest.NewRecorder()
-	s.Handler().ServeHTTP(rec, req)
-	if b := rec.Body.String(); !strings.Contains(b, "Ada Example") || strings.Contains(b, "ada@example.com") || !strings.Contains(b, `id="count">0<`) {
+	b := do(t, s.Handler(), "GET", "/lineups", nil, "", true).Body.String()
+	if !strings.Contains(b, "Ada Example") || strings.Contains(b, "ada@example.com") || !strings.Contains(b, `id="count">0<`) {
 		t.Fatal(b)
+	}
+	// Another website cannot click for the person who is signed in.
+	req := httptest.NewRequest("POST", "/admin/lineups/push", nil)
+	req.SetBasicAuth("admin", "pw")
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	rec := httptest.NewRecorder()
+	if s.Handler().ServeHTTP(rec, req); rec.Code != 403 {
+		t.Fatalf("a click from elsewhere: %d", rec.Code)
 	}
 }
 
-// open42 sends a request with the shared login and, when unlocked, the page's own cookie.
-func open42(s *Server, path string, body io.Reader, ctype string, unlocked bool) *httptest.ResponseRecorder {
+// open42 sends a click, with the login or without.
+func open42(s *Server, path string, body io.Reader, ctype string, signedIn bool) *httptest.ResponseRecorder {
 	req := httptest.NewRequest("POST", path, body)
 	req.Header.Set("Content-Type", ctype)
-	req.SetBasicAuth("admin", "pw")
-	if unlocked {
-		req.AddCookie(&http.Cookie{Name: lineupCookie, Value: s.lineupPass()})
+	if signedIn {
+		req.SetBasicAuth("admin", "pw")
 	}
 	rec := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, req)
@@ -200,18 +202,6 @@ func open42(s *Server, path string, body io.Reader, ctype string, unlocked bool)
 
 func lineupRouteCases() map[string]routeCase {
 	return map[string]routeCase{
-		"/admin/lineups/unlock": {"urlencoded", func(t *testing.T) {
-			s, _, _ := lineupServer(t)
-			body, ct := urlEncoded(map[string]string{"code": "nope"})
-			if rec := open42(s, "/admin/lineups/unlock", body, ct, false); len(rec.Result().Cookies()) != 0 {
-				t.Fatal("a wrong code opened the page")
-			}
-			body, ct = urlEncoded(map[string]string{"code": s.lineupCode()})
-			rec := open42(s, "/admin/lineups/unlock", body, ct, false)
-			if c := rec.Result().Cookies(); rec.Code != 303 || len(c) != 1 || c[0].Value != s.lineupPass() || rec.Header().Get("Location") != "/snort/lineups" {
-				t.Fatalf("%d %v", rec.Code, rec.Header())
-			}
-		}},
 		"/admin/lineups/photo": {"multipart", lineupPhotoCase},
 		"/admin/lineups/pick": {"urlencoded", func(t *testing.T) {
 			s, _, ev := lineupServer(t)
@@ -221,8 +211,8 @@ func lineupRouteCases() map[string]routeCase {
 				body, ct := urlEncoded(map[string]string{"event": ev.ID, "key": talkKey(ev.ID, 1), "what": what, "on": on})
 				return open42(s, "/admin/lineups/pick", body, ct, unlocked)
 			}
-			if rec := send("picked", "1", false); rec.Code != 403 || x.Picked {
-				t.Fatalf("a tick without the code: %d", rec.Code)
+			if rec := send("picked", "1", false); rec.Code != 401 || x.Picked {
+				t.Fatalf("a tick without the login: %d", rec.Code)
 			}
 			if rec := send("keynote", "1", true); rec.Code != 200 || !x.Picked || !x.Keynote || !strings.Contains(rec.Body.String(), `"count":1`) {
 				t.Fatalf("%d %s", rec.Code, rec.Body.String())

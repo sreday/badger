@@ -41,20 +41,25 @@ func (t *lineupTalk) title() string {
 var tabYear = regexp.MustCompile(`^([A-Z0-9]+)_(20\d\d)$`)
 
 // seriesHeader: the columns of the newest lineup of the same series.
-func (s *Server) seriesHeader(ev Event) []string {
+// Without GitHub's answer there is none: a guess would shift the columns.
+func (s *Server) seriesHeader(ev Event) ([]string, error) {
 	m := tabYear.FindStringSubmatch(ev.Tab)
 	if m == nil {
-		return header42
+		return header42, nil
 	}
 	y, _ := strconv.Atoi(m[2])
 	for back := 0; back < 4; back++ {
-		if cur, err := s.gh.raw(ev.Repo, fmt.Sprintf("_db/%s_%d.csv", m[1], y-back)); err == nil {
+		cur, err := s.gh.raw(ev.Repo, fmt.Sprintf("_db/%s_%d.csv", m[1], y-back))
+		if err != nil && !errors.Is(err, errNotFound) {
+			return nil, errors.New("GitHub did not answer, try again in a minute.")
+		}
+		if err == nil {
 			if h, _, err := parseCSV(cur); err == nil && colIndex(h, "Name1") >= 0 && colIndex(h, "Picture") >= 0 {
-				return h
+				return h, nil
 			}
 		}
 	}
-	return header42
+	return header42, nil
 }
 
 // noContacts takes an address or a phone number out of what a speaker
@@ -273,7 +278,10 @@ func (s *Server) confirmLineup(id string) (int, error) {
 	if ev.Suffix == "" {
 		return 0, errors.New("This event has no headshot name ending yet, ask Claude.")
 	}
-	header := s.seriesHeader(ev)
+	header, err := s.seriesHeader(ev)
+	if err != nil {
+		return 0, err
+	}
 	n := colIndex(header, "Name1")
 	withMail := append(append(append([]string(nil), header[:n+1]...), ""), header[n+1:]...)
 
@@ -458,10 +466,18 @@ func (s *Server) pushLineup(id string) (a shipAnswer, err error) {
 		}
 		s.saveLineupsLocked()
 		s.lu.mu.Unlock()
-		for _, h := range heads {
-			s.storeRaws(h.key, h.people)
+	}
+	var shipped []string
+	s.lu.mu.Lock()
+	for _, t := range picked {
+		if t.HeadSent != "" {
+			for _, p := range t.People {
+				shipped = append(shipped, p.Name)
+			}
 		}
 	}
+	s.lu.mu.Unlock()
+	s.keepRaws(shipped)
 	p := s.push(ev)
 	if p.Result == "refused" {
 		return shipAnswer{}, errors.New("The lineup did not go out: " + p.Note + ". Nobody was emailed.")
@@ -525,18 +541,21 @@ func (s *Server) pushLineup(id string) (a shipAnswer, err error) {
 	return a, nil
 }
 
-// storeRaws keeps a shipped speaker's cut-out for the next event.
-func (s *Server) storeRaws(key string, people []string) {
-	if s.sp.raw == nil || s.sp.raw.RawReady() != "" {
-		return
-	}
-	for i, name := range people {
-		if data, err := os.ReadFile(filepath.Join(s.talkDir(poolID(key)), fmt.Sprintf("raw-%d.png", i))); err == nil {
-			if s.sp.raw.SaveRaw("conf42", name, data) != nil {
-				log.Printf("snort: raw store: saving failed")
+// keepRaws: the cut-outs of the people in the lineup stay in the store, the
+// purge leaves them.
+func (s *Server) keepRaws(people []string) {
+	s.sp.mu.Lock()
+	defer s.sp.mu.Unlock()
+	for _, o := range s.sp.st.Pool {
+		for k := range o.Shots {
+			for _, n := range people {
+				if k < len(o.People) && sameName(o.People[k].Name, n) {
+					o.Shots[k].Stored, o.Shots[k].Shipped = false, true
+				}
 			}
 		}
 	}
+	s.saveSpeakersLocked()
 }
 
 var acceptURL = "https://cfp.ninja/api/v0/lineup/accept"
@@ -617,6 +636,7 @@ func (s *Server) handleLineupEdit(w http.ResponseWriter, r *http.Request) {
 		writeJSONResp(w, http.StatusUnprocessableEntity, map[string]string{"error": "This talk is not on the list any more. Load the page again."})
 		return
 	}
+	was := *t
 	v := strings.TrimSpace(r.FormValue("value"))
 	switch r.FormValue("what") {
 	case "track":
@@ -641,7 +661,11 @@ func (s *Server) handleLineupEdit(w http.ResponseWriter, r *http.Request) {
 		writeJSONResp(w, http.StatusBadRequest, map[string]string{"error": "bad request"})
 		return
 	}
-	s.saveLineupsLocked()
+	if !s.saveLineupsLocked() {
+		*t = was
+		writeJSONResp(w, http.StatusInternalServerError, map[string]string{"error": "Not saved, try again."})
+		return
+	}
 	a := map[string]any{"ok": "saved"}
 	s.shipState(l, a)
 	writeJSONResp(w, http.StatusOK, a)

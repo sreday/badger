@@ -44,7 +44,6 @@
     details p { white-space: pre-line; margin-top: 6px; overflow-wrap: anywhere; }
     .key { display: flex; align-items: center; gap: 6px; font-size: .78rem; font-weight: 700; color: var(--muted); white-space: nowrap; cursor: pointer; }
     .key input[type=checkbox] { width: 18px; height: 18px; margin: 0; }
-    .unlock { display: flex; gap: 10px; max-width: 420px; margin-top: 14px; }
     @media (max-width: 700px) {
         .bar { top: 66px; padding: 12px 14px; }
         .bar .do { min-width: 0; } .bar .open { padding: 10px 12px; }
@@ -65,12 +64,6 @@
 <div class="sweep"></div>
 {{template "nav" "lineups"}}
 <main>
-{{if .Locked}}
-    <section class="panel glass"><h2>Lineups</h2>
-        <p class="lead">{{if .Wrong}}That is not the code. Try again.{{else}}Type the lineups code. This browser remembers it.{{end}}</p>
-        <form class="unlock" method="post" action="admin/lineups/unlock"><input type="text" name="code" aria-label="Lineups code" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="open">Open</button></form>
-    </section>
-{{else}}
     <section class="panel glass">
         {{if .Tabs}}<div class="tabsrow"><nav class="seg">{{range .Tabs}}<a href="lineups?e={{.ID}}"{{if .On}} class="on"{{end}}>{{.Name}}</a>{{end}}</nav></div>{{end}}
         {{with .Event}}<h2>{{.Name}}</h2><p class="lead">{{date .Day}} · {{len $.Rows}} talks from {{$.All}} submissions{{if $.Waiting}} · {{$.Waiting}} still being scored{{end}}</p>{{end}}
@@ -101,7 +94,6 @@
         <label class="key"><input type="checkbox" autocomplete="off" data-what="keynote" aria-label="Keynote: {{.Names}}"{{if .Keynote}} checked{{end}}>Keynote</label>
     </div>
     {{end}}{{end}}
-{{end}}
 </main>
 <div id="toast"></div>
 {{if .Event}}<script>

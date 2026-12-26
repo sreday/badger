@@ -90,10 +90,9 @@ func TestPoolHeadshotOnTheEventsSky(t *testing.T) {
 	}
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest("GET", "/lineups/headshot?key="+talkKey(ev.ID, 2), nil)
-	req.SetBasicAuth("admin", "pw")
 	s.Handler().ServeHTTP(rec, req)
 	if strings.HasPrefix(rec.Header().Get("Content-Type"), "image/") {
-		t.Fatal("a headshot without the code")
+		t.Fatal("a headshot without the login")
 	}
 	img, err := readPicture(filepath.Join(s.talkDir(x.ID), head42File))
 	if err != nil || img.Bounds().Dx() != w42 || img.Bounds().Dy() != h42 {
@@ -124,8 +123,8 @@ func lineupPhotoCase(t *testing.T) {
 		body, ct := multipartBody(t, map[string]string{"key": talkKey(ev.ID, 1)}, "photo", file)
 		return open42(s, "/admin/lineups/photo", body, ct, unlocked)
 	}
-	if rec := send(skyPNG(), false); rec.Code != 403 {
-		t.Fatalf("without the code: %d", rec.Code)
+	if rec := send(skyPNG(), false); rec.Code != 401 {
+		t.Fatalf("without the login: %d", rec.Code)
 	}
 	if rec := send([]byte("hello"), true); rec.Code != 422 {
 		t.Fatalf("no photo: %d", rec.Code)

@@ -130,6 +130,12 @@ type shotJob struct {
 	Backdrops int       `json:"backdrops,omitempty"` // grey-backdrop creations on disk for it
 	Fallback  []string  `json:"fallback,omitempty"`  // ElevenLabs' own cut-outs, if the run never answers
 	Again     bool      `json:"again,omitempty"`     // its cut-out run was started a second time
+	Follow    bool      `json:"follow,omitempty"`    // the same person got a new photo on another lineup card: its cut-out comes here too
+	Dropped   bool      `json:"dropped,omitempty"`   // the photo was put in by hand: it wins over a picture on file
+	Earlier   bool      `json:"earlier,omitempty"`   // the cut-out comes from the store, made for an earlier talk
+	Shipped   bool      `json:"shipped,omitempty"`   // in a published lineup: the store keeps the cut-out
+	InStore   bool      `json:"in_store,omitempty"`  // the store has this cut-out
+	Stored    bool      `json:"stored,omitempty"`    // the store has this cut-out only because of this lineup card
 	Recut     int       `json:"recut,omitempty"`     // the clean-up version its saved creations were cut again with (cutout.go)
 
 	From  []int               `json:"from,omitempty"`  // which cut-out each creation was made from
@@ -1139,7 +1145,7 @@ func (s *Server) stepHeadshot(t *talk) (next, note string, stuck bool) {
 		}
 		if j.State == "" {
 			if !t.Redo && !t.Test && s.sp.raw != nil && s.sp.raw.RawReady() == "" {
-				if data, ok, err := s.sp.raw.FindRaw(strings.TrimSpace(t.People[i].Name)); err == nil && ok {
+				if data, ok, err := s.findRaw(t.People[i].Name); err == nil && ok {
 					os.WriteFile(filepath.Join(dir, fmt.Sprintf("raw-%d.png", i)), data, 0o600)
 					j.State = "raw"
 					continue

@@ -187,3 +187,118 @@ func TestNoEditIsPaidTwice(t *testing.T) {
 func readyCard(s *Server, ev Event, id uint, name string) {
 	s.sp.st.Pool = append(s.sp.st.Pool, &talk{ID: poolID(talkKey(ev.ID, id)), HeadReady: true, People: []person{{Name: name}}})
 }
+
+// A talk alone and one with a co-speaker: both listed, one headshot, made
+// once, and a new photo reaches both.
+func TestOneHeadshotForSoloAndDuo(t *testing.T) {
+	s, ev := pool42(t, "20")
+	duo := sub42(4, "Ben Sample", "ben@example.com", "Four")
+	duo.People = append(duo.People, lineupPerson{Name: "Ada Example", Email: "ada@example.com", HasPhoto: true})
+	s.takeSubmissions(ev, []submissionRow{sub42(1, "Ada Example", "ada@example.com", "One"), sub42(2, "Ben Sample", "ben@example.com", "Two"), duo})
+	score42(s, ev, 4, 100)
+	if list, _ := s.lu.m[ev.ID].clean(); len(list) != 3 {
+		t.Fatalf("%d talks listed", len(list))
+	}
+	card := func(id uint) *talk { return s.talkByID(poolID(talkKey(ev.ID, id))) }
+	done := func(id uint, what string) {
+		saveBytes(filepath.Join(s.talkDir(card(id).ID), "raw-0.png"), []byte(what))
+		card(id).Shots[0] = shotJob{State: "picked", From: []int{1}, Faces: map[string]faceMark{"1": {X: 0.5, Chin: 0.4}}}
+	}
+	s.fillPool()
+	if card(1) == nil || card(2) == nil || card(4) != nil {
+		t.Fatal("the duo is made while its people are being edited")
+	}
+	done(1, "ada")
+	done(2, "ben")
+	s.fillPool()
+	c := card(4)
+	if c == nil || c.Shots[0].State != "raw" || c.Shots[1].State != "raw" || c.Shots[0].face().Chin != 0.4 {
+		t.Fatalf("edited again: %+v", c)
+	}
+	c.HeadReady = true
+
+	// A better photo of Ben, dropped on the talk he gives alone.
+	body, ct := multipartBody(t, map[string]string{"key": talkKey(ev.ID, 2)}, "photo", skyPNG())
+	if rec := open42(s, "/admin/lineups/photo", body, ct, true); rec.Code != 200 {
+		t.Fatal(rec.Code)
+	}
+	s.fillPool()
+	if !c.HeadReady || inWork(&c.Shots[0]) {
+		t.Fatalf("the duo did not wait: %+v", c.Shots)
+	}
+	done(2, "ben, better")
+	s.fillPool()
+	raw, _ := os.ReadFile(filepath.Join(s.talkDir(c.ID), "raw-0.png"))
+	if string(raw) != "ben, better" || c.HeadReady || c.Shots[0].Follow || c.Shots[1].State != "raw" {
+		t.Fatalf("%q %+v", raw, c.Shots)
+	}
+
+	// A photo that did not work is not paid for again on the other card.
+	s.sp.st.Pool = nil
+	s.fillPool()
+	card(1).Shots[0].State, card(2).Shots[0].State = "needs", "needs"
+	s.fillPool()
+	if c = card(4); c == nil || c.Shots[0].State != "needs" || c.Shots[1].State != "needs" {
+		t.Fatalf("%+v", c)
+	}
+	done(1, "ada")
+	done(2, "ben")
+	s.fillPool()
+	if c.Shots[0].State != "raw" || c.Shots[1].State != "raw" || c.State != tWorking {
+		t.Fatalf("not shared: %+v", c)
+	}
+}
+
+// The store: a picture on file is used before any edit, everything made goes
+// in under the person's name, and leaves with the purge unless it was used.
+func TestTheStoreIsAskedFirstAndFilled(t *testing.T) {
+	s, ev := pool42(t, "20")
+	store := &fakeRaw{saved: map[string][]byte{"Ada Example": []byte("ada on file"), "Ben Sample (bw)": []byte("ben in grey")}}
+	s.sp.raw = store
+	s.noteFaceLocked("Ben Sample (bw)", faceMark{X: 0.4, Chin: 0.5})
+	s.fillPool()
+	card := func(id uint) *talk { return s.talkByID(poolID(talkKey(ev.ID, id))) }
+	if a, b, c := card(1).Shots[0], card(2).Shots[0], card(3).Shots[0]; a.State != "raw" || !a.Earlier || b.State != "raw" || b.face().X != 0.4 || c.State != jobQueued {
+		t.Fatalf("%+v %+v %+v", a, b, c)
+	}
+
+	// Cleo's picture comes in with an import, before her edit began.
+	dir := filepath.Join(s.dir, "raw-import", "sreday")
+	os.MkdirAll(dir, 0o700)
+	os.WriteFile(filepath.Join(dir, "Cleo Specimen.png"), []byte("cleo on file"), 0o600)
+	os.WriteFile(filepath.Join(dir, "Ada Example.png"), []byte("another ada"), 0o600)
+	os.WriteFile(filepath.Join(dir, "half.part"), []byte("on its way"), 0o600)
+	s.importRaws()
+	left, _ := filepath.Glob(filepath.Join(dir, "*"))
+	if string(store.saved["Ada Example"]) != "ada on file" || string(store.saved["Cleo Specimen"]) != "cleo on file" || len(left) != 1 || card(3).Shots[0].State != "raw" {
+		t.Fatalf("%v %v %+v", store.saved, left, card(3).Shots)
+	}
+
+	// Two are made anew: both go in, only the one in the lineup stays.
+	for _, id := range []uint{2, 3} {
+		saveBytes(filepath.Join(s.talkDir(card(id).ID), "raw-0.png"), []byte("made"))
+		card(id).Shots[0] = shotJob{State: "picked"}
+	}
+	delete(store.saved, "Cleo Specimen")
+	s.storeMade()
+	if string(store.saved["Ben Sample"]) != "made" || string(store.saved["Cleo Specimen"]) != "made" || !card(3).Shots[0].Stored {
+		t.Fatalf("%v", store.saved)
+	}
+	s.keepRaws([]string{"Ben Sample"})
+	delete(s.lu.m, ev.ID)
+	s.fillPool()
+	for i := 0; i < 100; i++ {
+		time.Sleep(10 * time.Millisecond)
+		if _, there, _ := store.FindRaw("Cleo Specimen"); !there {
+			break
+		}
+	}
+	if _, there, _ := store.FindRaw("Cleo Specimen"); there {
+		t.Fatal("an unused headshot stayed after the purge")
+	}
+	for _, n := range []string{"Ada Example", "Ben Sample", "Ben Sample (bw)"} {
+		if _, there, _ := store.FindRaw(n); !there {
+			t.Fatal(n, "left the store")
+		}
+	}
+}

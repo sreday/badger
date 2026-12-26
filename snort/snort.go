@@ -12,6 +12,7 @@
 package snort
 
 import (
+	"errors"
 	"bytes"
 	"crypto/rand"
 	"crypto/subtle"
@@ -421,6 +422,9 @@ func (s *Server) lineupFor(ev Event) ([]byte, error) {
 		}
 		want = h
 	} else if ev.Brand == "conf42" {
+		if !errors.Is(err, errNotFound) {
+			return nil, errFeedDown
+		}
 		// Conf42's columns change by year: a new event starts from the
 		// newest lineup of its series, and only when Snort wrote its tab.
 		s.lu.mu.Lock()
@@ -430,7 +434,9 @@ func (s *Server) lineupFor(ev Event) ([]byte, error) {
 		if !mine {
 			return nil, errNoSiteFile
 		}
-		want = s.seriesHeader(ev)
+		if want, err = s.seriesHeader(ev); err != nil {
+			return nil, err
+		}
 	}
 	header, rows, err := s.feed(ev)
 	if err != nil {

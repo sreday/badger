@@ -576,8 +576,7 @@ func (s *Server) usePick(talkID string, i, n int, name, brand string) error {
 		return fmt.Errorf("the creation is gone")
 	}
 	os.WriteFile(filepath.Join(dir, fmt.Sprintf("raw-%d.png", i)), data, 0o600)
-	// A lineup card's cut-out stays here: it goes to the store when its
-	// talk is on the website, and with the purge when it never is.
+	// A lineup card's cut-out follows by itself (storeMade, rawimport.go).
 	if s.sp.raw != nil && s.sp.raw.RawReady() == "" && !strings.HasPrefix(talkID, testPrefix) && !isPool(talkID) {
 		if err := s.sp.raw.SaveRaw(brand, name, data); err != nil {
 			log.Printf("snort: raw store: saving failed")

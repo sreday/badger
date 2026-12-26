@@ -238,8 +238,8 @@ func lineupShipCases() map[string]routeCase {
 		"/admin/lineups/confirm": {"urlencoded", func(t *testing.T) {
 			s, _, ev, sh, _ := ship42(t)
 			f := map[string]string{"event": ev.ID}
-			if rec := call(t, s, "/admin/lineups/confirm", f, false); rec.Code != 403 || len(sh.calls) != 0 {
-				t.Fatal("confirmed without the code")
+			if rec := call(t, s, "/admin/lineups/confirm", f, false); rec.Code != 401 || len(sh.calls) != 0 {
+				t.Fatal("confirmed without the login")
 			}
 			if rec := call(t, s, "/admin/lineups/confirm", f, true); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"count":4`) {
 				t.Fatalf("%d %s", rec.Code, rec.Body.String())
@@ -249,8 +249,8 @@ func lineupShipCases() map[string]routeCase {
 			s, _, ev, _, asked := ship42(t)
 			s.confirmLineup(ev.ID)
 			f := map[string]string{"event": ev.ID}
-			if rec := call(t, s, "/admin/lineups/push", f, false); rec.Code != 403 || len(*asked) != 0 {
-				t.Fatal("pushed without the code")
+			if rec := call(t, s, "/admin/lineups/push", f, false); rec.Code != 401 || len(*asked) != 0 {
+				t.Fatal("pushed without the login")
 			}
 			if rec := call(t, s, "/admin/lineups/push", f, true); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"accepted":4`) {
 				t.Fatalf("%d %s", rec.Code, rec.Body.String())
@@ -264,8 +264,8 @@ func lineupShipCases() map[string]routeCase {
 				t.Fatalf("%d", rec.Code)
 			}
 			f["value"] = "Cloud"
-			if rec := call(t, s, "/admin/lineups/edit", f, false); rec.Code != 403 {
-				t.Fatal("edited without the code")
+			if rec := call(t, s, "/admin/lineups/edit", f, false); rec.Code != 401 {
+				t.Fatal("edited without the login")
 			}
 			if rec := call(t, s, "/admin/lineups/edit", f, true); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"changes":1`) || s.lu.m[ev.ID].Talks[f["key"]].Track != "cloud" {
 				t.Fatalf("%d %s", rec.Code, rec.Body.String())
