@@ -51,7 +51,7 @@ const (
 
 // The tools, in the hub's order; "badger" is the server itself and anything
 // that names no tool.
-var faultTools = []string{"snap", "sniff", "snitch", "snoop", "snore", "snort", "snout", "snug", "badger"}
+var faultTools = []string{"snap", "sniff", "snitch", "snoop", "snore", "snort", "snout", "snuffle", "snug", "badger"}
 
 var (
 	// "2026/12/21 14:15:48 " in front of every line of the standard logger.
